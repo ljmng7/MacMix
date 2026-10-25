@@ -255,6 +255,7 @@ struct MacMixApp: App {
 private final class MacMixRuntime {
     let audioModel: AudioModel
     let nowPlayingModel: NowPlayingModel
+    let lockScreenNowPlaying: LockScreenNowPlayingController
     let systemAudioPermissionStatus: SystemAudioPermissionStatusModel
     let inputDeviceLock: InputDeviceLockController
     let systemVolumeTakeover: SystemVolumeTakeoverModel
@@ -268,6 +269,7 @@ private final class MacMixRuntime {
         audioModel.updateControlCenterConnectionAccess(enabled)
         inputDeviceLock.updateProAccess(enabled)
         systemVolumeTakeover.updateStudioAccess(enabled)
+        lockScreenNowPlaying.updateStudioAccess(enabled)
     }
 
     init(entitlements: any EntitlementProvider) {
@@ -331,6 +333,11 @@ private final class MacMixRuntime {
         }
         self.audioModel = audioModel
         self.nowPlayingModel = nowPlayingModel
+        self.lockScreenNowPlaying = LockScreenNowPlayingController(
+            model: nowPlayingModel,
+            defaults: defaults,
+            hasStudioAccess: entitlements.hasStudioAccess
+        )
         self.systemAudioPermissionStatus = systemAudioPermissionStatus
         self.inputDeviceLock = inputDeviceLock
         self.systemVolumeTakeover = systemVolumeTakeover
