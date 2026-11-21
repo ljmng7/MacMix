@@ -217,7 +217,7 @@ extension DisplayVolumeController {
         defer { defaults.removePersistentDomain(forName: suite) }
         let route = DisplayAudioRouteCandidate(uid: "u9", name: "R27U91",
                                                transportType: kAudioDeviceTransportTypeHDMI)
-        for name in ["R27U91", "r27u91", "Other Display"] {
+        for name in ["R27U91", "r27u91", "P275MV PLUS", "p275mv-plus", "Other Display"] {
             let display = ExternalDisplayDescriptor(id: 1, name: name,
                                                      vendorID: 1, productID: 2, serialNumber: 3)
             let fake = FakeDDCTransport(current: values.current, maximum: values.maximum)

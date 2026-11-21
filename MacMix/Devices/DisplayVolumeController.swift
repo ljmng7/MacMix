@@ -77,6 +77,8 @@ nonisolated final class DisplayVolumeController: @unchecked Sendable {
 
     private static let speakerVolumeCommand: UInt8 = 0x62
     private static let audioMuteCommand: UInt8 = 0x8D
+    /// Normalized display names whose firmware mishandles VCP 0x8D.
+    private static let volumeOnlyDisplayNames: Set<String> = ["r27u91", "p275mvplus"]
     private static let safeInitialVolume = 0.15
 
     init(
@@ -283,10 +285,11 @@ nonisolated final class DisplayVolumeController: @unchecked Sendable {
 
     private func applyMute(_ muted: Bool, to route: ActiveRoute) {
         guard activeRoute?.uid == route.uid else { return }
-        // User hardware testing on the Thunderbird U9 (R27U91) confirmed
-        // that 0x8D silences normal playback or causes pops with inverted
-        // values. Its mute/unmute uses the accompanying 0x62 volume write.
-        guard Self.normalizedName(route.display.name) != "r27u91" else { return }
+        // User hardware testing confirmed that 0x8D silences normal playback
+        // or causes pops on these displays: Thunderbird U9 (R27U91) and
+        // TITAN ARMY P275MV PLUS. Their mute/unmute uses the accompanying
+        // 0x62 volume write.
+        guard !Self.volumeOnlyDisplayNames.contains(Self.normalizedName(route.display.name)) else { return }
         // The monitor may also be changed using its physical controls; do not
         // treat a cached mute command as authoritative hardware state.
         let succeeded = route.transport.write(command: Self.audioMuteCommand, value: muted ? 1 : 2)
