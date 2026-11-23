@@ -8,7 +8,9 @@
 import AppKit
 import ApplicationServices
 
-private let bundleIdentifier = "jazmin.MacMix"
+// The Debug build has its own identifier; fall back to the release one.
+private let bundleIdentifier = CommandLine.arguments.dropFirst().first
+    .flatMap { Bundle(path: $0)?.bundleIdentifier } ?? "jazmin.MacMix"
 private let controlRoles: Set<String> = [
     "AXButton", "AXSlider", "AXCheckBox", "AXRadioButton", "AXPopUpButton",
     "AXMenuButton", "AXDisclosureTriangle", "AXTextField",

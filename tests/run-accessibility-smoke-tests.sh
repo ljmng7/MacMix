@@ -6,4 +6,4 @@ cd "$(dirname "$0")/.."
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT
 swiftc tests/AccessibilitySmokeTests.swift -o "$test_dir/accessibility-smoke"
-"$test_dir/accessibility-smoke" "$PWD/build/DerivedData/Build/Products/Debug/MacMix.app"
+"$test_dir/accessibility-smoke" "$PWD/build/DerivedData/Build/Products/Debug/MacMix-Debug.app"
