@@ -115,19 +115,18 @@ private struct LockScreenNowPlayingContent: View {
             .padding(.top, 11.5)
 
             HStack(spacing: 0) {
-                LockScreenControl(symbolName: "backward.fill", accessibilityTitle: "Previous", isEnabled: session.isControllable) {
+                LockScreenControl(glyph: .previous, accessibilityTitle: "Previous", isEnabled: session.isControllable) {
                     previousPressedAt = Date()
                     model.playPrevious(for: session)
                 }
                 LockScreenControl(
-                    symbolName: session.isPlaying ? "pause.fill" : "play.fill",
+                    glyph: .playPause(isPlaying: session.isPlaying),
                     accessibilityTitle: session.isPlaying ? "Pause" : "Play",
-                    isEnabled: session.isControllable,
-                    fontSize: 33
+                    isEnabled: session.isControllable
                 ) {
                     model.togglePlayback(for: session)
                 }
-                LockScreenControl(symbolName: "forward.fill", accessibilityTitle: "Next", isEnabled: session.isControllable) {
+                LockScreenControl(glyph: .next, accessibilityTitle: "Next", isEnabled: session.isControllable) {
                     previousPressedAt = nil
                     model.playNext(for: session)
                 }
@@ -356,17 +355,31 @@ private struct LockScreenProgress: View {
 }
 
 private struct LockScreenControl: View {
-    let symbolName: String
+    enum Glyph {
+        case previous
+        case next
+        case playPause(isPlaying: Bool)
+    }
+
+    /// Glyph heights matching the SF Symbols the card used before: 20 pt skip arrows
+    /// and a 33 pt play button.
+    private static let skipGlyphHeight: CGFloat = 14
+    private static let playGlyphHeight: CGFloat = 23.5
+
+    let glyph: Glyph
     let accessibilityTitle: LocalizedStringResource
     let isEnabled: Bool
-    var fontSize: CGFloat = 20
     let action: () -> Void
 
+    /// Counts presses so the skip glyph slides its arrows along on each one.
+    @State private var presses = 0
+
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbolName)
-                .font(.system(size: fontSize, weight: .medium))
-                .contentTransition(.symbolEffect(.replace.downUp))
+        Button {
+            presses += 1
+            action()
+        } label: {
+            glyphView
                 .frame(width: 75, height: 40)
                 .contentShape(Rectangle())
         }
@@ -374,6 +387,18 @@ private struct LockScreenControl: View {
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.35)
         .accessibilityLabel(accessibilityTitle)
+    }
+
+    @ViewBuilder
+    private var glyphView: some View {
+        switch glyph {
+        case .previous:
+            LockScreenTransportGlyph(kind: .skipBackward(presses: presses), glyphHeight: Self.skipGlyphHeight, fallbackFontSize: 20)
+        case .next:
+            LockScreenTransportGlyph(kind: .skipForward(presses: presses), glyphHeight: Self.skipGlyphHeight, fallbackFontSize: 20)
+        case .playPause(let isPlaying):
+            LockScreenTransportGlyph(kind: .playPause(isPlaying: isPlaying), glyphHeight: Self.playGlyphHeight, fallbackFontSize: 33)
+        }
     }
 }
 
