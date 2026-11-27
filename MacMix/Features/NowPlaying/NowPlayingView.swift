@@ -294,7 +294,7 @@ private struct NowPlayingExpansionButton: View {
     }
 }
 
-private struct NowPlayingSoundwave: View {
+struct NowPlayingSoundwave: View {
     private struct FallbackWaveParameter {
         let firstFrequency: Double
         let firstAmplitude: Double
