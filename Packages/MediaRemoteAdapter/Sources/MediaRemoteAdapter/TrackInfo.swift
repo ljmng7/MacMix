@@ -40,6 +40,7 @@ public struct TrackInfo: Codable {
         public let playerPathDataBase64: String?
         public let isControllable: Bool?
         public let removed: Bool?
+        public let isExplicit: Bool?
 
         public let artwork: NSImage?
 
@@ -73,6 +74,7 @@ public struct TrackInfo: Codable {
             case applicationName, bundleIdentifier, artworkDataBase64, artworkMimeType
             case timestampEpochMicros, PID, shuffleMode, repeatMode, playbackRate
             case sessionIdentifier, playerPathDataBase64, isControllable, removed
+            case isExplicit
         }
 
         public init(
@@ -95,6 +97,7 @@ public struct TrackInfo: Codable {
             playerPathDataBase64: String? = nil,
             isControllable: Bool? = nil,
             removed: Bool? = nil,
+            isExplicit: Bool? = nil,
             artwork: NSImage? = nil
         ) {
             self.title = title
@@ -116,6 +119,7 @@ public struct TrackInfo: Codable {
             self.playerPathDataBase64 = playerPathDataBase64
             self.isControllable = isControllable
             self.removed = removed
+            self.isExplicit = isExplicit
             self.artwork = artwork
         }
 
@@ -148,6 +152,13 @@ public struct TrackInfo: Codable {
             self.playerPathDataBase64 = try container.decodeIfPresent(String.self, forKey: .playerPathDataBase64)
             self.isControllable = try container.decodeIfPresent(Bool.self, forKey: .isControllable)
             self.removed = try container.decodeIfPresent(Bool.self, forKey: .removed)
+            if let boolValue = try? container.decode(Bool.self, forKey: .isExplicit) {
+                self.isExplicit = boolValue
+            } else if let intValue = try? container.decode(Int.self, forKey: .isExplicit) {
+                self.isExplicit = intValue != 0
+            } else {
+                self.isExplicit = nil
+            }
 
             if let boolValue = try? container.decode(Bool.self, forKey: .isPlaying) {
                 self.isPlaying = boolValue

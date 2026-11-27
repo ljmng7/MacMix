@@ -77,36 +77,36 @@ private struct LockScreenNowPlayingContent: View {
                     flipDirection: artworkFlipDirection,
                     isPlaying: session.isPlaying
                 )
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 8) {
-                        LockScreenMarqueeText(
+                // Off the island, the system player centres the text and the
+                // waveform on the artwork.
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        NowPlayingMarqueeText(
                             session.title,
                             font: .system(size: 13, weight: .semibold),
-                            scrolls: true
+                            scrolls: true,
+                            isExplicit: session.isExplicit
                         )
                         .foregroundStyle(.primary)
-                        NowPlayingSoundwave(
-                            artwork: nil,
-                            isAnimating: session.isPlaying && session.playbackRate > 0.01
-                        )
-                        .scaleEffect(1.1)
-                        .frame(width: 24, height: 17)
-                        .offset(x: 2)
-                        .accessibilityHidden(true)
+                        if !session.artist.isEmpty {
+                            NowPlayingMarqueeText(
+                                session.artist,
+                                font: .system(size: 13),
+                                scrolls: false
+                            )
+                            .foregroundStyle(.secondary)
+                        }
                     }
-                    if !session.artist.isEmpty {
-                        LockScreenMarqueeText(
-                            session.artist,
-                            font: .system(size: 13),
-                            scrolls: false
-                        )
-                        .foregroundStyle(.secondary)
-                    }
+                    .lineLimit(1)
+                    NowPlayingSoundwave(
+                        artwork: nil,
+                        isAnimating: session.isPlaying && session.playbackRate > 0.01
+                    )
+                    .scaleEffect(1.1)
+                    .frame(width: 24, height: 17)
+                    .offset(x: 2)
+                    .accessibilityHidden(true)
                 }
-                .lineLimit(1)
-                // With an artist the live activity sets the two lines slightly below the
-                // artwork's centre; a lone title sits on it.
-                .offset(y: session.artist.isEmpty ? 0 : 4)
             }
 
             LockScreenProgress(session: session) { position in
@@ -138,146 +138,6 @@ private struct LockScreenNowPlayingContent: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 16)
-    }
-}
-
-/// One line of text that never truncates with an ellipsis. Like the Now Playing panel,
-/// text that runs past the trailing edge fades out there. A scrolling line that does not
-/// fit then scrolls like the live activity's title: it waits, glides one full length plus
-/// a gap so a second copy lands where the first began, and repeats.
-private struct LockScreenMarqueeText: View {
-    /// Narrow, like the live activity's soft edge.
-    static let fadeWidth: CGFloat = 6
-    /// Measured from the live activity.
-    static let gap: CGFloat = 27
-    private static let pointsPerSecond: CGFloat = 30
-    private static let pause: Duration = .milliseconds(2500)
-
-    @State private var textWidth: CGFloat = 0
-    @State private var availableWidth: CGFloat = 0
-    @State private var offset: CGFloat = 0
-
-    let text: String
-    let font: Font
-    let scrolls: Bool
-
-    init(_ text: String, font: Font, scrolls: Bool) {
-        self.text = text
-        self.font = font
-        self.scrolls = scrolls
-    }
-
-    private var isScrolling: Bool {
-        scrolls && textWidth > availableWidth + 0.5
-    }
-
-    private var scrollKey: [CGFloat] {
-        [isScrolling ? 1 : 0, textWidth, availableWidth]
-    }
-
-    var body: some View {
-        LockScreenMarqueeTrack(
-            offset: offset,
-            text: text,
-            font: font,
-            showsSecondCopy: isScrolling,
-            onTextWidth: { textWidth = $0 },
-            onAvailableWidth: { availableWidth = $0 }
-        )
-        .task(id: scrollKey) {
-            await scroll()
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: text))
-    }
-
-    private func scroll() async {
-        withTransaction(Transaction(animation: nil)) {
-            offset = 0
-        }
-        guard isScrolling else { return }
-        let distance = textWidth + Self.gap
-        let duration = Double(distance / Self.pointsPerSecond)
-        while !Task.isCancelled {
-            try? await Task.sleep(for: Self.pause)
-            guard !Task.isCancelled else { return }
-            // Brief ramps at both ends, as in the live activity, around a steady glide.
-            withAnimation(.timingCurve(0.12, 0, 0.88, 1, duration: duration)) {
-                offset = -distance
-            }
-            try? await Task.sleep(for: .seconds(duration))
-            guard !Task.isCancelled else { return }
-            // The second copy now sits where the first began, so the jump back is invisible.
-            withTransaction(Transaction(animation: nil)) {
-                offset = 0
-            }
-        }
-    }
-}
-
-/// The moving part of `LockScreenMarqueeText`, redrawn on every animation frame so the
-/// leading fade can follow the scroll: it grows over the first `fadeWidth` of travel and
-/// shrinks over the last, while only the gap between the copies passes under it. At
-/// rest the text's first letter is never faded.
-private struct LockScreenMarqueeTrack: View, Animatable {
-    var offset: CGFloat
-    let text: String
-    let font: Font
-    let showsSecondCopy: Bool
-    let onTextWidth: (CGFloat) -> Void
-    let onAvailableWidth: (CGFloat) -> Void
-
-    @State private var textWidth: CGFloat = 0
-
-    var animatableData: CGFloat {
-        get { offset }
-        set { offset = newValue }
-    }
-
-    private var leadingFadeWidth: CGFloat {
-        guard showsSecondCopy else { return 0 }
-        let distance = textWidth + LockScreenMarqueeText.gap
-        let travelled = -offset
-        let progress = min(travelled, distance - travelled) / LockScreenMarqueeText.fadeWidth
-        return LockScreenMarqueeText.fadeWidth * min(max(progress, 0), 1)
-    }
-
-    var body: some View {
-        Text(verbatim: " ")
-            .font(font)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { onAvailableWidth($0) }
-            .overlay(alignment: .leading) {
-                HStack(spacing: LockScreenMarqueeText.gap) {
-                    label
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                            textWidth = width
-                            onTextWidth(width)
-                        }
-                    if showsSecondCopy {
-                        label
-                    }
-                }
-                .offset(x: offset)
-            }
-            .mask {
-                HStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .white], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: leadingFadeWidth)
-                    Rectangle()
-                        .fill(.white)
-                    LinearGradient(colors: [.white, .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: LockScreenMarqueeText.fadeWidth)
-                }
-            }
-    }
-
-    private var label: some View {
-        Text(verbatim: text)
-            .font(font)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
     }
 }
 

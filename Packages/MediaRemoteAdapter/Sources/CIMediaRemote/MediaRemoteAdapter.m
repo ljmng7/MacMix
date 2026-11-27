@@ -230,6 +230,15 @@ static NSMutableDictionary *convertedInformation(NSDictionary *information) {
     copyValue(kPlaybackRate,
               (__bridge NSString *)kMRMediaRemoteNowPlayingInfoPlaybackRate);
 
+    // Every full info payload states the flag, so a missing value in a
+    // partial (artwork-only) payload never clears it.
+    id explicitTrack = information[@"kMRMediaRemoteNowPlayingInfoIsExplicitTrack"];
+    payload[kIsExplicit] =
+        [explicitTrack respondsToSelector:@selector(boolValue)] &&
+                [explicitTrack boolValue]
+            ? @YES
+            : @NO;
+
     NSData *artwork =
         information[(__bridge NSString *)kMRMediaRemoteNowPlayingInfoArtworkData];
     if ([artwork isKindOfClass:NSData.class] && artwork.length > 0) {

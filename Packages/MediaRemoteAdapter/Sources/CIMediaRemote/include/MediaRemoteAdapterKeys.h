@@ -25,5 +25,6 @@ extern NSString *const kSessionIdentifier;
 extern NSString *const kPlayerPathDataBase64;
 extern NSString *const kIsControllable;
 extern NSString *const kRemoved;
+extern NSString *const kIsExplicit;
 
 #endif /* MediaRemoteAdapterKeys_h */ 

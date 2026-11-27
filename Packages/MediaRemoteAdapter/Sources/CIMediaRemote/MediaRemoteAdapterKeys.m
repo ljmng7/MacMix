@@ -22,3 +22,4 @@ NSString *const kSessionIdentifier = @"sessionIdentifier";
 NSString *const kPlayerPathDataBase64 = @"playerPathDataBase64";
 NSString *const kIsControllable = @"isControllable";
 NSString *const kRemoved = @"removed";
+NSString *const kIsExplicit = @"isExplicit";

@@ -123,6 +123,7 @@ private struct NowPlayingRowContent: View {
             NowPlayingExpansionButton(
                 title: session.title,
                 subtitle: session.subtitle,
+                isExplicit: session.isExplicit,
                 showsSoundwave: isExpanded,
                 action: onToggleExpanded
             )
@@ -273,15 +274,21 @@ private struct NowPlayingExpansionButton: View {
 
     let title: String
     let subtitle: String
+    let isExplicit: Bool
     let showsSoundwave: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 2) {
-                NowPlayingFadingText(title, font: .body.weight(.medium))
+                NowPlayingMarqueeText(
+                    title,
+                    font: .body.weight(.medium),
+                    scrolls: true,
+                    isExplicit: isExplicit
+                )
                 if !subtitle.isEmpty {
-                    NowPlayingFadingText(subtitle, font: .subheadline)
+                    NowPlayingMarqueeText(subtitle, font: .subheadline, scrolls: false)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -639,46 +646,6 @@ private struct NowPlayingSoundwaveFill: View {
                 endPoint: .bottom
             )
         }
-    }
-}
-
-private struct NowPlayingFadingText: View {
-    private static let fadeWidth: CGFloat = 24
-
-    let text: String
-    let font: Font
-
-    init(_ text: String, font: Font) {
-        self.text = text
-        self.font = font
-    }
-
-    var body: some View {
-        Text(verbatim: " ")
-            .font(font)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .leading) {
-                Text(verbatim: text)
-                    .font(font)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .mask {
-                HStack(spacing: 0) {
-                    Rectangle()
-                        .fill(.white)
-
-                    LinearGradient(
-                        colors: [.white, .clear],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .frame(width: Self.fadeWidth)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: text))
     }
 }
 

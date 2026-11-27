@@ -39,6 +39,7 @@ final class NowPlayingSessionState: Identifiable {
     private(set) var artwork: NSImage?
     private(set) var applicationIcon: NSImage?
     private(set) var isControllable: Bool
+    private(set) var isExplicit: Bool
 
     @ObservationIgnored private(set) var playerPathDataBase64: String
     @ObservationIgnored private var artworkDataBase64: String?
@@ -71,6 +72,7 @@ final class NowPlayingSessionState: Identifiable {
         artworkDataBase64 = payload.artworkDataBase64
         self.playerPathDataBase64 = playerPathDataBase64
         isControllable = payload.isControllable ?? false
+        isExplicit = payload.isExplicit ?? false
         applicationIcon = Self.applicationIcon(for: bundleIdentifier)
     }
 
@@ -159,6 +161,10 @@ final class NowPlayingSessionState: Identifiable {
         if let isControllable = payload.isControllable,
            isControllable != self.isControllable {
             self.isControllable = isControllable
+        }
+        let nextIsExplicit = payload.isExplicit ?? (trackDidChange ? false : isExplicit)
+        if nextIsExplicit != isExplicit {
+            isExplicit = nextIsExplicit
         }
         if trackDidChange,
            payload.artworkDataBase64 == nil {

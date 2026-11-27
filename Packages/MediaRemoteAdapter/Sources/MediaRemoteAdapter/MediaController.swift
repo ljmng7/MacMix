@@ -509,6 +509,7 @@ public class MediaController {
             playerPathDataBase64: p.playerPathDataBase64,
             isControllable: p.isControllable,
             removed: p.removed,
+            isExplicit: p.isExplicit,
             artwork: previous.payload.artwork
         )
         return TrackInfo(payload: merged)
