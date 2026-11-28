@@ -66,6 +66,7 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
     fileprivate static let maximumGain: Float = 2
     private static let maximumGainHandoffDuration: TimeInterval = 0.12
     private static let outputSwitchQuiescenceTimeoutNanoseconds: UInt64 = 3_000_000_000
+    private static let outputSwitchFadeInRenderWaitSeconds: TimeInterval = 0.25
     private static let outputSwitchQuiescencePollNanoseconds: UInt64 = 20_000_000
 
     static var isSupported: Bool {
@@ -111,6 +112,9 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
     private var engine: (any AppGainEngine)?
     private var pendingRetirements: [AppGainEngineRetirement] = []
     private var outputSwitchMuteGuard: ProcessTapMuteGuard?
+    // Members first built on the new device while the switch guard was held.
+    // They start silent and ramp up once their IO is running.
+    private var outputSwitchFadeInTargetIDs: Set<String> = []
     private var routingMuteGuard: ProcessTapMuteGuard?
     private var routingGuardObjects: [AudioObjectID] = []
     private let latestCommandRevision = ManagedAtomic<UInt64>(0)
@@ -272,14 +276,19 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
         }
     }
 
-    /// Releases every process tap, aggregate device, and IOProc before the system
+    /// Subscriber to `OutputRouteIntentPublisher`. Mutes the processed apps, then
+    /// releases every process tap, aggregate device, and IOProc before the system
     /// default output is changed. Keeping the old Bluetooth-backed aggregate alive
     /// during the write lets Bluetooth Smart Routing claim the route again.
-    func submitQuiesceForOutputSwitch(
-        revision: UInt64,
-        targets: [AppMixTarget],
-        completion: @escaping @Sendable (AppMixerResult) -> Void
-    ) {
+    ///
+    /// The selector waits on `release` only for a bounded time and switches even
+    /// if this fails; the mixer then rebuilds through the regular route-change
+    /// path. Nothing here can veto or cancel the user's device switch.
+    func outputRouteWillChange(_ intent: OutputRouteIntent, release: OutputRouteRelease) {
+        let revision = intent.revision
+        let completion: @Sendable (AppMixerResult) -> Void = { result in
+            release.resolve(released: result == .applied)
+        }
         lifecycleQueue.async { [self] in
             guard isCurrent(revision: revision) else {
                 completion(.superseded)
@@ -290,10 +299,7 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
             DiagnosticLog.shared.record("mixer", "output_quiesce_started", fields: ["revision": String(revision)])
             let engineToRetire = engine
             let guardedAudioObjectIDs = Set(
-                (engineToRetire?.tappedObjects ?? [])
-                    + targets
-                        .filter { $0.requiresProcessing }
-                        .flatMap(\.audioObjectIDs)
+                (engineToRetire?.tappedObjects ?? []) + intent.processedAudioObjectIDs
             )
             if !guardedAudioObjectIDs.isEmpty, #available(macOS 14.4, *) {
                 outputSwitchMuteGuard = ProcessTapMuteGuard(
@@ -666,9 +672,14 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
             }
             // A new app gets its own tap/aggregate. Never rebuild a playing
             // app's graph merely to append a new input stream.
+            // After a device switch the first sound on the new device ramps in
+            // from silence rather than starting mid-waveform at full level.
+            let fadesIn = outputSwitchMuteGuard != nil
             guard let added = SharedProcessTapGainEngine(targets: [target],
-                startsAtTargetGain: true, outputDeviceUID: group.outputDeviceUID) else { return false }
+                startsAtTargetGain: true, outputDeviceUID: group.outputDeviceUID,
+                initialOutputGain: fadesIn ? 0 : 1) else { return false }
             group.members[target.id] = added
+            if fadesIn { outputSwitchFadeInTargetIDs.insert(target.id) }
         }
         group.setGain(clampedGain(target.volume), for: target.id)
         group.setEqualizer(target.equalizerGains, toneGains: target.equalizerToneGains, for: target.id)
@@ -829,7 +840,30 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
         return member.renderedFrames >= 4096 && isCurrent(command)
     }
 
+    /// Ramps members built during an output switch from 0 to unity. Runs on
+    /// every path that releases the switch guard, so no member is left silent.
+    private func fadeInMembersBuiltDuringOutputSwitch() {
+        guard !outputSwitchFadeInTargetIDs.isEmpty else { return }
+        defer { outputSwitchFadeInTargetIDs.removeAll() }
+        let group = engine as? AppGainEngineGroup
+        let members = outputSwitchFadeInTargetIDs.compactMap { group?.members[$0] }
+        guard !members.isEmpty else { return }
+        // Start the ramp on rendered audio, not before the device's IO runs.
+        // A member that never renders here simply starts at unity later.
+        let deadline = ProcessInfo.processInfo.systemUptime + Self.outputSwitchFadeInRenderWaitSeconds
+        while ProcessInfo.processInfo.systemUptime < deadline,
+              members.contains(where: { $0.renderedFrames == 0 }) {
+            Thread.sleep(forTimeInterval: 0.005)
+        }
+        let start = MacMixAudioOutputFadeStartTime(0)
+        for member in members { member.scheduleOutputGain(from: 0, to: 1, start: start) }
+        DiagnosticLog.shared.record("mixer", "output_switch_fade_in", fields: [
+            "members": String(members.count),
+            "rendering": String(members.filter { $0.renderedFrames > 0 }.count)])
+    }
+
     private func releaseOutputSwitchMuteGuard() {
+        fadeInMembersBuiltDuringOutputSwitch()
         guard let outputSwitchMuteGuard else {
             return
         }

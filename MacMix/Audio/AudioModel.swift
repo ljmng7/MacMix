@@ -626,6 +626,8 @@ final class AudioModel: NSObject {
     })
     private let outputRouteProbe = DefaultOutputRouteProbe()
     private let outputDeviceWriter = DefaultOutputDeviceWriter()
+    /// Device selection publishes here and never waits on the mixer's verdict.
+    private let outputRouteIntents = OutputRouteIntentPublisher()
     private let bluetoothBatteryReader = BluetoothBatteryReader()
     private let nearbyAccessoryScanner = NearbyAudioAccessoryScanner()
     private let airPlayReceiverBrowser = AirPlayReceiverBrowser()
@@ -673,7 +675,6 @@ final class AudioModel: NSObject {
     private var hasPendingOutputRouteTransition = false
     private var pendingOutputRouteUID: String?
     private let outputRouteStableReadIntervalNanoseconds: UInt64 = 80_000_000
-    private let outputDeviceRouteReleaseGraceNanoseconds: UInt64 = 80_000_000
     private let outputDeviceWriteTimeoutNanoseconds: UInt64 = 12_000_000_000
     private let outputAppRouteRecoveryDuration: TimeInterval = 4
     private let routingValidationInterval: TimeInterval = 2
@@ -690,6 +691,10 @@ final class AudioModel: NSObject {
             apps: Self.restoredAudioAppBlacklistEntries()
         )
         super.init()
+        let appAudioMixer = appAudioMixer
+        outputRouteIntents.subscribe { intent, release in
+            appAudioMixer.outputRouteWillChange(intent, release: release)
+        }
         for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
                      NSWindow.didDeminiaturizeNotification, NSWindow.didBecomeKeyNotification,
                      NSWindow.willCloseNotification, NSApplication.didHideNotification,
@@ -1396,49 +1401,59 @@ final class AudioModel: NSObject {
         beginOutputAppRouteRecovery()
         let switchTargets = outputAppsPreservingRouteSnapshot(outputAppsState.snapshots)
             .map(mixTarget)
-            .sorted { $0.id < $1.id }
-
-        appAudioMixer.submitQuiesceForOutputSwitch(
+        let intent = OutputRouteIntent(
             revision: commandRevision,
-            targets: switchTargets
-        ) { [weak self] result in
-            Task { @MainActor [weak self] in
-                guard let self else {
-                    return
-                }
+            routeGeneration: outputRouteGeneration,
+            deviceUID: device.uid,
+            processedAudioObjectIDs: switchTargets
+                .filter { $0.requiresProcessing }
+                .flatMap(\.audioObjectIDs)
+                .sorted()
+        )
+        // Subscribers (the mixer) mute and retire their graphs on their own. The
+        // write waits a bounded time for the old route to be released and then
+        // proceeds whatever the mixer reports, so a mixer failure can no longer
+        // cancel the switch the user asked for.
+        let release = outputRouteIntents.publish(intent)
 
-                guard outputDeviceSelectionGeneration == selectionGeneration,
-                      mixerCommandRevision == commandRevision else {
-                    return
-                }
-
-                guard result == .applied else {
-                    finishMixerLifecycle(revision: commandRevision)
-                    recoverFromOutputDeviceSelectionFailure(revision: commandRevision)
-                    return
-                }
-
-                do {
-                    try await Task.sleep(
-                        nanoseconds: outputDeviceRouteReleaseGraceNanoseconds
-                    )
-                } catch {
-                    finishMixerLifecycle(revision: commandRevision)
-                    recoverFromOutputDeviceSelectionFailure(revision: commandRevision)
-                    return
-                }
-
-                guard outputDeviceSelectionGeneration == selectionGeneration,
-                      mixerCommandRevision == commandRevision else {
-                    return
-                }
-
-                beginOutputDeviceWrite(
-                    device,
-                    selectionGeneration: selectionGeneration,
-                    commandRevision: commandRevision
-                )
+        Task { @MainActor [weak self] in
+            let waitStarted = DispatchTime.now().uptimeNanoseconds
+            let releaseState = await release.wait(
+                timeoutNanoseconds: OutputSwitchWritePolicy.releaseBudgetNanoseconds
+            )
+            guard let self,
+                  outputDeviceSelectionGeneration == selectionGeneration,
+                  mixerCommandRevision == commandRevision else {
+                return
             }
+
+            let elapsed = DispatchTime.now().uptimeNanoseconds &- waitStarted
+            let grace = OutputSwitchWritePolicy.graceBeforeWrite(
+                after: releaseState, elapsedNanoseconds: elapsed
+            )
+            DiagnosticLog.shared.record(
+                "route", "output_release_wait",
+                level: releaseState == .released ? "info" : "error",
+                fields: [
+                    "revision": String(commandRevision),
+                    "release": String(describing: releaseState),
+                    "waitedMs": String(elapsed / 1_000_000),
+                    "graceMs": String(grace / 1_000_000)
+                ]
+            )
+            if grace > 0 {
+                try? await Task.sleep(nanoseconds: grace)
+                guard outputDeviceSelectionGeneration == selectionGeneration,
+                      mixerCommandRevision == commandRevision else {
+                    return
+                }
+            }
+
+            beginOutputDeviceWrite(
+                device,
+                selectionGeneration: selectionGeneration,
+                commandRevision: commandRevision
+            )
         }
     }
 

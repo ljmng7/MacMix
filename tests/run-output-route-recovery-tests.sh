@@ -71,16 +71,18 @@ final class SharedProcessTapGainEngine: AppGainEngine {
     let id: String; let target: Target; let outputDeviceUID: String
     var gain: Float = 0; var equalizer: [Double]?
     var renderedFrames: UInt64 = 0
+    let initialOutputGain: Float
     let aggregateDeviceIDs: [UInt32]
     var physicalOutputUIDs: [String] { target.outputDeviceUIDs ?? [outputDeviceUID] }
     var hasActiveOutputSubdevices: Bool? = nil
     var canOverlapRoutingReplacement: Bool { target.outputDeviceUIDs?.isEmpty == false }
     var tappedObjects: [UInt32] { target.audioObjectIDs }
     var keepsRoutingPath: Bool { target.outputDeviceUIDs != nil }
-    init?(targets: [Target], startsAtTargetGain: Bool, outputDeviceUID: String) {
+    init?(targets: [Target], startsAtTargetGain: Bool, outputDeviceUID: String, initialOutputGain: Float = 1) {
         let t = targets[0]; Self.attempts[t.id, default: 0] += 1; Self.onInit?()
         guard !Self.failingIDs.contains(t.id) else { return nil }
         id = t.id; target = t; self.outputDeviceUID = outputDeviceUID
+        self.initialOutputGain = initialOutputGain
         Self.nextAggregate += 1; aggregateDeviceIDs = [Self.nextAggregate]
     }
     func silenceChangedAirPlayReceivers() {}
@@ -107,6 +109,8 @@ final class RecoveryHarness {
     var routingGraphActive = Flag()
     var currentRevision: UInt64 = 0
     var switchMuted = false; var routingMuted = false
+    var outputSwitchMuteGuard: Bool? { switchMuted ? true : nil }
+    var outputSwitchFadeInTargetIDs = Set<String>()
     var retirements: [String] = []
     var group: AppGainEngineGroup? { engine as? AppGainEngineGroup }
     func isCurrent(_ command: Command) -> Bool { currentRevision == command.revision }
@@ -163,6 +167,8 @@ final class GuardHarness {
     var outputSwitchMuteGuard: ProcessTapMuteGuard?
     var routingMuteGuard: ProcessTapMuteGuard?
     var routingGuardObjects: [UInt32] = []
+    var fadeInCalls = 0; var fadedWhileGuarded = false
+    func fadeInMembersBuiltDuringOutputSwitch() { fadeInCalls += 1; fadedWhileGuarded = outputSwitchMuteGuard != nil }
 '''
 stubs = stubs.replace('\n}\n__PROJECTION__', '\n' + projection + '\n}')
 (out / 'Tests.swift').write_text((root / 'tests/OutputRouteRecoveryTests.swift').read_text() + '\n' + budget + stubs + state + recovery + '\n}\n' + cleanup + stop + '\n}\n' + guard_stubs + guards + '\n}\n')

@@ -176,6 +176,9 @@ func testMuteGuardCleanup() {
     h.routingGuardObjects = [99]
     h.releaseOutputSwitchMuteGuard()
     check(h.outputSwitchMuteGuard == nil, "output switch guard released")
+    check(h.fadeInCalls == 1 && h.fadedWhileGuarded, "graphs built during the switch fade in before the guard lets go")
+    h.releaseOutputSwitchMuteGuard()
+    check(h.fadeInCalls == 2, "every release path starts pending fade-ins")
     check(h.releaseRoutingMuteGuard() && h.routingGuardObjects.isEmpty, "routing guard released")
     h.routingMuteGuard = ProcessTapMuteGuard()
     h.routingMuteGuard?.allowsStop = false
@@ -345,18 +348,39 @@ func testSupersededCommandKeepsPlayingGraphs() {
     check(abs(Double(h.group!.members["safari"]!.gain) - 0.15) < 0.0001 && playing.gain == 1, "final gains applied")
 }
 
+// After a device switch the guard stays on while graphs are rebuilt on the new
+// device. Those graphs start silent and are queued to ramp in, so the first
+// sound on the new device never starts mid-waveform at full level.
+func testOutputSwitchFadeIn() {
+    SharedProcessTapGainEngine.failingIDs = []
+    SharedProcessTapGainEngine.attempts = [:]
+    OutputRouteHealth.devices = ["headphones": .init(signature: "headphones1", ready: true, objects: [1])]
+    let music = Target(id: "music", audioObjectIDs: [11], volume: 1)
+    let command = Command(revision: 1, outputDeviceUID: "headphones", targets: [music])
+    let switched = RecoveryHarness(); switched.currentRevision = 1
+    switched.switchMuted = true
+    check(switched.reconcileWithOutputHealth(command) == .applied, "graph builds on the new device")
+    check(switched.group?.members["music"]?.initialOutputGain == 0, "graph built under the switch guard starts silent")
+    check(switched.outputSwitchFadeInTargetIDs == ["music"], "silent graph is queued for its fade-in")
+    let ordinary = RecoveryHarness(); ordinary.currentRevision = 1
+    check(ordinary.reconcileWithOutputHealth(command) == .applied, "graph builds without a switch")
+    check(ordinary.group?.members["music"]?.initialOutputGain == 1 && ordinary.outputSwitchFadeInTargetIDs.isEmpty,
+          "graphs outside a device switch start at unity")
+}
+
 @main struct Tests {
     static func main() {
         testBudget()
         testRecovery()
         testIndependentOutputRecovery()
         testSupersededCommandKeepsPlayingGraphs()
+        testOutputSwitchFadeIn()
         testHALCleanup()
         testMuteGuardCleanup()
         testWarmGraphPolicy()
         testStallDetector()
         testStallLimiter()
         testSilentStallRecovery()
-        print("Output route recovery: budget, same UID, transient event, pause, supersession, superseded slider drag, failure, independent apps, partial destinations, guarded offline routes, HAL cleanup, warm graph policy and silent stall recovery passed")
+        print("Output route recovery: budget, same UID, transient event, pause, supersession, superseded slider drag, switch fade-in, failure, independent apps, partial destinations, guarded offline routes, HAL cleanup, warm graph policy and silent stall recovery passed")
     }
 }
