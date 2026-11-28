@@ -144,28 +144,39 @@ struct LockScreenOutputPicker: View {
         }
     }
 
-    /// Pressing the track goes back to the player.
+    /// Pressing the track goes back to the player. Laid out like the player's track row,
+    /// with the scrolling title and the waveform, in the list's narrower width.
     private var header: some View {
         Button {
             state.showsOutputs = false
         } label: {
             HStack(spacing: 10) {
                 LockScreenOutputArtwork(artwork: session.artwork, applicationIcon: session.applicationIcon)
-                VStack(alignment: .leading, spacing: 0) {
-                    NowPlayingMarqueeText(
-                        session.title,
-                        font: .system(size: 13, weight: .semibold),
-                        scrolls: false,
-                        isExplicit: session.isExplicit
-                    )
-                    .foregroundStyle(.primary)
-                    if !session.artist.isEmpty {
-                        NowPlayingMarqueeText(session.artist, font: .system(size: 13), scrolls: false)
-                            .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        NowPlayingMarqueeText(
+                            session.title,
+                            font: .system(size: 13, weight: .semibold),
+                            scrolls: true,
+                            isExplicit: session.isExplicit
+                        )
+                        .foregroundStyle(.primary)
+                        if !session.artist.isEmpty {
+                            NowPlayingMarqueeText(session.artist, font: .system(size: 13), scrolls: false)
+                                .foregroundStyle(.secondary)
+                        }
                     }
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    NowPlayingSoundwave(
+                        artwork: nil,
+                        isAnimating: session.isPlaying && session.playbackRate > 0.01
+                    )
+                    .scaleEffect(1.1)
+                    .frame(width: 24, height: 17)
+                    .offset(x: 2)
+                    .accessibilityHidden(true)
                 }
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .contentShape(Rectangle())
         }
