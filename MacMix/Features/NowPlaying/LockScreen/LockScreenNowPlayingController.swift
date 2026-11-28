@@ -441,17 +441,28 @@ private final class LockScreenCardStack {
     }
 }
 
-/// Springs the card's frame to a new one a display frame at a time.
+/// Morphs the card's frame to a new one a display frame at a time, like an iOS sheet
+/// changing detent.
+///
+/// Measured from Maps on iOS 26: the sides ease to their place without overshooting,
+/// in about 300 ms, while the top edge springs past its place and settles back, peaking
+/// at about 340 ms, in both directions. The iOS sheet overshoots about 1.4% of a much
+/// longer travel, around 4 pt; the card's few dozen points get a softer spring for a
+/// similar few points. Once past its peak the top edge only moves back towards its
+/// place, never beyond it, so it does not twitch by a pixel at the end. A reversal
+/// starts from wherever the card is.
 ///
 /// Every frame stays on whole pixels so the edges never wobble by half a pixel from one
 /// step to the next: the width moves two pixels at a time, one at each side, to stay
 /// centred; the bottom edge stays put, so the height moves a single pixel at a time.
 @MainActor
 private final class LockScreenCardResize: NSObject {
-    /// Close to the iOS player opening its output list: quick, with a slight overshoot.
-    private static let response: Double = 0.42
-    private static let dampingFraction: Double = 0.82
-    private static let duration: Double = 0.9
+    /// The sides: critically damped, about 97% there after 300 ms.
+    private static let widthRate: Double = 18
+    /// The top edge: an underdamped spring peaking at `heightPeak`, about 3.8% over.
+    private static let heightDamping: Double = 0.72
+    private static let heightPeak: Double = 0.34
+    private static let duration: Double = 0.8
 
     private weak var card: LockScreenCardStack?
     private let from: NSRect
@@ -477,7 +488,7 @@ private final class LockScreenCardResize: NSObject {
     }
 
     @objc private func step(_ link: CADisplayLink) {
-        guard let card else {
+        guard let card, link === displayLink else {
             link.invalidate()
             return
         }
@@ -491,25 +502,34 @@ private final class LockScreenCardResize: NSObject {
             completion()
             return
         }
-        let progress = CGFloat(Self.springProgress(at: elapsed))
         let scale = card.container.window?.backingScaleFactor ?? 2
-        let width = ((from.width + (to.width - from.width) * progress) * scale / 2).rounded() * 2 / scale
-        let height = ((from.height + (to.height - from.height) * progress) * scale).rounded() / scale
+        let width = from.width + (to.width - from.width) * CGFloat(Self.widthProgress(at: elapsed))
+        let height = from.height + (to.height - from.height) * CGFloat(Self.heightProgress(at: elapsed))
+        let snappedWidth = (width * scale / 2).rounded() * 2 / scale
+        let snappedHeight = (height * scale).rounded() / scale
         card.frame = NSRect(
-            x: card.container.bounds.midX - width / 2,
+            x: card.container.bounds.midX - snappedWidth / 2,
             y: to.minY,
-            width: width,
-            height: height
+            width: snappedWidth,
+            height: snappedHeight
         )
     }
 
-    /// An underdamped spring released at rest, from 0 towards 1.
-    private static func springProgress(at time: Double) -> Double {
-        let omega = 2 * Double.pi / response
-        let zeta = dampingFraction
-        let dampedOmega = omega * (1 - zeta * zeta).squareRoot()
+    /// A critically damped approach from 0 to 1, starting at rest.
+    private static func widthProgress(at time: Double) -> Double {
+        let x = widthRate * time
+        return 1 - (1 + x) * exp(-x)
+    }
+
+    /// An underdamped spring from 0 to 1, starting at rest, that stops at 1 on its way
+    /// back from the overshoot instead of swinging below it.
+    private static func heightProgress(at time: Double) -> Double {
+        let zeta = heightDamping
+        let dampedOmega = Double.pi / heightPeak
+        let omega = dampedOmega / (1 - zeta * zeta).squareRoot()
         let decay = exp(-zeta * omega * time)
-        return 1 - decay * (cos(dampedOmega * time) + zeta * omega / dampedOmega * sin(dampedOmega * time))
+        let value = 1 - decay * (cos(dampedOmega * time) + zeta * omega / dampedOmega * sin(dampedOmega * time))
+        return time > heightPeak ? max(value, 1) : value
     }
 }
 
