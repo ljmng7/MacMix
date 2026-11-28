@@ -286,7 +286,10 @@ private struct LockScreenOutputRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if device.isCurrent {
-                LockScreenSelectionIndicator(volume: dragVolume ?? volume)
+                LockScreenSelectionIndicator(
+                    volume: dragVolume ?? volume,
+                    isBuiltIn: device.transportType == kAudioDeviceTransportTypeBuiltIn
+                )
             }
         }
         .foregroundStyle(.primary)
@@ -359,12 +362,15 @@ private struct LockScreenBatteryLine: View {
 /// last change.
 private struct LockScreenSelectionIndicator: View {
     let volume: Double?
+    /// The built-in speakers get a plain checkmark, as the iOS list gives the phone's own
+    /// speaker; other outputs get it in a filled circle.
+    let isBuiltIn: Bool
     @State private var showsVolume = false
 
     var body: some View {
         ZStack {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 16, weight: .medium))
+            Image(systemName: isBuiltIn ? "checkmark" : "checkmark.circle.fill")
+                .font(.system(size: 16, weight: isBuiltIn ? .semibold : .medium))
                 .opacity(showsVolume ? 0 : 1)
 
             LockScreenTransportGlyph(
