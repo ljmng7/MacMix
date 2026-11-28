@@ -24,10 +24,19 @@ final class LockScreenNowPlayingController {
     private static let renderBleed: CGFloat = 34
 
     private let model: NowPlayingModel
+    private let audioModel: AudioModel
+    private let cardState = LockScreenCardState()
     private let lockState = LockScreenStateMonitor()
     private let defaults: UserDefaults
     private var hasStudioAccess: Bool
     private var panel: LockScreenPanel?
+    /// The card inside the panel, resized between the player and the output list.
+    private var card: LockScreenCardStack?
+    private var cardResize: LockScreenCardResize?
+    /// Closes the output list on a click anywhere else on the lock screen.
+    private var outsideClickMonitor: Any?
+    /// Follow the pointer so the panel only takes clicks over the card itself.
+    private var pointerMonitors: [Any] = []
     private var space: LockScreenSpace?
     /// Set when presenting fails, so a broken SkyLight setup is not retried until the next lock.
     private var presentationFailed = false
@@ -35,11 +44,13 @@ final class LockScreenNowPlayingController {
     private var transition: Task<Void, Never>?
     private var isPresenting = false
 
-    init(model: NowPlayingModel, defaults: UserDefaults, hasStudioAccess: Bool) {
+    init(model: NowPlayingModel, audioModel: AudioModel, defaults: UserDefaults, hasStudioAccess: Bool) {
         self.model = model
+        self.audioModel = audioModel
         self.defaults = defaults
         self.hasStudioAccess = hasStudioAccess
         observe()
+        observeCardSize()
         update()
     }
 
@@ -74,6 +85,100 @@ final class LockScreenNowPlayingController {
                 self?.observe()
                 self?.update()
             }
+        }
+    }
+
+    private var cardSize: CGSize {
+        guard cardState.showsOutputs else {
+            return LockScreenNowPlayingCard.size
+        }
+        return LockScreenOutputMetrics.size(rowCount: audioModel.outputState.lockScreenOutputs.count)
+    }
+
+    private func observeCardSize() {
+        withObservationTracking {
+            _ = cardSize
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.observeCardSize()
+                self?.resizeCard()
+            }
+        }
+    }
+
+    private func resizeCard() {
+        updateOutsideClickMonitor()
+        guard let card else {
+            return
+        }
+        let target = Self.cardViewFrame(size: cardSize, in: card.container.bounds)
+        guard target != card.frame else {
+            return
+        }
+        cardResize = LockScreenCardResize(card: card, to: target) { [weak self] in
+            // The card changed under a pointer that may not move again.
+            self?.updateMousePassThrough()
+        }
+    }
+
+    private func updateOutsideClickMonitor() {
+        let wantsMonitor = cardState.showsOutputs && panel != nil
+        if wantsMonitor, outsideClickMonitor == nil {
+            // Clicks in the card's own window are not reported here, only those going
+            // to the lock screen around it.
+            outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.cardState.showsOutputs = false
+                }
+            }
+        } else if !wantsMonitor, let monitor = outsideClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            outsideClickMonitor = nil
+        }
+    }
+
+    /// The panel is much larger than the card: it leaves room for the glass to draw past
+    /// its edges and for the tallest output list. A window takes every click inside its
+    /// frame, even over transparent pixels, so the panel lets clicks through while the
+    /// pointer is outside the card. They then reach the lock screen, where the outside
+    /// click monitor sees them and closes the output list.
+    private func startTrackingPointer() {
+        updateMousePassThrough()
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .leftMouseUp, .rightMouseUp]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.updateMousePassThrough()
+            }
+        }) {
+            pointerMonitors.append(global)
+        }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.updateMousePassThrough()
+            }
+            return event
+        }) {
+            pointerMonitors.append(local)
+        }
+    }
+
+    private func stopTrackingPointer() {
+        pointerMonitors.forEach(NSEvent.removeMonitor)
+        pointerMonitors.removeAll()
+    }
+
+    private func updateMousePassThrough() {
+        guard let panel, let card else {
+            return
+        }
+        // A drag that started on the card, such as on the volume slider, keeps the
+        // card's clicks until it ends, wherever the pointer goes.
+        guard NSEvent.pressedMouseButtons == 0 else {
+            return
+        }
+        let ignores = !card.containsScreenPoint(NSEvent.mouseLocation)
+        if panel.ignoresMouseEvents != ignores {
+            panel.ignoresMouseEvents = ignores
         }
     }
 
@@ -123,11 +228,14 @@ final class LockScreenNowPlayingController {
             return
         }
         self.space = space
+        cardState.showsOutputs = false
 
         // Liquid Glass draws its shadow and refracted rim past its bounds; a window the
-        // size of the card clips them into hard edges and square corners.
+        // size of the card clips them into hard edges and square corners. The window is
+        // as tall as the longest output list, which grows up from the card's bottom edge;
+        // its transparent part lets clicks through.
         let panel = LockScreenPanel(
-            contentRect: Self.cardFrame(on: screen).insetBy(dx: -Self.renderBleed, dy: -Self.renderBleed)
+            contentRect: Self.panelFrame(on: screen).insetBy(dx: -Self.renderBleed, dy: -Self.renderBleed)
         )
         panel.contentView = makeCardView()
         panel.alphaValue = 0
@@ -135,6 +243,7 @@ final class LockScreenNowPlayingController {
         panel.orderFrontRegardless()
         space.add(panel)
         self.panel = panel
+        startTrackingPointer()
         fadeIn(panel)
         DiagnosticLog.shared.record("lock_screen", "card_presented", fields: [
             "screens": String(NSScreen.screens.count)])
@@ -182,6 +291,11 @@ final class LockScreenNowPlayingController {
         space?.remove(panel)
         space?.tearDown()
         self.panel = nil
+        card = nil
+        cardResize = nil
+        cardState.showsOutputs = false
+        updateOutsideClickMonitor()
+        stopTrackingPointer()
         DiagnosticLog.shared.record("lock_screen", "card_dismissed")
     }
 
@@ -198,31 +312,68 @@ final class LockScreenNowPlayingController {
     }
 
     private func makeCardView() -> NSView {
-        let size = LockScreenNowPlayingCard.size
+        let canvas = Self.canvasSize
         let container = NSView(frame: NSRect(
             x: 0,
             y: 0,
-            width: size.width + Self.renderBleed * 2,
-            height: size.height + Self.renderBleed * 2
+            width: canvas.width + Self.renderBleed * 2,
+            height: canvas.height + Self.renderBleed * 2
         ))
-        let card: NSView
+        let usesGlass: Bool
         if #available(macOS 26.0, *), !Self.forcesLegacyStyle {
-            card = LockScreenGlassView(
-                content: NSHostingView(rootView: LockScreenNowPlayingCard(model: model, drawsBackground: false)),
-                size: size,
+            usesGlass = true
+        } else {
+            usesGlass = false
+        }
+        let content = NSHostingView(rootView: LockScreenNowPlayingCard(
+            model: model,
+            audioModel: audioModel,
+            state: cardState,
+            usesGlass: usesGlass
+        ))
+        let background: NSView
+        if #available(macOS 26.0, *), usesGlass {
+            background = LockScreenGlassView(
+                content: NSView(),
+                size: LockScreenNowPlayingCard.size,
                 cornerRadius: LockScreenNowPlayingCard.cornerRadius
             )
         } else {
-            card = NSHostingView(rootView: LockScreenNowPlayingCard(model: model, drawsBackground: true))
+            background = NSHostingView(rootView: LockScreenTintedGlass(cornerRadius: LockScreenNowPlayingCard.cornerRadius))
         }
-        card.frame = container.bounds.insetBy(dx: Self.renderBleed, dy: Self.renderBleed)
-        container.addSubview(card)
+        let card = LockScreenCardStack(
+            container: container,
+            background: background,
+            content: content,
+            contentFrame: container.bounds.insetBy(dx: Self.renderBleed, dy: Self.renderBleed),
+            cornerRadius: LockScreenNowPlayingCard.cornerRadius
+        )
+        card.frame = Self.cardViewFrame(size: LockScreenNowPlayingCard.size, in: container.bounds)
+        self.card = card
         return container
     }
 
-    /// Centred horizontally, between the clock and the password field.
-    private static func cardFrame(on screen: NSScreen) -> NSRect {
-        let size = LockScreenNowPlayingCard.size
+    /// The area the card can take: as wide as the player and as tall as the longest
+    /// output list.
+    private static var canvasSize: CGSize {
+        let player = LockScreenNowPlayingCard.size
+        let outputs = LockScreenOutputMetrics.maximumSize
+        return CGSize(width: max(player.width, outputs.width), height: max(player.height, outputs.height))
+    }
+
+    /// Centred horizontally on the bottom edge of the canvas, inside the render bleed.
+    private static func cardViewFrame(size: CGSize, in bounds: NSRect) -> NSRect {
+        NSRect(
+            x: bounds.midX - size.width / 2,
+            y: renderBleed,
+            width: size.width,
+            height: size.height
+        )
+    }
+
+    /// Centred horizontally, its bottom edge between the clock and the password field.
+    private static func panelFrame(on screen: NSScreen) -> NSRect {
+        let size = canvasSize
         let frame = screen.frame
         return NSRect(
             x: (frame.midX - size.width / 2).rounded(),
@@ -230,6 +381,131 @@ final class LockScreenNowPlayingController {
             width: size.width,
             height: size.height
         )
+    }
+}
+
+/// The card's views. The SwiftUI content keeps one size, the whole canvas, and is only
+/// clipped to the card; resizing it instead makes SwiftUI lay it out a frame late, so the
+/// content would ride along with the growing top edge and drop back. The background and
+/// the clipping view take the card's frame, and the content is moved the other way inside
+/// the clipping view so it stays put on screen.
+@MainActor
+private final class LockScreenCardStack {
+    let container: NSView
+    private let background: NSView
+    private let clip: NSView
+    private let content: NSView
+    /// Where the content sits in the container, for good.
+    private let contentFrame: NSRect
+
+    init(container: NSView, background: NSView, content: NSView, contentFrame: NSRect, cornerRadius: CGFloat) {
+        self.container = container
+        self.background = background
+        self.content = content
+        self.contentFrame = contentFrame
+        clip = NSView()
+        clip.wantsLayer = true
+        clip.layer?.cornerRadius = cornerRadius
+        clip.layer?.cornerCurve = .continuous
+        clip.layer?.masksToBounds = true
+        container.addSubview(background)
+        container.addSubview(clip)
+        clip.addSubview(content)
+    }
+
+    func containsScreenPoint(_ point: NSPoint) -> Bool {
+        guard let window = container.window else {
+            return false
+        }
+        let local = container.convert(window.convertPoint(fromScreen: point), from: nil)
+        let radius = clip.layer?.cornerRadius ?? 0
+        return NSBezierPath(roundedRect: frame, xRadius: radius, yRadius: radius).contains(local)
+    }
+
+    var frame: NSRect {
+        get { background.frame }
+        set {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            background.frame = newValue
+            clip.frame = newValue
+            content.frame = contentFrame.offsetBy(dx: -newValue.minX, dy: -newValue.minY)
+            // The glass lays out its layers for the new size in the same pass.
+            background.layoutSubtreeIfNeeded()
+            CATransaction.commit()
+        }
+    }
+}
+
+/// Springs the card's frame to a new one a display frame at a time.
+///
+/// Every frame stays on whole pixels so the edges never wobble by half a pixel from one
+/// step to the next: the width moves two pixels at a time, one at each side, to stay
+/// centred; the bottom edge stays put, so the height moves a single pixel at a time.
+@MainActor
+private final class LockScreenCardResize: NSObject {
+    /// Close to the iOS player opening its output list: quick, with a slight overshoot.
+    private static let response: Double = 0.42
+    private static let dampingFraction: Double = 0.82
+    private static let duration: Double = 0.9
+
+    private weak var card: LockScreenCardStack?
+    private let from: NSRect
+    private let to: NSRect
+    private var start: CFTimeInterval?
+    private var displayLink: CADisplayLink?
+
+    private let completion: () -> Void
+
+    init(card: LockScreenCardStack, to: NSRect, completion: @escaping () -> Void) {
+        self.card = card
+        from = card.frame
+        self.to = to
+        self.completion = completion
+        super.init()
+        let link = card.container.displayLink(target: self, selector: #selector(step(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    deinit {
+        displayLink?.invalidate()
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        guard let card else {
+            link.invalidate()
+            return
+        }
+        let start = start ?? link.timestamp
+        self.start = start
+        let elapsed = link.targetTimestamp - start
+        guard elapsed < Self.duration else {
+            card.frame = to
+            link.invalidate()
+            displayLink = nil
+            completion()
+            return
+        }
+        let progress = CGFloat(Self.springProgress(at: elapsed))
+        let scale = card.container.window?.backingScaleFactor ?? 2
+        let width = ((from.width + (to.width - from.width) * progress) * scale / 2).rounded() * 2 / scale
+        let height = ((from.height + (to.height - from.height) * progress) * scale).rounded() / scale
+        card.frame = NSRect(
+            x: card.container.bounds.midX - width / 2,
+            y: to.minY,
+            width: width,
+            height: height
+        )
+    }
+
+    /// An underdamped spring released at rest, from 0 towards 1.
+    private static func springProgress(at time: Double) -> Double {
+        let omega = 2 * Double.pi / response
+        let zeta = dampingFraction
+        let dampedOmega = omega * (1 - zeta * zeta).squareRoot()
+        let decay = exp(-zeta * omega * time)
+        return 1 - decay * (cos(dampedOmega * time) + zeta * omega / dampedOmega * sin(dampedOmega * time))
     }
 }
 

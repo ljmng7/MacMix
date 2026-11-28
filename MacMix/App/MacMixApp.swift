@@ -335,6 +335,7 @@ private final class MacMixRuntime {
         self.nowPlayingModel = nowPlayingModel
         self.lockScreenNowPlaying = LockScreenNowPlayingController(
             model: nowPlayingModel,
+            audioModel: audioModel,
             defaults: defaults,
             hasStudioAccess: entitlements.hasStudioAccess
         )
@@ -479,20 +480,14 @@ private struct MenuBarVolumeIcon: View {
     var body: some View {
         // The visible symbol is drawn by the animator over the status item;
         // the label only reserves its space.
-        Image(nsImage: MenuBarIconMetrics.placeholder(width: MenuBarIconAnimator.image(for: icon)?.size.width ?? 0))
+        Image(nsImage: MenuBarIconMetrics.placeholder(width: icon.placeholderWidth))
             .onChange(of: icon, initial: true) { animator.show(icon) }
     }
 
-    /// Like the system volume item, every audible level draws the same
-    /// speaker.wave.3.fill and dims waves through its variable value.
     private var icon: MenuBarIcon {
-        if let sceneSymbol {
-            MenuBarIcon(symbolName: sceneSymbol)
-        } else if let level = state.menuBarVolumeLevel {
-            MenuBarIcon(symbolName: "speaker.wave.3.fill", variableValue: level)
-        } else {
-            MenuBarIcon(symbolName: "speaker.slash.fill")
-        }
+        if let sceneSymbol { return .scene(sceneSymbol) }
+        let volume = state.systemVolume ?? 1
+        return .volume(state.isSystemMuted || volume <= 0.001 ? .mute : MediaVolumeLevel(volume: volume))
     }
 }
 

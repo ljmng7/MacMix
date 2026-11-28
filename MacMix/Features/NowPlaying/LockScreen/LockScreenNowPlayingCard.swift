@@ -18,25 +18,63 @@ struct LockScreenNowPlayingCard: View {
     @Environment(\.colorScheme) private var colorScheme
 
     let model: NowPlayingModel
-    let drawsBackground: Bool
+    let audioModel: AudioModel
+    let state: LockScreenCardState
+    /// The glass behind the card is always dark; the material before macOS 26 follows the
+    /// system appearance.
+    let usesGlass: Bool
 
+    /// The view fills the whole area the card can take and never changes size; the
+    /// controller clips it to the card while animating the card between the player and
+    /// the output list. Each layout is pinned to the bottom edge, and the two crossfade
+    /// through a blur, like the iOS player.
     var body: some View {
-        Group {
+        ZStack(alignment: .bottom) {
             if let session = model.lockScreenSession {
-                LockScreenNowPlayingContent(model: model, session: session)
-            } else {
-                Color.clear
+                if state.showsOutputs {
+                    let size = LockScreenOutputMetrics.size(rowCount: audioModel.outputState.lockScreenOutputs.count)
+                    LockScreenOutputPicker(audioModel: audioModel, session: session, state: state)
+                        .frame(width: size.width, height: size.height)
+                        .transition(.lockScreenBlur)
+                } else {
+                    LockScreenNowPlayingContent(
+                        model: model,
+                        session: session,
+                        currentOutput: audioModel.outputState.lockScreenOutputs.first(where: \.isCurrent)
+                    ) {
+                        state.noteInteraction()
+                        state.showsOutputs = true
+                    }
+                    .frame(width: Self.size.width, height: Self.size.height)
+                    .transition(.lockScreenBlur)
+                }
             }
         }
-        .frame(width: Self.size.width, height: Self.size.height)
-        .background {
-            if drawsBackground {
-                LockScreenTintedGlass(cornerRadius: Self.cornerRadius)
-            }
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .animation(.smooth(duration: 0.32), value: state.showsOutputs)
         // The glass card is always dark with white text; the material card before macOS 26
         // follows the system appearance, like the iOS lock screen player.
-        .environment(\.colorScheme, drawsBackground ? colorScheme : .dark)
+        .environment(\.colorScheme, usesGlass ? .dark : colorScheme)
+    }
+}
+
+private struct LockScreenBlurModifier: ViewModifier {
+    let radius: CGFloat
+    let opacity: Double
+
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: radius)
+            .opacity(opacity)
+    }
+}
+
+private extension AnyTransition {
+    static var lockScreenBlur: AnyTransition {
+        .modifier(
+            active: LockScreenBlurModifier(radius: 10, opacity: 0),
+            identity: LockScreenBlurModifier(radius: 0, opacity: 1)
+        )
     }
 }
 
@@ -54,11 +92,15 @@ extension NowPlayingModel {
 private struct LockScreenNowPlayingContent: View {
     /// How long after pressing Previous a track change still counts as going back.
     private static let previousWindow: TimeInterval = 3
+    private static let outputButtonWidth: CGFloat = 40
 
     @State private var previousPressedAt: Date?
 
     let model: NowPlayingModel
     let session: NowPlayingSessionState
+    /// Shown as a button at the end of the transport row; nil hides it.
+    let currentOutput: AudioDevice?
+    let onShowOutputs: () -> Void
 
     private var artworkFlipDirection: LockScreenArtwork.FlipDirection {
         guard let previousPressedAt,
@@ -115,6 +157,10 @@ private struct LockScreenNowPlayingContent: View {
             .padding(.top, 11.5)
 
             HStack(spacing: 0) {
+                // Keeps the transport centred against the output button, where the iOS
+                // player has its favourite button.
+                Color.clear
+                    .frame(width: Self.outputButtonWidth, height: 1)
                 LockScreenControl(glyph: .previous, accessibilityTitle: "Previous", isEnabled: session.isControllable) {
                     previousPressedAt = Date()
                     model.playPrevious(for: session)
@@ -130,6 +176,14 @@ private struct LockScreenNowPlayingContent: View {
                     previousPressedAt = nil
                     model.playNext(for: session)
                 }
+                Group {
+                    if let currentOutput {
+                        LockScreenOutputButton(device: currentOutput, action: onShowOutputs)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: Self.outputButtonWidth, height: 40)
             }
             .padding(.top, 8)
 
@@ -380,7 +434,7 @@ private struct LockScreenControl: View {
             action()
         } label: {
             glyphView
-                .frame(width: 75, height: 40)
+                .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
                 .contentShape(Rectangle())
         }
         .buttonStyle(LockScreenControlStyle())
@@ -546,7 +600,7 @@ final class LockScreenGlassView: NSView {
 
 /// Before macOS 26: the system's ultra-thin material with a faint hairline in the text
 /// colour, so it follows light and dark appearance instead of reading as a highlight.
-private struct LockScreenTintedGlass: View {
+struct LockScreenTintedGlass: View {
     let cornerRadius: CGFloat
 
     var body: some View {

@@ -7,6 +7,29 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
+/// State names and Float thresholds used by MediaCoreUI's mini-player VolumeIcon.
+enum MediaVolumeLevel: String, CaseIterable {
+    case mute, min, half, max
+
+    init(volume: Double) {
+        switch Float(volume) {
+        case ...0: self = .mute
+        case ..<0.333: self = .min
+        case ..<0.666: self = .half
+        default: self = .max
+        }
+    }
+
+    var fallbackSymbol: String {
+        switch self {
+        case .mute: "speaker.slash.fill"
+        case .min: "speaker.wave.1.fill"
+        case .half: "speaker.wave.2.fill"
+        case .max: "speaker.wave.3.fill"
+        }
+    }
+}
+
 /// The transport glyphs of the system Now Playing controls, animated the same way: the
 /// Core Animation packages MediaCoreUI ships for them, driven through their own states.
 ///
@@ -22,11 +45,13 @@ struct LockScreenTransportGlyph: View {
         case playPause(isPlaying: Bool)
         case skipForward(presses: Int)
         case skipBackward(presses: Int)
+        case volume(MediaVolumeLevel)
 
         fileprivate var package: LockScreenTransportPackage {
             switch self {
             case .playPause: .playPause
             case .skipForward, .skipBackward: .forwardBackward
+            case .volume: .volume
             }
         }
 
@@ -35,6 +60,7 @@ struct LockScreenTransportGlyph: View {
             case .playPause(let isPlaying): isPlaying ? "pause.fill" : "play.fill"
             case .skipForward: "forward.fill"
             case .skipBackward: "backward.fill"
+            case .volume(let level): level.fallbackSymbol
             }
         }
     }
@@ -65,14 +91,14 @@ private struct LockScreenTransportGlyphRepresentable: NSViewRepresentable {
     /// window's appearance.
     let colorScheme: ColorScheme
 
-    func makeNSView(context: Context) -> LockScreenTransportGlyphView {
-        let view = LockScreenTransportGlyphView(package: kind.package, glyphHeight: glyphHeight)
+    func makeNSView(context: Context) -> SystemMediaGlyphView {
+        let view = SystemMediaGlyphView(package: kind.package, glyphHeight: glyphHeight)
         view.setColorScheme(colorScheme)
         view.update(kind, animated: false)
         return view
     }
 
-    func updateNSView(_ view: LockScreenTransportGlyphView, context: Context) {
+    func updateNSView(_ view: SystemMediaGlyphView, context: Context) {
         view.setColorScheme(colorScheme)
         view.update(kind, animated: !context.transaction.disablesAnimations)
     }
@@ -83,6 +109,7 @@ private struct LockScreenTransportGlyphRepresentable: NSViewRepresentable {
 private enum LockScreenTransportPackage {
     case playPause
     case forwardBackward
+    case volume
 
     private static let directory = URL(fileURLWithPath:
         "/System/Library/PrivateFrameworks/MediaCoreUI.framework/Versions/A/Resources", isDirectory: true)
@@ -90,10 +117,11 @@ private enum LockScreenTransportPackage {
     /// Where releases keep the package: an archive on recent systems, a CAML bundle with
     /// a `NowPlaying.` prefix on macOS 15 and earlier.
     private var locations: [(url: URL, type: String)] {
-        let name = switch self {
-        case .playPause: "PlayPauseStop"
-        case .forwardBackward: "ForwardBackward"
+        if self == .volume {
+            let url = Self.directory.appendingPathComponent("Volume_68-25pt_Semibold v3.ca")
+            return [(url, "com.apple.coreanimation-bundle")]
         }
+        let name = self == .playPause ? "PlayPauseStop" : "ForwardBackward"
         return [
             (Self.directory.appendingPathComponent("\(name).caar"), "com.apple.coreanimation-archive"),
             (Self.directory.appendingPathComponent("NowPlaying.\(name).ca"), "com.apple.coreanimation-bundle"),
@@ -105,6 +133,7 @@ private enum LockScreenTransportPackage {
         switch self {
         case .playPause: ["play", "pause"]
         case .forwardBackward: ["State 1", "State 2", "State 3", "State 4"]
+        case .volume: MediaVolumeLevel.allCases.map(\.rawValue)
         }
     }
 
@@ -113,9 +142,11 @@ private enum LockScreenTransportPackage {
         switch self {
         case .playPause: Self.playPauseAvailable
         case .forwardBackward: Self.forwardBackwardAvailable
+        case .volume: Self.volumeAvailable
         }
     }
 
+    @MainActor private static let volumeAvailable = check(.volume)
     @MainActor private static let playPauseAvailable = check(.playPause)
     @MainActor private static let forwardBackwardAvailable = check(.forwardBackward)
 
@@ -126,18 +157,20 @@ private enum LockScreenTransportPackage {
             return false
         }
         let selector = NSSelectorFromString("stateWithName:")
-        return package.stateNames.allSatisfy { root.perform(selector, with: $0) != nil }
-            && glyphHeight(in: root) > 0
+        return root.responds(to: selector) && package.stateNames.allSatisfy { root.perform(selector, with: $0) != nil }
+            && package.glyphHeight(in: root) > 0
     }
 
     /// The height of the tallest glyph showing, in the root layer's coordinates. Measured
     /// rather than fixed, and only after a state is applied: the package's internal scale
     /// differs between releases (a third on macOS 27, 0.86 for the skip arrows on macOS
     /// 15), and on macOS 15 the play and pause states undo the scale the file loads with.
-    static func glyphHeight(in root: CALayer) -> CGFloat {
+    func glyphHeight(in root: CALayer) -> CGFloat {
         var tallest: CGFloat = 0
         func visit(_ layer: CALayer) {
-            if layer is CAShapeLayer, layer.name?.contains("tint") == true {
+            // The volume package uses the speaker body as a constant size reference.
+            let measuresGlyph = self == .volume ? layer.name == "speaker" : layer.name?.contains("tint") == true
+            if layer is CAShapeLayer, measuresGlyph {
                 tallest = max(tallest, layer.convert(layer.bounds, to: root).height)
             }
             layer.sublayers?.forEach(visit)
@@ -171,7 +204,7 @@ private enum LockScreenTransportPackage {
 
 /// Hosts one package's layer tree, scaled to the glyph height and tinted with the
 /// label colour, and moves it between states.
-private final class LockScreenTransportGlyphView: NSView {
+final class SystemMediaGlyphView: NSView {
     private let package: LockScreenTransportPackage
     private let glyphHeight: CGFloat
     private let root: CALayer?
@@ -179,12 +212,18 @@ private final class LockScreenTransportGlyphView: NSView {
     private var packageGlyphHeight: CGFloat = 0
     private let stateController: NSObject?
     private var isMirrored = false
+    private var shownVolume: MediaVolumeLevel?
     private var shownPlaying: Bool?
     private var shownPresses: Int?
     private var skipStateIndex = 0
     private var tintAppearance: NSAppearance?
 
-    init(package: LockScreenTransportPackage, glyphHeight: CGFloat) {
+    static func volumeView(glyphHeight: CGFloat) -> SystemMediaGlyphView? {
+        guard LockScreenTransportPackage.volume.isAvailable else { return nil }
+        return SystemMediaGlyphView(package: .volume, glyphHeight: glyphHeight)
+    }
+
+    fileprivate init(package: LockScreenTransportPackage, glyphHeight: CGFloat) {
         self.package = package
         self.glyphHeight = glyphHeight
         let root = package.loadRootLayer()
@@ -209,7 +248,8 @@ private final class LockScreenTransportGlyphView: NSView {
             // The state controller sets the model values at once, so the size can be read
             // straight away.
             setState(package.stateNames[0], animated: false)
-            packageGlyphHeight = LockScreenTransportPackage.glyphHeight(in: root)
+            packageGlyphHeight = package.glyphHeight(in: root)
+            applyTint()
         }
     }
 
@@ -234,6 +274,11 @@ private final class LockScreenTransportGlyphView: NSView {
         CATransaction.commit()
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if tintAppearance == nil { applyTint() }
+    }
+
     func setColorScheme(_ colorScheme: ColorScheme) {
         let name: NSAppearance.Name = colorScheme == .dark ? .darkAqua : .aqua
         guard tintAppearance?.name != name else { return }
@@ -249,6 +294,10 @@ private final class LockScreenTransportGlyphView: NSView {
             shownPlaying = isPlaying
             // The package names the glyph it shows: "pause" while playing.
             setState(isPlaying ? "pause" : "play", animated: animated && !isFirst)
+        case .volume(let level):
+            guard shownVolume != level else { return }
+            setState(level.rawValue, animated: animated && shownVolume != nil)
+            shownVolume = level
         case .skipForward(let presses), .skipBackward(let presses):
             if case .skipBackward = kind, !isMirrored {
                 isMirrored = true
@@ -288,15 +337,15 @@ private final class LockScreenTransportGlyphView: NSView {
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        Self.tint(root, with: color)
+        tint(root, with: color)
         CATransaction.commit()
     }
 
-    private static func tint(_ layer: CALayer, with color: CGColor) {
+    private func tint(_ layer: CALayer, with color: CGColor) {
         let name = layer.name ?? ""
-        if let shape = layer as? CAShapeLayer, name.contains("tint") {
+        if let shape = layer as? CAShapeLayer, package == .volume || name.contains("tint") {
             shape.fillColor = color
-        } else if name.hasSuffix("tint-bg") {
+        } else if name.hasSuffix("tint-bg") || (package == .volume && name == "strike") {
             layer.backgroundColor = color
         }
         for sublayer in layer.sublayers ?? [] {

@@ -1,16 +1,40 @@
 import AppKit
 
-/// One state of the menu bar icon: a symbol and, for the volume symbol, its
-/// variable value.
-struct MenuBarIcon: Equatable {
-    let symbolName: String
-    var variableValue: Double?
+enum MenuBarIcon: Equatable {
+    case volume(MediaVolumeLevel)
+    case scene(String)
+
+    var symbolName: String {
+        switch self {
+        case .volume(.mute): "speaker.slash.fill"
+        case .volume: "speaker.wave.3.fill"
+        case .scene(let name): name
+        }
+    }
+
+    var image: NSImage? {
+        let value: Double? = switch self {
+        case .volume(.min): 0.25
+        case .volume(.half): 0.5
+        case .volume(.max): 1
+        default: nil
+        }
+        let symbol = if let value {
+            NSImage(systemSymbolName: symbolName, variableValue: value, accessibilityDescription: nil)
+        } else {
+            NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
+        }
+        return symbol?.withSymbolConfiguration(MenuBarIconMetrics.symbolConfiguration)
+    }
+
+    var placeholderWidth: CGFloat {
+        if case .scene = self { return image?.size.width ?? 0 }
+        return MenuBarIconMetrics.statusItemLength
+    }
 }
 
-/// Draws the menu bar icon in an image view laid over the status item button.
-/// MenuBarExtra hands its label to the button as a static image, which drops
-/// symbol transitions; the label therefore shows a transparent placeholder of
-/// the same size and this view animates mute changes like the system item.
+/// MenuBarExtra snapshots its label. Host the animated artwork inside the actual
+/// status button so it can animate while the menu bar keeps its fixed width.
 @MainActor
 final class MenuBarIconAnimator {
     /// When and how fast the symbol re-centres during a mute change, measured
@@ -24,7 +48,11 @@ final class MenuBarIconAnimator {
         static let unmuting = Recentring(delay: 0.34, duration: 0.08)
     }
 
-    private let imageView = NSImageView()
+    private let imageView = StatusSymbolView()
+    private lazy var volumeView: SystemMediaGlyphView? = {
+        if #available(macOS 26, *) { return SystemMediaGlyphView.volumeView(glyphHeight: 13) }
+        return nil
+    }()
     private var leadingConstraint: NSLayoutConstraint?
     private var current: MenuBarIcon?
     private var recentringTask: Task<Void, Never>?
@@ -56,28 +84,47 @@ final class MenuBarIconAnimator {
             imageView.topAnchor.constraint(equalTo: button.topAnchor),
             imageView.bottomAnchor.constraint(equalTo: button.bottomAnchor)
         ])
-        if let current, let image = Self.image(for: current) {
-            imageView.image = image
-            leading.constant = centringOffset(for: image)
+        if let volumeView {
+            volumeView.removeFromSuperview()
+            volumeView.frame = button.bounds
+            volumeView.autoresizingMask = [.width, .height]
+            volumeView.setAccessibilityElement(false)
+            button.addSubview(volumeView)
         }
+        if let current { display(current, previous: nil) }
     }
 
     func show(_ icon: MenuBarIcon) {
-        guard icon != current else { return }
         if imageView.superview == nil, let button = Self.findStatusBarButton() {
             // The status item introspection runs once at launch and can precede the runtime.
             attach(to: button)
         }
 
+        guard icon != current else { return }
         let previous = current
         current = icon
-        guard let image = Self.image(for: icon) else { return }
-        let offset = centringOffset(for: image)
+        display(icon, previous: previous)
+    }
+
+    private func display(_ icon: MenuBarIcon, previous: MenuBarIcon?) {
         recentringTask?.cancel()
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if case .volume(let level) = icon, let volumeView {
+            volumeView.update(.volume(level), animated: previous != nil && !volumeView.isHidden && !reduceMotion)
+            volumeView.isHidden = false
+            imageView.isHidden = true
+            return
+        }
+
+        let wasVisible = !imageView.isHidden
+        volumeView?.isHidden = true
+        imageView.isHidden = false
+        guard let image = icon.image else { return }
+        let offset = centringOffset(for: image)
 
         // Only a symbol change animates; level changes just redraw the waves.
         guard let previous, previous.symbolName != icon.symbolName,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+              wasVisible, !reduceMotion else {
             imageView.image = image
             leadingConstraint?.constant = offset
             return
@@ -90,7 +137,7 @@ final class MenuBarIconAnimator {
 
         // Re-centre while the speaker is shrunk, as the system item does, so
         // the move hides inside the transition instead of sliding visibly.
-        let timing: Recentring = image.size.width < (Self.image(for: previous)?.size.width ?? 0)
+        let timing: Recentring = image.size.width < (previous.image?.size.width ?? 0)
             ? .muting : .unmuting
         recentringTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(timing.delay))
@@ -111,15 +158,6 @@ final class MenuBarIconAnimator {
         return (width - image.size.width) / 2
     }
 
-    static func image(for icon: MenuBarIcon) -> NSImage? {
-        let image = if let value = icon.variableValue {
-            NSImage(systemSymbolName: icon.symbolName, variableValue: value, accessibilityDescription: nil)
-        } else {
-            NSImage(systemSymbolName: icon.symbolName, accessibilityDescription: nil)
-        }
-        return image?.withSymbolConfiguration(MenuBarIconMetrics.symbolConfiguration)
-    }
-
     private static func findStatusBarButton() -> NSStatusBarButton? {
         NSApp.windows
             .first { $0.className.contains("NSStatusBarWindow") }?
@@ -128,4 +166,8 @@ final class MenuBarIconAnimator {
                 view as? NSStatusBarButton ?? view.subviews.lazy.compactMap { $0 as? NSStatusBarButton }.first
             }
     }
+}
+
+private final class StatusSymbolView: NSImageView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
