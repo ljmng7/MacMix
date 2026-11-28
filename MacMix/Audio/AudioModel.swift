@@ -400,28 +400,8 @@ final class AudioModel: NSObject {
 
     let equalizerStore = AppEqualizerStore()
     let outputRoutingStore = AppOutputRoutingStore()
-    private var routedDeviceVolumes: [String: RoutedDeviceVolumeState] = [:]
-
-    func routedDeviceVolumeState(for device: AudioDevice) -> RoutedDeviceVolumeState {
-        if let state = routedDeviceVolumes[device.uid], state.deviceID == device.id { return state }
-        let state = RoutedDeviceVolumeState(device: device) { [weak self] volume in
-            guard let self, currentOutputDevice?.uid != device.uid,
-                  outputState.devices.contains(where: { $0.uid == device.uid && $0.id == device.id }) else { return }
-            setOutputDevicesIfChanged(devicesWithCurrentVolume(volume, in: outputState.devices, deviceUID: device.uid))
-        }
-        routedDeviceVolumes[device.uid] = state
-        return state
-    }
-
-    func setRoutedDeviceVolume(_ value: Double, device: AudioDevice) {
-        guard outputRoutingStore.isFeatureActive, value.isFinite,
-              outputState.devices.contains(where: { $0.uid == device.uid && $0.id == device.id }) else { return }
-        if currentOutputDevice?.uid == device.uid {
-            setSystemOutputVolume(value)
-        } else {
-            routedDeviceVolumeState(for: device).setVolume(value)
-        }
-    }
+    /// Multi-device output volumes. Connected in `init`; independent of per-app volume.
+    let routedDeviceVolumes = RoutedDeviceVolumes()
     private var equalizerSampleRate: Double?
     private var lastRoutingValidation = Date.distantPast
 
@@ -695,6 +675,15 @@ final class AudioModel: NSObject {
         outputRouteIntents.subscribe { intent, release in
             appAudioMixer.outputRouteWillChange(intent, release: release)
         }
+        routedDeviceVolumes.connect(.init(
+            isFeatureActive: { [weak self] in self?.outputRoutingStore.isFeatureActive == true },
+            connectedDevices: { [weak self] in self?.outputState.devices ?? [] },
+            currentOutputUID: { [weak self] in self?.currentOutputDevice?.uid },
+            setSystemVolume: { [weak self] in self?.setSystemOutputVolume($0) },
+            readback: { [weak self] volume, device in
+                guard let self else { return }
+                setOutputDevicesIfChanged(devicesWithCurrentVolume(volume, in: outputState.devices, deviceUID: device.uid))
+            }))
         for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
                      NSWindow.didDeminiaturizeNotification, NSWindow.didBecomeKeyNotification,
                      NSWindow.willCloseNotification, NSApplication.didHideNotification,
@@ -783,9 +772,7 @@ final class AudioModel: NSObject {
             outputState.airPlayDestinations = airPlayDestinations
         }
         outputRoutingStore.bindLegacyAirPlayDestinations(outputState.routingDestinations)
-        routedDeviceVolumes = routedDeviceVolumes.filter { uid, state in
-            devices.contains { $0.uid == uid && $0.id == state.deviceID }
-        }
+        routedDeviceVolumes.prune(keeping: devices)
         updateBluetoothBatteryMapping(for: devices)
         scheduleBluetoothBatteryRefresh(
             for: devices,

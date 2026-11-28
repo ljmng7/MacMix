@@ -46,5 +46,38 @@ nonisolated final class VolumeReadbackLog: @unchecked Sendable {
         precondition(all.count - first.count <= 2, "Second burst was not coalesced")
         print("Device volume scheduler: 1,000 edits -> \(all.count) background batches; final revisions retained; stale device writes blocked.")
         withExtendedLifetime(worker) {}
+        await routedDeviceVolumesTests()
     }
+}
+
+// The multi-device volume owner decides system vs. per-device volume on its own;
+// it needs nothing from per-app volume. Only the system path writes here, so no
+// HAL write is attempted.
+@MainActor func routedDeviceVolumesTests() async {
+    let speakers = AudioDevice(id: .max, uid: "speakers", volume: 0.4)
+    let headphones = AudioDevice(id: .max - 1, uid: "headphones", volume: 0.7)
+    var active = true
+    var connected = [speakers, headphones]
+    var systemWrites: [Double] = []
+    let volumes = RoutedDeviceVolumes()
+    volumes.setVolume(0.5, device: speakers)
+    precondition(systemWrites.isEmpty, "Unconnected owner must not write")
+    volumes.connect(.init(
+        isFeatureActive: { active }, connectedDevices: { connected },
+        currentOutputUID: { "speakers" }, setSystemVolume: { systemWrites.append($0) },
+        readback: { _, _ in }))
+    volumes.setVolume(0.5, device: speakers)
+    precondition(systemWrites == [0.5], "The system output uses the system volume")
+    volumes.setVolume(.nan, device: speakers)
+    active = false
+    volumes.setVolume(0.6, device: speakers)
+    active = true
+    connected = [headphones]
+    volumes.setVolume(0.6, device: speakers)
+    precondition(systemWrites == [0.5], "Invalid values, inactive routing and missing devices are ignored")
+    let state = volumes.state(for: headphones)
+    precondition(state.volume == 0.7 && volumes.state(for: headphones) === state, "Rows share one state per device")
+    volumes.prune(keeping: [AudioDevice(id: 1, uid: "headphones", volume: 0.7)])
+    precondition(volumes.state(for: headphones) !== state, "A re-created device gets a fresh state")
+    print("Routed device volumes: system path, ignored edits, shared and pruned states passed.")
 }

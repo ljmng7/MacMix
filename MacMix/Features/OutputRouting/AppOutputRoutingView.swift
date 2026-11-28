@@ -65,7 +65,7 @@ struct AppOutputRoutingPicker: View {
                 ForEach(outputState.orderedRows(for: outputState.routingDevices)) { row in
                     switch row {
                     case let .device(device):
-                        RoutedOutputDeviceRow(device: device, volumeState: audioModel.routedDeviceVolumeState(for: device),
+                        RoutedOutputDeviceRow(device: device, volumeState: audioModel.routedDeviceVolumes.state(for: device),
                             audioModel: audioModel, layout: layout,
                             isSelected: selected.contains { $0.matches(destination(for: device)) }, hasAccess: hasStudioAccess,
                             onSelection: { audioModel.setOutputDestination(destination(for: device), selected: $0, for: app) })
@@ -91,7 +91,7 @@ struct AppOutputRoutingPicker: View {
                 ForEach(idleReceivers, id: \.selectionID) { receiver in
                     let destination = idleDestination(for: receiver)
                     let isSelected = selected.contains { $0.matches(destination) }
-                    RoutedOutputDeviceRow(device: receiver, volumeState: audioModel.routedDeviceVolumeState(for: receiver),
+                    RoutedOutputDeviceRow(device: receiver, volumeState: audioModel.routedDeviceVolumes.state(for: receiver),
                         audioModel: audioModel, layout: layout, isSelected: isSelected, hasAccess: hasStudioAccess,
                         onSelection: { select in
                             if select {
@@ -202,14 +202,14 @@ private struct RoutedOutputDeviceRow: View {
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             AppMixVolumeSlider(value: Binding(get: { volume ?? 0 }, set: { value in
                 guard canAdjust else { return }
-                audioModel.setRoutedDeviceVolume(value, device: device)
+                audioModel.routedDeviceVolumes.setVolume(value, device: device)
             }), maximumVolume: 1, layout: layout,
                tint: accentColor.resolvedColor(hasStudioAccess: hasAccess))
                 .disabled(!canAdjust)
                 .accessibilityLabel(Text(device.name))
             MixVolumeRestoreControl(value: volume ?? 0) {
                 guard canAdjust else { return }
-                audioModel.setRoutedDeviceVolume(1, device: device)
+                audioModel.routedDeviceVolumes.setVolume(1, device: device)
             }
             .disabled(!canAdjust)
         }
