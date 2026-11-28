@@ -71,6 +71,13 @@ void MacMixAudioIOContextSetEffect(MacMixAudioIOContextRef _Nonnull context, siz
     void (* _Nullable destroy)(void * _Nullable));
 void MacMixAudioIOContextSetFrameEffect(MacMixAudioIOContextRef _Nonnull context, size_t index,
     void (* _Nullable processFrame)(void * _Nullable, double * _Nullable, uint32_t));
+// Optional: lets the volume chain's limiter hold reduction while the effect is
+// shaping the signal (an EQ boost), instead of snapping back to unity.
+void MacMixAudioIOContextSetEffectShaping(MacMixAudioIOContextRef _Nonnull context, size_t index,
+    bool (* _Nullable isShaping)(void * _Nullable));
+// True once the limiter has released to unity (or an effect is shaping). Read by
+// the control thread before a unity handoff; independent of any effect.
+bool MacMixAudioIOContextLimiterSettled(MacMixAudioIOContextRef _Nonnull context, size_t index);
 void MacMixAudioIOContextSetMeter(MacMixAudioIOContextRef _Nonnull context, size_t index,
     bool (* _Nullable isActive)(void * _Nullable),
     void (* _Nullable observeSample)(void * _Nullable, double, uint32_t),

@@ -1112,6 +1112,7 @@ nonisolated private final class GainState: @unchecked Sendable {
             MacMixAudioIOContextSetEffect(context, configurationIndex, equalizer,
                 MacMixEQBeginBlock, nil, MacMixEQDestroy)
             MacMixAudioIOContextSetFrameEffect(context, configurationIndex, MacMixEQProcessFrame)
+            MacMixAudioIOContextSetEffectShaping(context, configurationIndex, MacMixEQIsShaping)
             MacMixAudioIOContextSetMeter(context, configurationIndex,
                 MacMixEQMeteringIsActive, MacMixEQObserveSample, MacMixEQEndBlock)
         }
@@ -1157,6 +1158,9 @@ nonisolated private final class GainState: @unchecked Sendable {
 
     func hasRendered(_ gain: Float) -> Bool {
         if let equalizer, !MacMixEQIsSettled(equalizer) { return false }
+        // The volume chain's limiter is part of the IO context, so it is checked
+        // whether or not an equalizer could be created for this format.
+        if !MacMixAudioIOContextLimiterSettled(context, configurationIndex) { return false }
         return abs(
             MacMixAudioIOContextRenderedGain(context, configurationIndex)
                 - Self.clamp(gain)

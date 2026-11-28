@@ -1,6 +1,7 @@
-// Build with MacMixEQDSP.c and MacMixAudioIOProc.c; no device or audio permission needed.
+// Build with MacMixEQDSP.c, MacMixAudioIOProc.c and MacMixPeakLimiter.c; no device or audio permission needed.
 #include "MacMixEQDSP.h"
 #include "MacMixAudioIOProc.h"
+#include "MacMixPeakLimiter.h"
 #include <assert.h>
 #include <math.h>
 #include <pthread.h>
@@ -48,7 +49,7 @@ static void isolationAndBypassTests(void) {
         if (i % 64 == 0) MacMixEQBeginBlock(eq);
         double l = MacMixEQProcessSample(eq, i == 0 ? 1 : 0, 0);
         double r = MacMixEQProcessSample(eq, 0, 1);
-        assert(isfinite(l) && fabs(l) <= 1);
+        assert(isfinite(l) && fabs(l) <= 4); // Tone only: +12 dB at most, no limiter here.
         assert(r == 0);
     }
     MacMixEQSetGains(eq, NULL, false);
@@ -153,6 +154,7 @@ static void boostedVolumeLimiterTest(void) {
         if (mode) MacMixEQSetGains(eq, gains, true);
         MacMixAudioIOContextSetEffect(context, 0, eq, MacMixEQBeginBlock, NULL, MacMixEQDestroy);
         MacMixAudioIOContextSetFrameEffect(context, 0, MacMixEQProcessFrame);
+        MacMixAudioIOContextSetEffectShaping(context, 0, MacMixEQIsShaping);
         AudioBufferList in = {.mNumberBuffers = 1, .mBuffers = {{2, sizeof(input), input}}};
         AudioBufferList out = {.mNumberBuffers = 1, .mBuffers = {{2, sizeof(output), output}}};
         AudioTimeStamp timestamp = {0};
@@ -182,7 +184,7 @@ static void boostedVolumeLimiterTest(void) {
         do {
             MacMixAudioDeviceIOProc(0, &timestamp, &in, &timestamp, &out, &timestamp, context);
             ++blocks;
-        } while (!MacMixEQIsSettled(eq) && blocks < 200);
+        } while (!(MacMixEQIsSettled(eq) && MacMixAudioIOContextLimiterSettled(context, 0)) && blocks < 200);
         printf("Unity handoff after 200%% volume (case %u): limiter settled in %.0f ms\n", mode, blocks * 256 / 48.0);
         assert(blocks * 256 < 48000 * 0.12);
         memset(output, 0, sizeof(output));
@@ -271,6 +273,7 @@ static void distortionTest(bool tones, bool twoTones) {
     void *eq = MacMixEQCreate(48000, 2);
     double gains[10] = {0}; for (unsigned b = 3; b <= 6; ++b) gains[b] = 12;
     double toneGains[3] = {0,12,0};
+    MacMixPeakLimiter limiter; MacMixPeakLimiterInit(&limiter, 48000);
     if (tones) MacMixEQSetToneGains(eq, toneGains, true);
     else MacMixEQSetGains(eq, gains, true);
     double energy = 0, sine[2] = {0}, cosine[2] = {0};
@@ -280,6 +283,7 @@ static void distortionTest(bool tones, bool twoTones) {
         double sample = twoTones ? 0.4 * sin(phase) + 0.2 * sin(second) : 0.6 * sin(phase);
         double frame[2] = {sample, sample * 0.1};
         MacMixEQProcessFrame(eq, frame, 2);
+        MacMixPeakLimiterProcessFrame(&limiter, frame, 2, MacMixEQIsShaping(eq));
         assert(fabs(frame[0]) <= 0.980001 && fabs(frame[1]) <= 0.980001);
         assert(fabs(frame[1] - frame[0] * 0.1) < 1e-10);
         if (i >= 24000) {
@@ -344,6 +348,7 @@ static void planarLinkedLimiterTest(void) {
     double tones[3] = {0,12,0}; MacMixEQSetToneGains(eq,tones,true);
     MacMixAudioIOContextSetEffect(context,0,eq,MacMixEQBeginBlock,NULL,MacMixEQDestroy);
     MacMixAudioIOContextSetFrameEffect(context,0,MacMixEQProcessFrame);
+    MacMixAudioIOContextSetEffectShaping(context,0,MacMixEQIsShaping);
     struct { UInt32 count; AudioBuffer buffers[2]; } input = {2,{{1,sizeof(left),left},{1,sizeof(right),right}}};
     struct { UInt32 count; AudioBuffer buffers[2]; } output = {2,{{1,sizeof(outLeft),outLeft},{1,sizeof(outRight),outRight}}};
     AudioTimeStamp timestamp = {0};
@@ -356,6 +361,139 @@ static void planarLinkedLimiterTest(void) {
         }
     }
     MacMixAudioIOContextDestroy(context);
+}
+
+
+// The limiter is the volume chain's own stage: unit behaviour without any EQ.
+static void peakLimiterUnitTests(void) {
+    MacMixPeakLimiter limiter; MacMixPeakLimiterInit(&limiter, 48000);
+    // Bit-transparent at unity below the ceiling.
+    for (unsigned i = 0; i < 4800; ++i) {
+        double frame[2] = {0.97 * sin(i * 0.01), -0.5 * sin(i * 0.02)}, copy[2] = {frame[0], frame[1]};
+        MacMixPeakLimiterProcessFrame(&limiter, frame, 2, false);
+        assert(frame[0] == copy[0] && frame[1] == copy[1]);
+    }
+    assert(MacMixPeakLimiterIsAtUnity(&limiter));
+    // Linked: one over on the left also scales the right by the same factor.
+    double frame[2] = {1.96, 0.5};
+    MacMixPeakLimiterProcessFrame(&limiter, frame, 2, false);
+    assert(fabs(frame[0] - 0.98) < 1e-12 && fabs(frame[1] - 0.25) < 1e-12);
+    assert(!MacMixPeakLimiterIsAtUnity(&limiter));
+    // Not sustained: back at unity well inside the 120 ms unity handoff.
+    unsigned frames = 0;
+    while (!MacMixPeakLimiterIsAtUnity(&limiter) && frames < 48000) {
+        double quiet[2] = {0.1, 0.1};
+        MacMixPeakLimiterProcessFrame(&limiter, quiet, 2, false);
+        ++frames;
+    }
+    assert(frames < 48000 * 0.06);
+    // Sustained (an effect is shaping): reduction is still held after 60 ms.
+    frame[0] = 1.96; frame[1] = 0.5;
+    MacMixPeakLimiterProcessFrame(&limiter, frame, 2, true);
+    for (unsigned i = 0; i < 48000 * 0.06; ++i) {
+        double quiet[2] = {0.1, 0.1};
+        MacMixPeakLimiterProcessFrame(&limiter, quiet, 2, true);
+    }
+    assert(!MacMixPeakLimiterIsAtUnity(&limiter));
+    // Non-finite input never escapes.
+    double bad[2] = {NAN, INFINITY};
+    MacMixPeakLimiterProcessFrame(&limiter, bad, 2, false);
+    assert(bad[0] == 0 && bad[1] == 0);
+}
+
+// EQ is tone only now: a +12 dB boost is not limited inside the EQ itself.
+static void equalizerIsToneOnlyTest(void) {
+    void *eq = MacMixEQCreate(48000, 1);
+    double tones[3] = {0, 12, 0};
+    MacMixEQSetToneGains(eq, tones, true);
+    double peak = 0;
+    for (unsigned i = 0; i < 48000; ++i) {
+        if (i % 128 == 0) MacMixEQBeginBlock(eq);
+        double sample = 0.6 * sin(2 * M_PI * 1000 * i / 48000);
+        MacMixEQProcessFrame(eq, &sample, 1);
+        if (i > 24000) peak = fmax(peak, fabs(sample));
+    }
+    assert(peak > 1.5); // About 0.6 * 4 = 2.4 before the volume chain limits it.
+    assert(MacMixEQIsShaping(eq));
+    MacMixEQSetGains(eq, NULL, false);
+    for (unsigned i = 0; i < 4800; ++i) {
+        if (i % 128 == 0) MacMixEQBeginBlock(eq);
+        double sample = 0.3;
+        MacMixEQProcessFrame(eq, &sample, 1);
+    }
+    assert(!MacMixEQIsShaping(eq) && MacMixEQIsSettled(eq));
+    MacMixEQDestroy(eq);
+}
+
+// 200% volume with no effect installed at all (the EQ could not be created, or
+// was never installed): the IO context still limits. Before the split this
+// clipped, because the only limiter lived inside the EQ.
+static void boostedVolumeWithoutEffectTest(void) {
+    const unsigned kinds = 3; // float32 interleaved, int16 interleaved, float32 planar
+    for (unsigned kind = 0; kind < kinds; ++kind) {
+        float left[256], right[256], outLeft[256], outRight[256];
+        float interleaved[512], outInterleaved[512];
+        int16_t pcm[512], outPcm[512];
+        bool planar = kind == 2, integer = kind == 1;
+        AudioStreamBasicDescription format = {.mSampleRate = 48000, .mFormatID = kAudioFormatLinearPCM,
+            .mFormatFlags = (integer ? kAudioFormatFlagIsSignedInteger : kAudioFormatFlagIsFloat) | kAudioFormatFlagIsPacked
+                | (planar ? kAudioFormatFlagIsNonInterleaved : 0),
+            .mBytesPerPacket = planar ? 4 : (integer ? 4 : 8), .mFramesPerPacket = 1,
+            .mBytesPerFrame = planar ? 4 : (integer ? 4 : 8), .mChannelsPerFrame = 2, .mBitsPerChannel = integer ? 16 : 32};
+        MacMixAudioTapConfiguration configuration = {.format = format, .inputBufferCount = planar ? 2 : 1, .initialGain = 2, .targetGain = 2};
+        uint32_t indices[2] = {0, 1};
+        void *context = MacMixAudioIOContextCreate(&configuration, 1, indices, planar ? 2 : 1);
+        assert(context);
+        typedef struct { UInt32 count; AudioBuffer buffers[2]; } TwoBufferList;
+        TwoBufferList in, out;
+        if (planar) {
+            in = (TwoBufferList){2, {{1, sizeof(left), left}, {1, sizeof(right), right}}};
+            out = (TwoBufferList){2, {{1, sizeof(outLeft), outLeft}, {1, sizeof(outRight), outRight}}};
+        } else if (integer) {
+            in = (TwoBufferList){1, {{2, sizeof(pcm), pcm}}};
+            out = (TwoBufferList){1, {{2, sizeof(outPcm), outPcm}}};
+        } else {
+            in = (TwoBufferList){1, {{2, sizeof(interleaved), interleaved}}};
+            out = (TwoBufferList){1, {{2, sizeof(outInterleaved), outInterleaved}}};
+        }
+        AudioTimeStamp timestamp = {0};
+        double peak = 0;
+        unsigned frame = 0;
+        for (unsigned block = 0; block < 100; ++block) {
+            for (unsigned i = 0; i < 256; ++i, ++frame) {
+                double sample = 0.9 * sin(2 * M_PI * 440 * frame / 48000);
+                left[i] = (float)sample; right[i] = (float)(sample * 0.5);
+                interleaved[2 * i] = left[i]; interleaved[2 * i + 1] = right[i];
+                pcm[2 * i] = (int16_t)lrint(sample * 32767); pcm[2 * i + 1] = (int16_t)lrint(sample * 0.5 * 32767);
+            }
+            memset(outLeft, 0, sizeof(outLeft)); memset(outRight, 0, sizeof(outRight));
+            memset(outInterleaved, 0, sizeof(outInterleaved)); memset(outPcm, 0, sizeof(outPcm));
+            MacMixAudioDeviceIOProc(0, &timestamp, (AudioBufferList *)&in, &timestamp, (AudioBufferList *)&out, &timestamp, context);
+            for (unsigned i = 0; i < 256; ++i) {
+                double l = planar ? outLeft[i] : integer ? outPcm[2 * i] / 32768.0 : outInterleaved[2 * i];
+                double r = planar ? outRight[i] : integer ? outPcm[2 * i + 1] / 32768.0 : outInterleaved[2 * i + 1];
+                const double ceiling = 0.980001 + (integer ? 1.0 / 32768 : 0); // One LSB of rounding.
+                assert(fabs(l) <= ceiling && fabs(r) <= ceiling);
+                if (!integer) assert(fabs(r - l * 0.5) < 1e-6); // Linked.
+                peak = fmax(peak, fabs(l));
+            }
+        }
+        assert(peak > 0.95);
+        assert(!MacMixAudioIOContextLimiterSettled(context, 0));
+        // Back to unity: the limiter reports settled for the unity handoff.
+        MacMixAudioIOContextSetTargetGain(context, 0, 1);
+        for (unsigned i = 0; i < 256; ++i) {
+            left[i] = right[i] = interleaved[2 * i] = interleaved[2 * i + 1] = 0.25f;
+            pcm[2 * i] = pcm[2 * i + 1] = 8192;
+        }
+        unsigned blocks = 0;
+        do {
+            MacMixAudioDeviceIOProc(0, &timestamp, (AudioBufferList *)&in, &timestamp, (AudioBufferList *)&out, &timestamp, context);
+            ++blocks;
+        } while (!MacMixAudioIOContextLimiterSettled(context, 0) && blocks < 200);
+        assert(blocks * 256 < 48000 * 0.12);
+        MacMixAudioIOContextDestroy(context);
+    }
 }
 
 typedef struct { void *eq; _Atomic(bool) done; } Stress;
@@ -589,8 +727,9 @@ int main(void) {
     distortionTest(false, false); distortionTest(true, false); distortionTest(true, true);
     planarLinkedLimiterTest(); frameFormatRoundTripTests();
     frequencyTests(); isolationAndBypassTests(); integrationTest(); volumeBeforeLimitingTest(); boostedVolumeLimiterTest(); spectrumTests(); concurrencyTest();
+    peakLimiterUnitTests(); equalizerIsToneOnlyTest(); boostedVolumeWithoutEffectTest();
     multiOutputRoutingTest();
     timedOutputHandoffTest();
     retainedDestinationTest();
-    puts("EQ DSP: frequency response, unity loudness, channel isolation, bypass, IO integration, real output spectrum and concurrent updates passed.");
+    puts("EQ DSP: frequency response, unity loudness, channel isolation, bypass, IO integration, real output spectrum, concurrent updates and the volume chain limiter (with and without EQ) passed.");
 }

@@ -9,6 +9,7 @@ xcrun clang -std=c11 -O1 -g -Wall -Wextra -Werror "-fsanitize=$SANITIZERS" \
   "$ROOT/tests/AppEqualizerDSPTests.c" \
   "$ROOT/Packages/MacMixStudio/Sources/MacMixEQDSP/MacMixEQDSP.c" \
   "$ROOT/MacMix/Audio/MacMixAudioIOProc.c" \
+  "$ROOT/MacMix/Audio/MacMixPeakLimiter.c" \
   -I "$ROOT/Packages/MacMixStudio/Sources/MacMixEQDSP/include" -I "$ROOT/MacMix/Audio" \
   -framework Accelerate -framework CoreAudio -o "$EQ_TEST_DIR/tests"
 "$EQ_TEST_DIR/tests"

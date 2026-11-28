@@ -1,4 +1,5 @@
 #include "MacMixAudioIOProc.h"
+#include "MacMixPeakLimiter.h"
 
 #include <math.h>
 #include <stdatomic.h>
@@ -33,6 +34,10 @@ typedef struct {
     bool (*meterIsActive)(void *);
     void (*observeSample)(void *, double, uint32_t);
     void (*endEffectBlock)(void *);
+    bool (*effectIsShaping)(void *);
+    // The volume chain's own limiter: after gain and any effect, before fades.
+    MacMixPeakLimiter limiter;
+    _Atomic(bool) limiterSettled;
     bool metersOutput;
     bool routesOutput;
     size_t outputChannelCount;
@@ -164,6 +169,8 @@ MacMixAudioIOContextRef MacMixAudioIOContextCreate(
         atomic_init(&state->renderedGainBits, MacMixFloatBits(initialGain));
         state->currentGain = initialGain;
         state->lastTargetGain = initialGain;
+        MacMixPeakLimiterInit(&state->limiter, configuration.format.mSampleRate);
+        atomic_init(&state->limiterSettled, true);
     }
 
     return context;
@@ -328,6 +335,29 @@ void MacMixAudioIOContextSetFrameEffect(MacMixAudioIOContextRef reference, size_
     void (*processFrame)(void *, double *, uint32_t)) {
     MacMixAudioIOContext *context = reference;
     if (context && index < context->tapCount) context->taps[index].processEffectFrame = processFrame;
+}
+
+void MacMixAudioIOContextSetEffectShaping(MacMixAudioIOContextRef reference, size_t index,
+    bool (*isShaping)(void *)) {
+    MacMixAudioIOContext *context = reference;
+    if (context && index < context->tapCount) context->taps[index].effectIsShaping = isShaping;
+}
+
+bool MacMixAudioIOContextLimiterSettled(MacMixAudioIOContextRef reference, size_t index) {
+    MacMixAudioIOContext *context = reference;
+    if (!context || index >= context->tapCount) return true;
+    return atomic_load_explicit(&context->taps[index].limiterSettled, memory_order_acquire);
+}
+
+static bool MacMixTapIsShaping(MacMixAudioTapState *state) {
+    return state->effectIsShaping && state->effectIsShaping(state->effect);
+}
+
+// Published once per block for the control thread's unity handoff: a shaping
+// effect keeps its reduction by design; otherwise the limiter must be at unity.
+static void MacMixPublishLimiterState(MacMixAudioTapState *state, bool shaping) {
+    atomic_store_explicit(&state->limiterSettled,
+        shaping || MacMixPeakLimiterIsAtUnity(&state->limiter), memory_order_release);
 }
 
 void MacMixAudioIOContextSetMeter(MacMixAudioIOContextRef reference, size_t index,
@@ -743,7 +773,7 @@ static void MacMixAddNormalized(AudioBuffer *buffer, size_t index, double sample
     }
 }
 static bool MacMixMixEffectFrames(MacMixAudioTapState *state, const AudioBufferList *input,
-    AudioBufferList *output, MacMixGainRamp ramp) {
+    AudioBufferList *output, MacMixGainRamp ramp, bool shaping) {
     const size_t bytes = MacMixSampleBytes(state->format);
     if (!MacMixEffectFormatSupported(state->format, bytes) || state->format.mChannelsPerFrame > 64) return false;
     uint32_t channels = 0;
@@ -772,7 +802,8 @@ static bool MacMixMixEffectFrames(MacMixAudioTapState *state, const AudioBufferL
             for (uint32_t ch = 0; ch < source->mNumberChannels; ++ch)
                 samples[channel++] = MacMixReadNormalized(source, frame * source->mNumberChannels + ch, state->format, bytes) * gain;
         }
-        state->processEffectFrame(state->effect, samples, channels);
+        if (state->processEffectFrame) state->processEffectFrame(state->effect, samples, channels);
+        MacMixPeakLimiterProcessFrame(&state->limiter, samples, channels, shaping);
         channel = 0;
         for (uint32_t b = 0; b < state->inputBufferCount; ++b) {
             AudioBuffer *destination = &output->mBuffers[state->outputBufferOffset + b];
@@ -886,6 +917,7 @@ static bool MacMixRouteFrames(MacMixAudioTapState *state, const AudioBufferList 
     bool sourceFloat32 = (state->format.mFormatFlags & kAudioFormatFlagIsFloat) && bytes == 4;
     if (state->beginEffectBlock) state->beginEffectBlock(state->effect);
     state->metersOutput = state->observeSample && state->meterIsActive && state->meterIsActive(state->effect);
+    const bool shaping = MacMixTapIsShaping(state);
     const MacMixGainRamp ramp = MacMixNextRamp(state, (uint32_t)frames);
     for (size_t frame = 0; frame < frames; ++frame) {
         double samples[2];
@@ -904,6 +936,7 @@ static bool MacMixRouteFrames(MacMixAudioTapState *state, const AudioBufferList 
             }
         }
         if (state->processEffectFrame) state->processEffectFrame(state->effect, samples, 2);
+        MacMixPeakLimiterProcessFrame(&state->limiter, samples, 2, shaping);
         if (state->metersOutput) for (uint32_t ch = 0; ch < 2; ++ch) state->observeSample(state->effect, samples[ch], ch);
         // Fade after EQ/limiting so changing graph ownership cannot change the
         // processing curve or create a doubled limiter input on shared outputs.
@@ -925,6 +958,7 @@ static bool MacMixRouteFrames(MacMixAudioTapState *state, const AudioBufferList 
         }
     }
     if (state->metersOutput && state->endEffectBlock) state->endEffectBlock(state->effect);
+    MacMixPublishLimiterState(state, shaping);
     atomic_store_explicit(&state->renderedGainBits, MacMixFloatBits(ramp.end), memory_order_relaxed);
     return true;
 }
@@ -1007,9 +1041,18 @@ OSStatus MacMixAudioDeviceIOProc(
         if (state->beginEffectBlock) state->beginEffectBlock(state->effect);
         state->metersOutput = state->observeSample && state->meterIsActive && state->meterIsActive(state->effect);
         const MacMixGainRamp ramp = MacMixNextRamp(state, frameCount);
-        bool didMixAudio = state->processEffectFrame
-            ? MacMixMixEffectFrames(state, inputData, outputData, ramp) : false;
-        for (uint32_t localIndex = 0; !state->processEffectFrame && localIndex < state->inputBufferCount; ++localIndex) {
+        const bool shaping = MacMixTapIsShaping(state);
+        // Every supported PCM layout goes through the frame path so the volume
+        // chain's limiter always runs, with or without an effect installed.
+        const bool usesFrames = state->format.mChannelsPerFrame <= 64
+            && MacMixEffectFormatSupported(state->format, MacMixSampleBytes(state->format));
+        bool didMixAudio = usesFrames || state->processEffectFrame
+            ? MacMixMixEffectFrames(state, inputData, outputData, ramp, shaping) : false;
+        if (didMixAudio) MacMixPublishLimiterState(state, shaping);
+        // The frame path validates before writing, so falling back cannot mix twice.
+        // Without an effect, layouts it rejects keep the plain per-buffer path.
+        const bool usesPlainPath = !didMixAudio && !state->processEffectFrame;
+        for (uint32_t localIndex = 0; usesPlainPath && localIndex < state->inputBufferCount; ++localIndex) {
             const uint32_t inputIndex = state->inputBufferOffset + localIndex;
             const uint32_t outputIndex = state->outputBufferOffset + localIndex;
             if (inputIndex >= inputData->mNumberBuffers

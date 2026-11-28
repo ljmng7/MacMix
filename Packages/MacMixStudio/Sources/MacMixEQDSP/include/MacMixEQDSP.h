@@ -9,7 +9,10 @@ void *MacMixEQCreate(double sampleRate, uint32_t channels);
 void MacMixEQSetGains(void *context, const double *gains, bool enabled);
 void MacMixEQSetToneGains(void *context, const double *threeGains, bool enabled);
 void MacMixEQFitToneGains(const double *threeGains, double *tenGains);
+// Tone shaping only; no level limiting. Audio thread.
 void MacMixEQProcessFrame(void *context, double *samples, uint32_t channels);
+// True while a non-flat curve is applied or fading in. Audio thread only.
+bool MacMixEQIsShaping(void *context);
 void MacMixEQBeginBlock(void *context);
 double MacMixEQProcessSample(void *context, double sample, uint32_t channel);
 bool MacMixEQIsSettled(void *context);
