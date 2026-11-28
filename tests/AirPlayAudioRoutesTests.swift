@@ -307,6 +307,35 @@ nonisolated func MacMixAudioIOContextSetDestinationMask(_ context: Int, _ index:
         precondition(held.map(\.name) == ["Attic", "Bedroom", "Living Room"], "A partial first batch must not drop known receivers")
         precondition(DiscoveredAirPlayReceiver.retaining(held, in: held) == held, "A complete batch has nothing left to remove")
 
+        // A Home Theater as reported by dns-sd: an Apple TV leading a HomePod mini stereo pair.
+        func member(_ name: String, id: String, model: String, gid: String = "9CA4", gcgl: String = "1",
+                    igl: String, pgmid: String?, gpn: String?) -> AirPlayReceiverAdvertisement {
+            var txt = ["deviceid": id, "model": model, "features": "0x4A7FCA00,0x3C354BD0",
+                       "gid": gid, "gcgl": gcgl, "igl": igl]
+            txt["pgmid"] = pgmid; txt["gpn"] = gpn
+            return AirPlayReceiverAdvertisement(name: name, txt: txt)
+        }
+        let right = member("HomePod-R", id: "36", model: "AudioAccessory5,1", igl: "0", pgmid: "2", gpn: "Home Theater")
+        let left = member("HomePod-L", id: "D6", model: "AudioAccessory5,1", igl: "0", pgmid: "1", gpn: "Home Theater")
+        let appleTV = member("客厅", id: "8E", model: "AppleTV14,1", igl: "1", pgmid: "0", gpn: "家庭影院")
+        let mini = member("Mac mini", id: "3A", model: "Mac16,10", gid: "EE10", gcgl: "0", igl: "0", pgmid: nil, gpn: nil)
+        let theater = DiscoveredAirPlayReceiver.receivers(from: [right, left, right, appleTV, appleTV, mini], excludingName: nil)
+        precondition(theater.map(\.name) == ["Home Theater", "Mac mini"], "Grouped receivers form one entry named as the system does")
+        precondition(theater[0].id == "group:9CA4" && theater[0].memberNames == ["客厅", "HomePod-L", "HomePod-R"])
+        precondition(theater[0].symbolName == "homepod.mini.and.appletv" && theater[0].modelID == "AppleTV14,1")
+        let firstBatch = DiscoveredAirPlayReceiver.receivers(from: [right], excludingName: nil)
+        precondition(firstBatch.map(\.id) == ["group:9CA4"] && firstBatch[0].symbolName == "homepod.mini",
+            "A partial batch keeps the group's id")
+        let pair = DiscoveredAirPlayReceiver.receivers(from: [
+            member("Left", id: "1", model: "AudioAccessory1,1", gid: "P", igl: "1", pgmid: "1", gpn: nil),
+            member("Right", id: "2", model: "AudioAccessory1,1", gid: "P", igl: "0", pgmid: "2", gpn: nil),
+        ], excludingName: nil)
+        precondition(pair.map(\.name) == ["Left"] && pair[0].symbolName == "homepod.2", "Without a group name, the leader names the pair")
+        let theaterState = OutputAudioState()
+        theaterState.devices = [device(name: "HomePod-L", current: true)]
+        precondition(theaterState.unlistedAirPlayReceivers(theater).map(\.name) == ["Mac mini"],
+            "A connected group member hides the group row")
+
         let state = OutputAudioState()
         state.devices = [device(name: "Kitchen HomePod", current: true)]
         let found = DiscoveredAirPlayReceiver.receivers(from: [ad("Kitchen HomePod", id: "DD"), ad("Office HomePod", id: "EE")], excludingName: nil)

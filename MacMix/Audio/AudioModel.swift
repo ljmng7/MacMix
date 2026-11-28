@@ -95,7 +95,7 @@ final class OutputAudioState {
     // A receiver already offered through Core Audio keeps that row.
     func unlistedAirPlayReceivers(_ receivers: [DiscoveredAirPlayReceiver]) -> [DiscoveredAirPlayReceiver] {
         let listed = Set((devices + airPlayDestinations).map(\.name))
-        return receivers.filter { !listed.contains($0.name) }
+        return receivers.filter { listed.isDisjoint(with: $0.listedNames) }
     }
 
     var selectionDevices: [AudioDevice] {
@@ -458,7 +458,7 @@ final class AudioModel: NSObject {
         guard outputRoutingStore.isFeatureActive else { return }
         DiagnosticLog.shared.record("route", "airplay_receiver_route_pending", fields: [
             "app": DiagnosticLog.shared.anonymous(app.bundleID), "device": DiagnosticLog.shared.anonymous(receiver.id)])
-        pendingAirPlayRoute = PendingAirPlayRoute(receiverName: receiver.name, app: app,
+        pendingAirPlayRoute = PendingAirPlayRoute(receiverNames: receiver.listedNames, app: app,
             expiry: Date().addingTimeInterval(120))
     }
 
@@ -468,7 +468,9 @@ final class AudioModel: NSObject {
             pendingAirPlayRoute = nil
             return
         }
-        guard let destination = outputState.routingDestination(forAirPlayReceiverNamed: pending.receiverName) else { return }
+        // A group may connect under its own name or its members' names.
+        guard let destination = pending.receiverNames.lazy
+            .compactMap({ self.outputState.routingDestination(forAirPlayReceiverNamed: $0) }).first else { return }
         pendingAirPlayRoute = nil
         setOutputDestination(destination, selected: true, for: pending.app)
     }
@@ -586,7 +588,7 @@ final class AudioModel: NSObject {
     private let nearbyAccessoryScanner = NearbyAudioAccessoryScanner()
     private let airPlayReceiverBrowser = AirPlayReceiverBrowser()
     private struct PendingAirPlayRoute {
-        let receiverName: String
+        let receiverNames: [String]
         let app: AudioAppState
         let expiry: Date
     }

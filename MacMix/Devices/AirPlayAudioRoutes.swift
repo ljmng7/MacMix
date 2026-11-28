@@ -50,12 +50,23 @@ nonisolated struct AirPlayReceiverAdvertisement: Equatable, Sendable {
 }
 
 // A receiver found on the network, which may have no Core Audio output yet.
+// Grouped receivers, such as a HomePod stereo pair with an Apple TV, form one
+// entry as in the system's Sound menu.
 nonisolated struct DiscoveredAirPlayReceiver: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
     let modelID: String?
+    // Member names of a group, empty for a single receiver.
+    var memberNames: [String] = []
+    var memberModelIDs: [String] = []
+
+    var isGroup: Bool { !memberNames.isEmpty }
+
+    // Names Core Audio may use once the receiver or any group member is connected.
+    var listedNames: [String] { [name] + memberNames }
 
     var symbolName: String {
+        if isGroup, let symbol = Self.groupSymbolName(for: memberModelIDs) { return symbol }
         let model = modelID ?? ""
         if model.hasPrefix("AudioAccessory5") { return "homepod.mini" }
         if model.hasPrefix("AudioAccessory") { return "homepod" }
@@ -63,16 +74,78 @@ nonisolated struct DiscoveredAirPlayReceiver: Identifiable, Equatable, Sendable 
         return AirPlayReceiverIcon.symbolName(for: name) ?? "airplayaudio"
     }
 
+    private static func groupSymbolName(for models: [String]) -> String? {
+        let miniCount = models.filter { $0.hasPrefix("AudioAccessory5") }.count
+        let homePodCount = models.filter { $0.hasPrefix("AudioAccessory") }.count
+        let hasAppleTV = models.contains { $0.hasPrefix("AppleTV") }
+        switch (homePodCount, hasAppleTV) {
+        case (1..., true): return miniCount == homePodCount ? "homepod.mini.and.appletv" : "homepod.and.appletv"
+        case (2..., false) where miniCount == homePodCount: return "homepod.mini.2"
+        case (2..., false) where miniCount == 0: return "homepod.2"
+        case (2..., false): return "homepod.and.homepod.mini"
+        default: return nil
+        }
+    }
+
     // One service can appear once per network interface.
     static func receivers(from advertisements: [AirPlayReceiverAdvertisement],
                           excludingName computerName: String?) -> [Self] {
         var seen = Set<String>()
-        return advertisements.compactMap { advertisement -> Self? in
-            guard advertisement.name != computerName, supportsAudio(advertisement.txt) else { return nil }
-            let id = advertisement.txt["deviceid"] ?? advertisement.name
-            guard seen.insert(id).inserted else { return nil }
-            return Self(id: id, name: advertisement.name, modelID: advertisement.txt["model"])
-        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let members = advertisements.filter { advertisement in
+            guard advertisement.name != computerName, supportsAudio(advertisement.txt) else { return false }
+            return seen.insert(advertisement.txt["deviceid"] ?? advertisement.name).inserted
+        }
+        var groups: [String: [AirPlayReceiverAdvertisement]] = [:]
+        var singles: [Self] = []
+        for member in members {
+            if let groupID = groupID(member.txt) {
+                groups[groupID, default: []].append(member)
+            } else {
+                singles.append(Self(id: member.txt["deviceid"] ?? member.name, name: member.name,
+                                    modelID: member.txt["model"]))
+            }
+        }
+        // A group keeps its id while its members arrive in separate batches.
+        let grouped = groups.map { groupID, members in group(id: groupID, members: members) }
+        return (singles + grouped).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    // Members share "gid"; "gcgl" marks a group with a leader. A receiver on its
+    // own also reports a gid, its own, with gcgl=0.
+    private static func groupID(_ txt: [String: String]) -> String? {
+        guard txt["gcgl"] == "1", let gid = txt["gid"], !gid.isEmpty else { return nil }
+        return gid
+    }
+
+    private static func group(id groupID: String, members: [AirPlayReceiverAdvertisement]) -> Self {
+        let sorted = members.sorted { lhs, rhs in
+            let l = Int(lhs.txt["pgmid"] ?? "") ?? Int.max, r = Int(rhs.txt["pgmid"] ?? "") ?? Int.max
+            return l != r ? l < r : lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
+        let leader = sorted.first { $0.txt["igl"] == "1" } ?? sorted[0]
+        return Self(id: "group:\(groupID)", name: groupName(sorted, leader: leader),
+                    modelID: leader.txt["model"], memberNames: sorted.map(\.name),
+                    memberModelIDs: sorted.compactMap { $0.txt["model"] })
+    }
+
+    // Members can carry the group name in different languages; the system's
+    // Sound menu showed the name most members share, so follow that.
+    private static func groupName(_ members: [AirPlayReceiverAdvertisement],
+                                  leader: AirPlayReceiverAdvertisement) -> String {
+        let names = members.compactMap { member -> String? in
+            guard let name = member.txt["gpn"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.isEmpty else { return nil }
+            return name
+        }
+        guard !names.isEmpty else { return leader.name }
+        let counts = Dictionary(names.map { ($0, 1) }, uniquingKeysWith: +)
+        let leaderName = leader.txt["gpn"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Most shared first, then the leader's, then a stable order.
+        return counts.sorted { lhs, rhs in
+            if lhs.value != rhs.value { return lhs.value > rhs.value }
+            if (lhs.key == leaderName) != (rhs.key == leaderName) { return lhs.key == leaderName }
+            return lhs.key < rhs.key
+        }[0].key
     }
 
     // Everything found now, plus previous receivers not yet confirmed gone.
