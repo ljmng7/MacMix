@@ -79,7 +79,10 @@ struct AppOutputRoutingPicker: View {
                             .disabled(!hasStudioAccess)
                         }
                     case let .airPlay(receiver):
-                        AirPlayReceiverRow(receiver: receiver) {
+                        AirPlayReceiverRow(
+                            receiver: receiver,
+                            startControlCenterConnection: audioModel.startAirPlayConnectionThroughControlCenter
+                        ) {
                             audioModel.routeAirPlayReceiverOnceConnected(receiver, for: app)
                         }
                         .disabled(!hasStudioAccess)

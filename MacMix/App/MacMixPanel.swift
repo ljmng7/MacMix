@@ -471,7 +471,8 @@ private struct ControlPanelSearchResults: View {
                 "Main Window Background Material", "Default", "More Transparent", "Advanced",
                 "Show Now Playing Media in Menu Bar",
                 "Show Battery, Listening Mode, and Spatial Audio", "Custom EQ",
-                LocalizedStringResource("Multi-Device Output", table: "AppOutputRouting"), "Lock Input Device",
+                LocalizedStringResource("Multi-Device Output", table: "AppOutputRouting"),
+                "Connect Devices Through Control Center (Experimental)", "Lock Input Device",
                 "Take Over System Volume Controls", "System Volume Only", "Output Panel",
                 "Full Panel", "Open Accessibility Settings", "Accessibility Permission Required"
             ]),
@@ -491,7 +492,7 @@ private struct ControlPanelSearchResults: View {
                 "Mixes app audio locally. Never recorded or uploaded.",
                 "Shows battery levels and finds nearby headphones.",
                 "Finds AirPlay speakers such as HomePod.",
-                "Responds to the volume keys. Other keystrokes are never recorded."
+                "Responds to the volume keys and can select audio devices in Control Center. Other keystrokes are never recorded."
             ])
         ]
 
@@ -765,7 +766,11 @@ private struct ControlPanelPanelPage: View {
                                     onConnect: audioModel.connectNearbyAccessory
                                 )
                             case let .airPlay(receiver):
-                                AirPlayReceiverRow(receiver: receiver, reservesAccessoryControlSpace: true)
+                                AirPlayReceiverRow(
+                                    receiver: receiver,
+                                    reservesAccessoryControlSpace: true,
+                                    startControlCenterConnection: audioModel.startAirPlayConnectionThroughControlCenter
+                                )
                             }
                         }
                     }
@@ -871,6 +876,40 @@ private struct ControlPanelPanelPage: View {
         .onChange(of: enables200PercentVolume) { _, isEnabled in
             if !isEnabled {
                 audioModel.clampAppVolumesToUnity()
+            }
+        }
+    }
+}
+
+private struct ControlCenterConnectionToggle: View {
+    @AppStorage(ControlCenterConnectionPreference.isEnabled) private var isEnabled = false
+    @State private var isTrusted = ControlCenterAudioOutputSwitcher.isTrusted
+
+    var body: some View {
+        Toggle(isOn: $isEnabled) {
+            Text(
+                "Connect Devices Through Control Center (Experimental)",
+                comment: "Studio settings toggle that connects nearby headphones and AirPlay receivers by selecting them in Control Center with Accessibility."
+            )
+        }
+        .toggleStyle(.switch)
+        // Like taking over the volume keys: turning it on asks for access.
+        .onChange(of: isEnabled) { _, isOn in
+            if isOn, !ControlCenterAudioOutputSwitcher.isTrusted {
+                isTrusted = SystemVolumeKeyInterceptor.requestAccessibilityPermission()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            isTrusted = ControlCenterAudioOutputSwitcher.isTrusted
+        }
+
+        if isEnabled, !isTrusted {
+            AccessibilityPermissionRow {
+                isTrusted = SystemVolumeKeyInterceptor.requestAccessibilityPermission()
+                guard let url = URL(
+                    string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+                ) else { return }
+                NSWorkspace.shared.open(url)
             }
         }
     }
@@ -1483,6 +1522,7 @@ private struct AdvancedSettingsSection: View {
 
             CustomEqualizerSettingsToggle(audioModel: audioModel)
             MultiOutputSettingsToggle(audioModel: audioModel)
+            ControlCenterConnectionToggle()
         } header: {
             HStack(spacing: 6) {
                 Text(
@@ -1493,6 +1533,11 @@ private struct AdvancedSettingsSection: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
+        } footer: {
+            Text(
+                "Uses Accessibility to switch Bluetooth headphones and AirPlay devices faster. Control Center opens briefly.",
+                comment: "Footer of the advanced settings section explaining the setting that connects devices through Control Center."
+            )
         }
 
         Section {
@@ -1518,7 +1563,7 @@ private struct AdvancedSettingsSection: View {
                 )
 
                 if !systemVolumeTakeover.hasAccessibilityPermission {
-                    SystemVolumeTakeoverPermissionRow(
+                    AccessibilityPermissionRow(
                         onOpenSettings: {
                             systemVolumeTakeover.requestAccessibilityPermission()
                             systemVolumeTakeover.openAccessibilitySettings()
@@ -1606,21 +1651,25 @@ private struct SystemVolumePanelModeOption: View {
     }
 }
 
-private struct SystemVolumeTakeoverPermissionRow: View {
+private struct AccessibilityPermissionRow: View {
     let onOpenSettings: () -> Void
 
     var body: some View {
-        LabeledContent {
-            Button(
-                "Open Accessibility Settings",
-                action: onOpenSettings
-            )
-        } label: {
+        // An HStack keeps the label centred on the button; LabeledContent
+        // aligned it to the first text baseline, which sat high in the row.
+        HStack(alignment: .center) {
             Label(
                 "Accessibility Permission Required",
                 systemImage: "exclamationmark.triangle.fill"
             )
             .foregroundStyle(.orange)
+
+            Spacer(minLength: 12)
+
+            Button(
+                "Open Accessibility Settings",
+                action: onOpenSettings
+            )
         }
     }
 }
@@ -1787,7 +1836,7 @@ private struct ControlPanelAboutPage: View {
 
                 PermissionAccessRow(
                     title: "Accessibility",
-                    description: "Responds to the volume keys. Other keystrokes are never recorded.",
+                    description: "Responds to the volume keys and can select audio devices in Control Center. Other keystrokes are never recorded.",
                     isAuthorized: systemVolumeTakeover.hasAccessibilityPermission,
                     action: systemVolumeTakeover.requestAccessibilityPermission
                 )
@@ -2140,7 +2189,8 @@ private struct OutputSection: View {
                     onSelect: audioModel.selectOutputDevice,
                     onSetListeningMode: audioModel.setListeningMode,
                     onSetSpatialAudioMode: audioModel.setSpatialAudioMode,
-                    onConnectNearby: audioModel.connectNearbyAccessory
+                    onConnectNearby: audioModel.connectNearbyAccessory,
+                    startAirPlayConnection: audioModel.startAirPlayConnectionThroughControlCenter
                 )
             }
         }
@@ -2201,6 +2251,7 @@ private struct OutputDeviceGroup: View {
     let onSetListeningMode: (ListeningMode, AudioDevice) -> Void
     let onSetSpatialAudioMode: (SpatialAudioMode, AudioDevice) -> Void
     let onConnectNearby: (NearbyAudioAccessory) -> Void
+    let startAirPlayConnection: (DiscoveredAirPlayReceiver) -> Task<Bool, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -2223,7 +2274,11 @@ private struct OutputDeviceGroup: View {
                     case let .nearby(accessory):
                         NearbyAccessoryRow(accessory: accessory, state: state, onConnect: onConnectNearby)
                     case let .airPlay(receiver):
-                        AirPlayReceiverRow(receiver: receiver, reservesAccessoryControlSpace: true)
+                        AirPlayReceiverRow(
+                            receiver: receiver,
+                            reservesAccessoryControlSpace: true,
+                            startControlCenterConnection: startAirPlayConnection
+                        )
                     }
                 }
             }
@@ -2308,15 +2363,18 @@ struct NearbyAccessoryRow: View {
 struct AirPlayReceiverRow: View {
     let receiver: DiscoveredAirPlayReceiver
     var reservesAccessoryControlSpace = false
+    // Returns nil when the row should open the system picker.
+    var startControlCenterConnection: (DiscoveredAirPlayReceiver) -> Task<Bool, Never>? = { _ in nil }
     var onConnect: () -> Void = {}
     @State private var picker = AirPlayRoutePickerController()
+    @State private var isConnecting = false
     @Environment(\.hasStudioAccess) private var hasStudioAccess
     @Environment(\.isEnabled) private var isEnabled
     @AppStorage(AccessoryDetailsVisibilityPreference.showsAccessoryDetails) private var showsAccessoryDetails = true
 
     var body: some View {
         Button {
-            picker.toggle()
+            connect()
         } label: {
             HStack(spacing: 8) {
                 HStack(spacing: 12) {
@@ -2334,9 +2392,17 @@ struct AirPlayReceiverRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
+                    // The picker stays in the hierarchy so a failed attempt can still open it.
                     AirPlayRoutePicker(controller: picker, onPresent: onConnect)
                         .frame(width: OutputRowMetrics.trailingColumnWidth, height: 28)
                         .allowsHitTesting(false)
+                        .opacity(isConnecting ? 0 : 1)
+                        .overlay {
+                            if isConnecting {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                        }
                 }
 
                 if hasStudioAccess, showsAccessoryDetails, reservesAccessoryControlSpace {
@@ -2351,6 +2417,21 @@ struct AirPlayReceiverRow: View {
         .opacity(isEnabled ? 1 : 0.5)
         .help(Text("Connect with AirPlay", comment: "Tooltip of an AirPlay receiver row, which opens the system AirPlay picker."))
         .accessibilityLabel(Text(receiver.name))
+    }
+
+    private func connect() {
+        guard !isConnecting else { return }
+        guard let connection = startControlCenterConnection(receiver) else {
+            picker.toggle()
+            return
+        }
+        isConnecting = true
+        onConnect()
+        Task {
+            let connected = await connection.value
+            isConnecting = false
+            if !connected { picker.toggle() }
+        }
     }
 }
 

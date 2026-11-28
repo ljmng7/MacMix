@@ -265,6 +265,7 @@ private final class MacMixRuntime {
         audioModel.updateSceneAccess(enabled)
         audioModel.updateEqualizerAccess(enabled)
         audioModel.updateOutputRoutingAccess(enabled)
+        audioModel.updateControlCenterConnectionAccess(enabled)
         inputDeviceLock.updateProAccess(enabled)
         systemVolumeTakeover.updateStudioAccess(enabled)
     }

@@ -18394,115 +18394,115 @@
         }
       }
     },
-    "Responds to the volume keys. Other keystrokes are never recorded." : {
-      "comment" : "About page explanation for why taking over system volume controls needs Accessibility permission.",
+    "Responds to the volume keys and can select audio devices in Control Center. Other keystrokes are never recorded." : {
+      "comment" : "About page explanation for why MacMix needs Accessibility permission: taking over system volume controls and selecting audio devices in Control Center.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يستجيب لمفاتيح مستوى الصوت. لا تُسجَّل ضغطات المفاتيح الأخرى أبدًا."
+            "value" : "يستجيب لمفاتيح مستوى الصوت ويمكنه اختيار أجهزة الصوت في مركز التحكم. لا تُسجَّل ضغطات المفاتيح الأخرى أبدًا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reagiert auf Lautstärketasten. Andere Eingaben werden nie erfasst."
+            "value" : "Reagiert auf Lautstärketasten und kann Audiogeräte im Kontrollzentrum auswählen. Andere Eingaben werden nie erfasst."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Responde a las teclas de volumen. Nunca registra otras pulsaciones."
+            "value" : "Responde a las teclas de volumen y puede seleccionar dispositivos de audio en el Centro de control. Nunca registra otras pulsaciones."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Réagit aux touches de volume. Aucune autre frappe n’est enregistrée."
+            "value" : "Réagit aux touches de volume et peut sélectionner des appareils audio dans le Centre de contrôle. Aucune autre frappe n’est enregistrée."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "वॉल्यूम कुंजियों पर प्रतिक्रिया देता है। अन्य कीस्ट्रोक कभी रिकॉर्ड नहीं होते।"
+            "value" : "वॉल्यूम कुंजियों पर प्रतिक्रिया देता है और कंट्रोल सेंटर में ऑडियो डिवाइस चुन सकता है। अन्य कीस्ट्रोक कभी रिकॉर्ड नहीं होते।"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Merespons tombol volume. Penekanan tombol lain tidak pernah direkam."
+            "value" : "Merespons tombol volume dan dapat memilih perangkat audio di Pusat Kontrol. Penekanan tombol lain tidak pernah direkam."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Risponde ai tasti del volume. Nessun’altra battitura è registrata."
+            "value" : "Risponde ai tasti del volume e può selezionare i dispositivi audio in Centro di Controllo. Nessun’altra battitura è registrata."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "音量キーに反応します。ほかのキー入力は記録しません。"
+            "value" : "音量キーに反応し、コントロールセンターでオーディオデバイスを選択できます。ほかのキー入力は記録しません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "음량 키에 반응합니다. 다른 키 입력은 기록하지 않습니다."
+            "value" : "음량 키에 반응하고 제어 센터에서 오디오 기기를 선택할 수 있습니다. 다른 키 입력은 기록하지 않습니다."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reageert op volumetoetsen. Andere toetsen worden nooit vastgelegd."
+            "value" : "Reageert op volumetoetsen en kan audioapparaten selecteren in Bedieningspaneel. Andere toetsen worden nooit vastgelegd."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reaguje na klawisze głośności. Inne klawisze nigdy nie są zapisywane."
+            "value" : "Reaguje na klawisze głośności i może wybierać urządzenia audio w centrum sterowania. Inne klawisze nigdy nie są zapisywane."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Responde às teclas de volume. Outras teclas nunca são registradas."
+            "value" : "Responde às teclas de volume e pode selecionar dispositivos de áudio na Central de Controle. Outras teclas nunca são registradas."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Реагирует на клавиши громкости, другие нажатия не записывает."
+            "value" : "Реагирует на клавиши громкости и может выбирать аудиоустройства в Пункте управления, другие нажатия не записывает."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ตอบสนองต่อปุ่มระดับเสียง ไม่มีการบันทึกการกดแป้นอื่น"
+            "value" : "ตอบสนองต่อปุ่มระดับเสียงและเลือกอุปกรณ์เสียงในศูนย์ควบคุมได้ ไม่มีการบันทึกการกดแป้นอื่น"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ses tuşlarına yanıt verir. Diğer tuş vuruşları asla kaydedilmez."
+            "value" : "Ses tuşlarına yanıt verir ve Denetim Merkezi’nde ses aygıtı seçebilir. Diğer tuş vuruşları asla kaydedilmez."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Phản hồi các phím âm lượng. Không ghi lại các phím khác."
+            "value" : "Phản hồi các phím âm lượng và có thể chọn thiết bị âm thanh trong Trung tâm điều khiển. Không ghi lại các phím khác."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用于响应音量键，不会记录其他按键。"
+            "value" : "用于响应音量键，并可在控制中心中选择音频设备，不会记录其他按键。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用於回應音量鍵，不會記錄其他按鍵。"
+            "value" : "用於回應音量鍵，並可在控制中心中選擇音訊裝置，不會記錄其他按鍵。"
           }
         }
       }
@@ -31884,6 +31884,232 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用於尋找 HomePod 等 AirPlay 揚聲器。"
+          }
+        }
+      }
+    },
+    "Connect Devices Through Control Center (Experimental)" : {
+      "comment" : "Studio settings toggle that connects nearby headphones and AirPlay receivers by selecting them in Control Center with Accessibility.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "توصيل الأجهزة عبر مركز التحكم (تجريبي)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geräte über das Kontrollzentrum verbinden (experimentell)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar dispositivos mediante el Centro de control (experimental)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecter les appareils via le Centre de contrôle (expérimental)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कंट्रोल सेंटर से डिवाइस कनेक्ट करें (प्रायोगिक)"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hubungkan Perangkat melalui Pusat Kontrol (Eksperimental)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connetti i dispositivi tramite Centro di Controllo (sperimentale)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コントロールセンター経由でデバイスを接続(実験的)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제어 센터를 통해 기기 연결(실험적)"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apparaten verbinden via Bedieningspaneel (experimenteel)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Łącz urządzenia przez Centrum sterowania (eksperymentalne)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar dispositivos pela Central de Controle (experimental)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключать устройства через Пункт управления (экспериментально)"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เชื่อมต่ออุปกรณ์ผ่านศูนย์ควบคุม (ทดลอง)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aygıtları Denetim Merkezi Üzerinden Bağla (Deneysel)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối thiết bị qua Trung tâm điều khiển (thử nghiệm)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过控制中心连接设备（实验性）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過控制中心連接裝置（實驗性）"
+          }
+        }
+      }
+    },
+    "Uses Accessibility to switch Bluetooth headphones and AirPlay devices faster. Control Center opens briefly." : {
+      "comment" : "Footer of the advanced settings section explaining the setting that connects devices through Control Center.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم إمكانية الوصول لتبديل سماعات البلوتوث وأجهزة AirPlay بشكل أسرع. يُفتح مركز التحكم لحظة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wechselt Bluetooth-Kopfhörer und AirPlay-Geräte schneller über die Bedienungshilfen. Das Kontrollzentrum öffnet sich kurz."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa Accesibilidad para cambiar más rápido entre auriculares Bluetooth y dispositivos AirPlay. El Centro de control se abre un momento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilise l’Accessibilité pour basculer plus vite entre les écouteurs Bluetooth et les appareils AirPlay. Le Centre de contrôle s’ouvre brièvement."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सुलभता से ब्लूटूथ हेडफ़ोन और AirPlay डिवाइस तेज़ी से बदलता है। कंट्रोल सेंटर कुछ पल के लिए खुलता है।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menggunakan Aksesibilitas untuk beralih headphone Bluetooth dan perangkat AirPlay lebih cepat. Pusat Kontrol terbuka sesaat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa Accessibilità per passare più rapidamente tra cuffie Bluetooth e dispositivi AirPlay. Centro di Controllo si apre per un istante."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アクセシビリティを使って、Bluetooth ヘッドフォンや AirPlay デバイスをすばやく切り替えます。コントロールセンターが一瞬開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "손쉬운 사용을 이용해 Bluetooth 헤드폰과 AirPlay 기기를 더 빠르게 전환합니다. 제어 센터가 잠깐 열립니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gebruikt Toegankelijkheid om sneller tussen Bluetooth-koptelefoons en AirPlay-apparaten te wisselen. Bedieningspaneel opent even."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Używa Dostępności, aby szybciej przełączać słuchawki Bluetooth i urządzenia AirPlay. Centrum sterowania otwiera się na chwilę."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa a Acessibilidade para alternar fones Bluetooth e dispositivos AirPlay mais rápido. A Central de Controle abre por um instante."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Быстрее переключает наушники Bluetooth и устройства AirPlay с помощью Универсального доступа. Пункт управления ненадолго открывается."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ใช้การช่วยการเข้าถึงเพื่อสลับหูฟังบลูทูธและอุปกรณ์ AirPlay ได้เร็วขึ้น ศูนย์ควบคุมจะเปิดขึ้นครู่หนึ่ง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth kulaklıklar ve AirPlay aygıtları arasında daha hızlı geçmek için Erişilebilirlik’i kullanır. Denetim Merkezi kısa bir süre açılır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng Trợ năng để chuyển tai nghe Bluetooth và thiết bị AirPlay nhanh hơn. Trung tâm điều khiển sẽ mở trong chốc lát."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过辅助功能更快速切换蓝牙耳机和 AirPlay 设备。控制中心会短暂打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過輔助使用更快速切換藍牙耳機和 AirPlay 裝置。控制中心會短暫開啟。"
           }
         }
       }

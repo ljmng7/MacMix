@@ -425,6 +425,48 @@ final class AudioModel: NSObject {
     private var equalizerSampleRate: Double?
     private var lastRoutingValidation = Date.distantPast
 
+    // MARK: Control Center connections
+
+    func updateControlCenterConnectionAccess(_ enabled: Bool) {
+        controlCenterConnectionAccess = enabled
+    }
+
+    /// Whether clicks on nearby headphones and AirPlay receivers select them in
+    /// Control Center. A Studio setting that also needs Accessibility access.
+    var connectsThroughControlCenter: Bool {
+        controlCenterConnectionAccess
+            && defaults.bool(forKey: ControlCenterConnectionPreference.isEnabled)
+            && ControlCenterAudioOutputSwitcher.isTrusted
+    }
+
+    /// Starts selecting the receiver in Control Center, which also makes it the
+    /// system output, or returns nil when the system picker should open instead.
+    /// The task's value is false when the picker should open after all.
+    func startAirPlayConnectionThroughControlCenter(_ receiver: DiscoveredAirPlayReceiver) -> Task<Bool, Never>? {
+        guard connectsThroughControlCenter else { return nil }
+        return Task { @MainActor [weak self] in
+            await self?.connectAirPlayReceiverThroughControlCenter(receiver) ?? false
+        }
+    }
+
+    private func connectAirPlayReceiverThroughControlCenter(_ receiver: DiscoveredAirPlayReceiver) async -> Bool {
+        DiagnosticLog.shared.record("route", "airplay_control_center_requested", fields: [
+            "device": DiagnosticLog.shared.anonymous(receiver.id)])
+        let started = Date()
+        let result = await ControlCenterAudioOutputSwitcher.selectOutput(named: receiver.name, route: .airPlay)
+        switch result {
+        case .success:
+            DiagnosticLog.shared.record("route", "airplay_control_center_selected", fields: [
+                "milliseconds": String(Int(Date().timeIntervalSince(started) * 1000))])
+            refreshOutputState()
+            return true
+        case let .failure(failure):
+            DiagnosticLog.shared.record("route", "airplay_control_center_failed", level: "error", fields: [
+                "reason": failure.rawValue])
+            return false
+        }
+    }
+
     func updateOutputRoutingAccess(_ enabled: Bool) {
         guard outputRoutingStore.hasAccess != enabled else { return }
         outputRoutingStore.updateAccess(enabled)
@@ -594,6 +636,8 @@ final class AudioModel: NSObject {
     }
     private var pendingAirPlayRoute: PendingAirPlayRoute?
     private var nearbyConnectionApp: AudioAppState?
+    private var nearbyConnectionRestoreOutput: AudioDevice?
+    private var controlCenterConnectionAccess = false
     private let bluetoothAccessoryConnector = BluetoothAccessoryConnector()
     private var nearbyConnectionTimeoutTask: Task<Void, Never>?
     private let audioAccessoryController = AudioAccessoryController()
@@ -2554,11 +2598,50 @@ final class AudioModel: NSObject {
 
     func connectNearbyAccessory(_ accessory: NearbyAudioAccessory) {
         guard outputState.connectingAccessoryAddress == nil else { return }
+        let usesControlCenter = connectsThroughControlCenter
         DiagnosticLog.shared.record("route", "nearby_connect_requested", fields: [
             "device": DiagnosticLog.shared.anonymous(accessory.address),
-            "availability": accessory.availability.diagnosticName])
+            "availability": accessory.availability.diagnosticName,
+            "method": usesControlCenter ? "control_center" : "bluetooth"])
         let address = NearbyAudioAccessoryMatcher.canonical(accessory.address)
         outputState.connectingAccessoryAddress = address
+
+        guard usesControlCenter else {
+            connectNearbyAccessoryOverBluetooth(accessory, address: address)
+            return
+        }
+        // Control Center makes the headphones the system output; an app-only
+        // connection puts the previous output back once the app is routed.
+        nearbyConnectionRestoreOutput = nearbyConnectionApp == nil ? nil : outputState.currentDevice
+        nearbyConnectionTimeoutTask?.cancel()
+        nearbyConnectionTimeoutTask = Task { @MainActor [weak self] in
+            let started = Date()
+            let result = await ControlCenterAudioOutputSwitcher.selectOutput(named: accessory.name, route: .sound)
+            // Logged even when the output already arrived and ended the connection.
+            switch result {
+            case .success:
+                DiagnosticLog.shared.record("route", "nearby_control_center_selected", fields: [
+                    "milliseconds": String(Int(Date().timeIntervalSince(started) * 1000))])
+            case let .failure(failure):
+                DiagnosticLog.shared.record("route", "nearby_control_center_failed", level: "error", fields: [
+                    "reason": failure.rawValue])
+            }
+            guard let self, !Task.isCancelled,
+                  outputState.connectingAccessoryAddress == address else { return }
+            switch result {
+            case .success:
+                refreshOutputState()
+                guard outputState.connectingAccessoryAddress == address else { return }
+                // Taking headphones back from another device takes a few seconds.
+                waitForNearbyOutput(address: address, timeoutNanoseconds: 15_000_000_000)
+            case .failure:
+                nearbyConnectionRestoreOutput = nil
+                connectNearbyAccessoryOverBluetooth(accessory, address: address)
+            }
+        }
+    }
+
+    private func connectNearbyAccessoryOverBluetooth(_ accessory: NearbyAudioAccessory, address: String) {
         bluetoothAccessoryConnector.connect(address: accessory.address) { [weak self] succeeded in
             guard let self, outputState.connectingAccessoryAddress == address else { return }
             guard succeeded else {
@@ -2569,16 +2652,23 @@ final class AudioModel: NSObject {
             // The link is up; wait for Core Audio to publish the output. Headphones
             // that were only taken off publish it when worn again, so allow longer.
             refreshOutputState()
-            let timeoutNanoseconds: UInt64 = accessory.availability == .linkedWithoutOutput
-                ? 30_000_000_000 : 10_000_000_000
-            nearbyConnectionTimeoutTask?.cancel()
-            nearbyConnectionTimeoutTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: timeoutNanoseconds)
-                guard !Task.isCancelled, let self,
-                      outputState.connectingAccessoryAddress == address else { return }
-                DiagnosticLog.shared.record("route", "nearby_connect_timed_out", level: "error")
-                finishNearbyConnection()
-            }
+            guard outputState.connectingAccessoryAddress == address else { return }
+            waitForNearbyOutput(
+                address: address,
+                timeoutNanoseconds: accessory.availability == .linkedWithoutOutput
+                    ? 30_000_000_000 : 10_000_000_000
+            )
+        }
+    }
+
+    private func waitForNearbyOutput(address: String, timeoutNanoseconds: UInt64) {
+        nearbyConnectionTimeoutTask?.cancel()
+        nearbyConnectionTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: timeoutNanoseconds)
+            guard !Task.isCancelled, let self,
+                  outputState.connectingAccessoryAddress == address else { return }
+            DiagnosticLog.shared.record("route", "nearby_connect_timed_out", level: "error")
+            finishNearbyConnection()
         }
     }
 
@@ -2586,9 +2676,14 @@ final class AudioModel: NSObject {
         guard let address = outputState.connectingAccessoryAddress,
               let device = devices.first(where: { $0.bluetoothAddress == address }) else { return }
         let app = nearbyConnectionApp
+        let restoreOutput = nearbyConnectionRestoreOutput
         finishNearbyConnection()
         if let app {
             setOutputDestination(AppOutputDestination(uid: device.uid, name: device.name), selected: true, for: app)
+            if let restoreOutput, restoreOutput.uid != device.uid,
+               let previous = devices.first(where: { $0.uid == restoreOutput.uid }) {
+                selectOutputDevice(previous)
+            }
         } else {
             selectOutputDevice(device)
         }
@@ -2598,6 +2693,7 @@ final class AudioModel: NSObject {
         nearbyConnectionTimeoutTask?.cancel()
         nearbyConnectionTimeoutTask = nil
         nearbyConnectionApp = nil
+        nearbyConnectionRestoreOutput = nil
         outputState.connectingAccessoryAddress = nil
         refreshNearbyAccessories()
     }

@@ -23,6 +23,7 @@ struct NearbyAudioAccessoryTests {
         matchesAdvertisedNames()
         classifiesOwners()
         hidesConnectedAccessories()
+        matchesControlCenterSoundEntries()
         print("NearbyAudioAccessoryTests passed")
     }
 
@@ -89,6 +90,20 @@ struct NearbyAudioAccessoryTests {
             advertisements: ["AirPods Pro 3": ProximityPairingAdvertisement(manufacturerData: airPodsOnMac)!],
             paired: linked, pairedDevices: linked, localAddressSuffix: mac, connectedOutputAddresses: []
         ).map(\.availability) == [.linkedWithoutOutput])
+    }
+
+    static func matchesControlCenterSoundEntries() {
+        let entries = ["MacBook Pro Speakers", "AirPods Pro 3", "Beats Solo 4"]
+        // Control Center can show the device's own name instead of the paired one.
+        precondition(ControlCenterAudioOutputSwitcher.matchingEntry(for: "AirPods Pro", among: entries) == "AirPods Pro 3")
+        precondition(ControlCenterAudioOutputSwitcher.matchingEntry(for: "beats solo 4", among: entries) == "Beats Solo 4")
+        precondition(ControlCenterAudioOutputSwitcher.matchingEntry(for: "Pat’s AirPods", among: ["Pat's AirPods"]) == "Pat's AirPods")
+        // An exact name wins over a longer one that shares the prefix.
+        precondition(ControlCenterAudioOutputSwitcher.matchingEntry(for: "AirPods", among: ["AirPods", "AirPods Max"]) == "AirPods")
+        // Two candidates sharing the prefix are ambiguous.
+        precondition(ControlCenterAudioOutputSwitcher.matchingEntry(for: "AirPods", among: ["AirPods Pro", "AirPods Max"]) == nil)
+        precondition(ControlCenterAudioOutputSwitcher.matchingEntry(for: "Sony WH-1000XM5", among: entries) == nil)
+        precondition(ControlCenterAudioOutputSwitcher.matchingEntry(for: "", among: entries) == nil)
     }
 
     static func nearby(_ frames: [String: Data], connected: Set<String> = []) -> [NearbyAudioAccessory] {
