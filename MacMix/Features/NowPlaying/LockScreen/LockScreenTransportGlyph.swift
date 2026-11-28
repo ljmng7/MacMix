@@ -217,10 +217,48 @@ final class SystemMediaGlyphView: NSView {
     private var shownPresses: Int?
     private var skipStateIndex = 0
     private var tintAppearance: NSAppearance?
+    /// Set in the menu bar, which shows the glyph through template snapshots: it is
+    /// painted opaque white there and the template styling supplies the colour.
+    private var isTemplateSource = false
 
-    static func volumeView(glyphHeight: CGFloat) -> SystemMediaGlyphView? {
+    /// The volume glyph for the menu bar, seen through `templateSnapshot(scale:)`.
+    static func menuBarVolumeView(glyphHeight: CGFloat) -> SystemMediaGlyphView? {
         guard LockScreenTransportPackage.volume.isAvailable else { return nil }
-        return SystemMediaGlyphView(package: .volume, glyphHeight: glyphHeight)
+        let view = SystemMediaGlyphView(package: .volume, glyphHeight: glyphHeight)
+        view.isTemplateSource = true
+        view.applyTint()
+        return view
+    }
+
+    /// Whether a state transition is still running.
+    var isAnimating: Bool {
+        func animating(_ layer: CALayer) -> Bool {
+            layer.animationKeys()?.isEmpty == false || (layer.sublayers ?? []).contains(where: animating)
+        }
+        return root.map(animating) ?? false
+    }
+
+    /// The glyph as it is on screen right now, as a template image the size of the view.
+    func templateSnapshot(scale: CGFloat) -> NSImage? {
+        guard let host = layer, bounds.width > 0, bounds.height > 0 else { return nil }
+        layoutSubtreeIfNeeded()
+        let width = Int(ceil(bounds.width * scale)), height = Int(ceil(bounds.height * scale))
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        // The view is hidden by opacity; capture the glyph, not that.
+        let source = host.presentation() ?? host
+        let opacity = source.opacity
+        source.opacity = 1
+        source.render(in: context)
+        source.opacity = opacity
+        guard let cgImage = context.makeImage() else { return nil }
+        let image = NSImage(cgImage: cgImage, size: bounds.size)
+        image.isTemplate = true
+        return image
     }
 
     fileprivate init(package: LockScreenTransportPackage, glyphHeight: CGFloat) {
@@ -329,11 +367,13 @@ final class SystemMediaGlyphView: NSView {
     }
 
     /// The packages are white; paint them in the label colour of the current appearance.
-    private func applyTint() {
+    fileprivate func applyTint() {
         guard let root else { return }
         var color: CGColor = NSColor.white.cgColor
-        (tintAppearance ?? effectiveAppearance).performAsCurrentDrawingAppearance {
-            color = NSColor.labelColor.cgColor
+        if !isTemplateSource {
+            (tintAppearance ?? effectiveAppearance).performAsCurrentDrawingAppearance {
+                color = NSColor.labelColor.cgColor
+            }
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)

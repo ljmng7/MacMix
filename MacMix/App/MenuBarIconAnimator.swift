@@ -27,6 +27,12 @@ enum MenuBarIcon: Equatable {
         return symbol?.withSymbolConfiguration(MenuBarIconMetrics.symbolConfiguration)
     }
 
+    /// Drawn from the volume package when it is available, not from a symbol.
+    fileprivate var isPackageVolume: Bool {
+        if case .volume = self { return true }
+        return false
+    }
+
     var placeholderWidth: CGFloat {
         if case .scene = self { return image?.size.width ?? 0 }
         return MenuBarIconMetrics.statusItemLength
@@ -35,6 +41,12 @@ enum MenuBarIcon: Equatable {
 
 /// MenuBarExtra snapshots its label. Host the animated artwork inside the actual
 /// status button so it can animate while the menu bar keeps its fixed width.
+///
+/// The volume glyph is the system's Core Animation package, but the status item
+/// shows it as template images captured from that package frame by frame. Menu
+/// bars on inactive displays are snapshots that restyle template images only,
+/// so drawing the layers directly would stay bright there while every other
+/// item dims.
 @MainActor
 final class MenuBarIconAnimator {
     /// When and how fast the symbol re-centres during a mute change, measured
@@ -50,12 +62,15 @@ final class MenuBarIconAnimator {
 
     private let imageView = StatusSymbolView()
     private lazy var volumeView: SystemMediaGlyphView? = {
-        if #available(macOS 26, *) { return SystemMediaGlyphView.volumeView(glyphHeight: 13) }
+        if #available(macOS 26, *) { return SystemMediaGlyphView.menuBarVolumeView(glyphHeight: 13) }
         return nil
     }()
     private var leadingConstraint: NSLayoutConstraint?
     private var current: MenuBarIcon?
     private var recentringTask: Task<Void, Never>?
+    /// Captures the volume package while it animates.
+    private var captureTimer: Timer?
+    private var captureDeadline: TimeInterval = 0
 
     init() {
         imageView.imageScaling = .scaleNone
@@ -89,7 +104,9 @@ final class MenuBarIconAnimator {
             volumeView.frame = button.bounds
             volumeView.autoresizingMask = [.width, .height]
             volumeView.setAccessibilityElement(false)
-            button.addSubview(volumeView)
+            // Kept in the button so its animations run, but only seen through the captures.
+            volumeView.alphaValue = 0
+            button.addSubview(volumeView, positioned: .below, relativeTo: imageView)
         }
         if let current { display(current, previous: nil) }
     }
@@ -110,21 +127,20 @@ final class MenuBarIconAnimator {
         recentringTask?.cancel()
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if case .volume(let level) = icon, let volumeView {
-            volumeView.update(.volume(level), animated: previous != nil && !volumeView.isHidden && !reduceMotion)
-            volumeView.isHidden = false
-            imageView.isHidden = true
+            let animated = previous?.isPackageVolume == true && !reduceMotion
+            volumeView.update(.volume(level), animated: animated)
+            leadingConstraint?.constant = 0
+            captureVolume(from: volumeView, for: animated ? 1.2 : 0)
             return
         }
 
-        let wasVisible = !imageView.isHidden
-        volumeView?.isHidden = true
-        imageView.isHidden = false
+        stopCapturing()
         guard let image = icon.image else { return }
         let offset = centringOffset(for: image)
 
         // Only a symbol change animates; level changes just redraw the waves.
         guard let previous, previous.symbolName != icon.symbolName,
-              wasVisible, !reduceMotion else {
+              !previous.isPackageVolume || volumeView == nil, !reduceMotion else {
             imageView.image = image
             leadingConstraint?.constant = offset
             return
@@ -150,6 +166,39 @@ final class MenuBarIconAnimator {
                 self.leadingConstraint?.animator().constant = offset
             }, completionHandler: nil)
         }
+    }
+
+    /// Shows the package's current frame, then keeps capturing until its
+    /// transition ends or `duration` passes.
+    private func captureVolume(from view: SystemMediaGlyphView, for duration: TimeInterval) {
+        captureDeadline = CACurrentMediaTime() + duration
+        captureFrame(from: view)
+        guard duration > 0, captureTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self, weak view] _ in
+            MainActor.assumeIsolated {
+                guard let self, let view else { return }
+                self.captureFrame(from: view)
+                if CACurrentMediaTime() > self.captureDeadline || !view.isAnimating {
+                    self.stopCapturing()
+                    // The settled state, after the last presentation frame.
+                    self.captureFrame(from: view)
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        captureTimer = timer
+    }
+
+    private func captureFrame(from view: SystemMediaGlyphView) {
+        let scale = view.window?.backingScaleFactor ?? 2
+        if let image = view.templateSnapshot(scale: scale) {
+            imageView.image = image
+        }
+    }
+
+    private func stopCapturing() {
+        captureTimer?.invalidate()
+        captureTimer = nil
     }
 
     /// Leading inset that centres `image` in the status item.

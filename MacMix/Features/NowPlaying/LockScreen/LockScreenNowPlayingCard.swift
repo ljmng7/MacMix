@@ -415,10 +415,10 @@ private struct LockScreenControl: View {
         case playPause(isPlaying: Bool)
     }
 
-    /// Glyph heights matching the SF Symbols the card used before: 20 pt skip arrows
-    /// and a 33 pt play button.
-    private static let skipGlyphHeight: CGFloat = 14
-    private static let playGlyphHeight: CGFloat = 23.5
+    /// Glyph heights measured against the system Now Playing live activity on the lock
+    /// screen, which draws the same packages: its pause bars stand about 26.5 pt tall.
+    private static let skipGlyphHeight: CGFloat = 15.5
+    private static let playGlyphHeight: CGFloat = 27.4
 
     let glyph: Glyph
     let accessibilityTitle: LocalizedStringResource
