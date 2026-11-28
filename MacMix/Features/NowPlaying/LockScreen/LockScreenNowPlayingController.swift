@@ -18,8 +18,12 @@ final class LockScreenNowPlayingController {
     private static let fadeInDuration: TimeInterval = 0.4
     private static let fadeOutDuration: TimeInterval = 0.2
     /// Where the bottom of the card sits, as a fraction of the screen height: below the
-    /// clock and clear of the user picture and password field.
-    private static let verticalPosition: CGFloat = 0.205
+    /// clock and clear of the user picture and password field. Before macOS 26 the user
+    /// picture stands higher (its top about 22% up an 832 pt screen), so the card does too.
+    private static var verticalPosition: CGFloat {
+        if #available(macOS 26.0, *) { return 0.205 }
+        return 0.25
+    }
     /// Transparent margin around the card for what the glass draws outside it.
     private static let renderBleed: CGFloat = 34
 
