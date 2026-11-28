@@ -37,10 +37,14 @@ struct LockScreenNowPlayingCard: View {
                         .frame(width: size.width, height: size.height)
                         .transition(.lockScreenBlur)
                 } else {
+                    let outputState = audioModel.outputState
                     LockScreenNowPlayingContent(
                         model: model,
                         session: session,
-                        currentOutput: audioModel.outputState.lockScreenOutputs.first(where: \.isCurrent)
+                        currentOutput: outputState.lockScreenOutputs.first(where: \.isCurrent),
+                        volume: outputState.systemVolume.map { outputState.isSystemMuted ? 0 : $0 },
+                        usesGlass: usesGlass,
+                        onVolumeChange: { audioModel.setSystemOutputVolume($0) }
                     ) {
                         state.noteInteraction()
                         state.showsOutputs = true
@@ -100,7 +104,17 @@ private struct LockScreenNowPlayingContent: View {
     let session: NowPlayingSessionState
     /// Shown as a button at the end of the transport row; nil hides it.
     let currentOutput: AudioDevice?
+    /// The output volume for the volume button at the start of the transport row; nil
+    /// hides it, for an output without one.
+    let volume: Double?
+    let usesGlass: Bool
+    let onVolumeChange: (Double) -> Void
     let onShowOutputs: () -> Void
+
+    @State private var showsVolume = false
+    @State private var isHoveringTransport = false
+    @State private var isDraggingVolume = false
+    @State private var transportWidth: CGFloat = 0
 
     private var artworkFlipDirection: LockScreenArtwork.FlipDirection {
         guard let previousPressedAt,
@@ -156,41 +170,216 @@ private struct LockScreenNowPlayingContent: View {
             }
             .padding(.top, 11.5)
 
-            HStack(spacing: 0) {
-                // Keeps the transport centred against the output button, where the iOS
-                // player has its favourite button.
-                Color.clear
-                    .frame(width: Self.outputButtonWidth, height: 1)
-                LockScreenControl(glyph: .previous, accessibilityTitle: "Previous", isEnabled: session.isControllable) {
-                    previousPressedAt = Date()
-                    model.playPrevious(for: session)
+            ZStack(alignment: .leading) {
+                transport
+                    .opacity(showsVolume ? 0 : 1)
+                    .allowsHitTesting(!showsVolume)
+                if let volume {
+                    LockScreenVolumeControl(
+                        volume: volume,
+                        isExpanded: showsVolume,
+                        expandedWidth: max(transportWidth, Self.outputButtonWidth),
+                        usesGlass: usesGlass,
+                        isDragging: $isDraggingVolume,
+                        onToggle: { showsVolume.toggle() },
+                        onChange: onVolumeChange
+                    )
                 }
-                LockScreenControl(
-                    glyph: .playPause(isPlaying: session.isPlaying),
-                    accessibilityTitle: session.isPlaying ? "Pause" : "Play",
-                    isEnabled: session.isControllable
-                ) {
-                    model.togglePlayback(for: session)
-                }
-                LockScreenControl(glyph: .next, accessibilityTitle: "Next", isEnabled: session.isControllable) {
-                    previousPressedAt = nil
-                    model.playNext(for: session)
-                }
-                Group {
-                    if let currentOutput {
-                        LockScreenOutputButton(device: currentOutput, action: onShowOutputs)
-                    } else {
-                        Color.clear
-                    }
-                }
-                .frame(width: Self.outputButtonWidth, height: 40)
             }
+            .frame(height: 40)
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { transportWidth = $0 }
+            // Opened by a click, closed by leaving the row, like the volume slider in the
+            // Music mini player. A drag that strays out of the row finishes first.
+            .onHover { isHovering in
+                isHoveringTransport = isHovering
+                if !isHovering, !isDraggingVolume { showsVolume = false }
+            }
+            .onChange(of: isDraggingVolume) { _, isDragging in
+                if !isDragging, !isHoveringTransport { showsVolume = false }
+            }
+            .onChange(of: volume == nil) { _, isMissing in
+                if isMissing { showsVolume = false }
+            }
+            .animation(
+                showsVolume ? .spring(response: 0.32, dampingFraction: 0.86) : .spring(response: 0.22, dampingFraction: 1),
+                value: showsVolume
+            )
             .padding(.top, 8)
 
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
         .padding(.top, 16)
+    }
+
+    private var transport: some View {
+        HStack(spacing: 0) {
+            // The volume button sits here, and keeps the transport centred against
+            // the output button.
+            Color.clear
+                .frame(width: Self.outputButtonWidth, height: 1)
+            LockScreenControl(glyph: .previous, accessibilityTitle: "Previous", isEnabled: session.isControllable) {
+                previousPressedAt = Date()
+                model.playPrevious(for: session)
+            }
+            LockScreenControl(
+                glyph: .playPause(isPlaying: session.isPlaying),
+                accessibilityTitle: session.isPlaying ? "Pause" : "Play",
+                isEnabled: session.isControllable
+            ) {
+                model.togglePlayback(for: session)
+            }
+            LockScreenControl(glyph: .next, accessibilityTitle: "Next", isEnabled: session.isControllable) {
+                previousPressedAt = nil
+                model.playNext(for: session)
+            }
+            Group {
+                if let currentOutput {
+                    LockScreenOutputButton(device: currentOutput, action: onShowOutputs)
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(width: Self.outputButtonWidth, height: 40)
+        }
+    }
+}
+
+/// The volume button at the start of the transport row. Pressed, a capsule of glass grows
+/// out of it across the row, covering the transport, with a slider for the output volume,
+/// as in the Music mini player. The speaker stays where the button was and shows the
+/// level, with the same glyph and animation as the output list.
+private struct LockScreenVolumeControl: View {
+    private static let buttonWidth: CGFloat = 40
+    private static let trackHeight: CGFloat = 9
+
+    let volume: Double
+    let isExpanded: Bool
+    /// The whole row, which the capsule covers when open.
+    let expandedWidth: CGFloat
+    let usesGlass: Bool
+    @Binding var isDragging: Bool
+    let onToggle: () -> Void
+    let onChange: (Double) -> Void
+
+    /// The volume shown while dragging, ahead of the device catching up.
+    @State private var dragVolume: Double?
+
+    private var shownVolume: Double {
+        min(max(dragVolume ?? volume, 0), 1)
+    }
+
+    /// The content is always laid out across the whole row, from the leading edge, and
+    /// only revealed up to the capsule's width, so the speaker never moves: closed, it sits
+    /// in the button's place, mirroring the output button at the other end.
+    var body: some View {
+        let width = isExpanded ? expandedWidth : Self.buttonWidth
+        ZStack(alignment: .leading) {
+            background
+                .frame(width: width)
+                .opacity(isExpanded ? 1 : 0)
+            content
+                .frame(width: expandedWidth, alignment: .leading)
+                .mask(alignment: .leading) {
+                    Capsule().frame(width: width)
+                }
+        }
+        .frame(width: width, height: 40, alignment: .leading)
+    }
+
+    private var content: some View {
+        HStack(spacing: 0) {
+            Button(action: onToggle) {
+                LockScreenTransportGlyph(
+                    kind: .volume(MediaVolumeLevel(volume: shownVolume)),
+                    glyphHeight: 15,
+                    fallbackFontSize: 17
+                )
+                .foregroundStyle(.primary)
+                // Dimmed like the output button until the slider opens.
+                .opacity(isExpanded ? 1 : 0.6)
+                .frame(width: Self.buttonWidth, height: 40)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Volume"))
+            .accessibilityValue(Text(shownVolume, format: .percent.precision(.fractionLength(0))))
+
+            slider
+                .opacity(isExpanded ? 1 : 0)
+                .allowsHitTesting(isExpanded)
+            level
+                .opacity(isExpanded ? 1 : 0)
+        }
+    }
+
+    @ViewBuilder
+    private var background: some View {
+        if #available(macOS 26.0, *), usesGlass {
+            LockScreenCapsuleGlass()
+        } else {
+            Capsule().fill(.regularMaterial)
+        }
+    }
+
+    /// The level as a number in rounded digits that roll as it changes, centred where the
+    /// output button sits, mirroring the speaker.
+    private var level: some View {
+        let percent = Int((shownVolume * 100).rounded())
+        return Text(verbatim: "\(percent)")
+            .font(.system(size: 13, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(.primary)
+            .contentTransition(.numericText(value: Double(percent)))
+            .animation(.snappy(duration: 0.25), value: percent)
+            .lineLimit(1)
+            .fixedSize()
+            .frame(width: Self.buttonWidth, height: 40)
+            .accessibilityHidden(true)
+    }
+
+    private var slider: some View {
+        GeometryReader { geometry in
+            let isHighlighted = dragVolume != nil
+            ZStack(alignment: .leading) {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.18))
+                Rectangle()
+                    .fill(Color.primary.opacity(isHighlighted ? 0.85 : 0.5))
+                    .frame(width: geometry.size.width * shownVolume)
+            }
+            .frame(height: Self.trackHeight)
+            .clipShape(Capsule())
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.15), value: isHighlighted)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard geometry.size.width > 0 else { return }
+                        isDragging = true
+                        let next = min(max(value.location.x / geometry.size.width, 0), 1)
+                        guard next != dragVolume else { return }
+                        dragVolume = next
+                        onChange(next)
+                    }
+                    .onEnded { _ in
+                        dragVolume = nil
+                        isDragging = false
+                    }
+            )
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement()
+        .accessibilityLabel(Text("Volume"))
+        .accessibilityValue(Text(shownVolume, format: .percent.precision(.fractionLength(0))))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: onChange(min(volume + 0.0625, 1))
+            case .decrement: onChange(max(volume - 0.0625, 0))
+            @unknown default: break
+            }
+        }
     }
 }
 
@@ -501,8 +690,21 @@ final class LockScreenGlassView: NSView {
     /// wallpaper still bends at the edges. From 8 pt the refraction is gone entirely.
     private static let rimTrim: CGFloat = 2
 
-    init(content: NSView, size: CGSize, cornerRadius: CGFloat) {
+    /// `regularUnderlay`, when above zero, puts the public regular glass at that opacity
+    /// beneath the clear layers: a little frosting that lifts a control out of the card
+    /// while keeping the same refracting rim.
+    init(content: NSView, size: CGSize, cornerRadius: CGFloat, regularUnderlay: CGFloat = 0) {
         super.init(frame: NSRect(origin: .zero, size: size))
+        if regularUnderlay > 0 {
+            let regular = NSGlassEffectView()
+            regular.style = .regular
+            regular.cornerRadius = cornerRadius
+            regular.alphaValue = regularUnderlay
+            regular.frame = bounds
+            regular.autoresizingMask = [.width, .height]
+            addSubview(regular)
+            underlay = regular
+        }
         glasses = Self.layerVariants.map { Self.makeGlass(variant: $0, cornerRadius: cornerRadius) }
         let trim = Self.rimTrim
         for (index, glass) in glasses.enumerated() {
@@ -530,6 +732,7 @@ final class LockScreenGlassView: NSView {
     }
 
     private var glasses: [NSGlassEffectView] = []
+    private var underlay: NSGlassEffectView?
 
     override func layout() {
         super.layout()
@@ -547,7 +750,7 @@ final class LockScreenGlassView: NSView {
     /// screen, and there is no public switch for it. It is the first sublayer of the glass's signed-distance-field layer: a plain
     /// layer holding a portal of the shape, drawn beneath the refraction.
     private func removeGlassShadows() {
-        for glass in glasses {
+        for glass in glasses + [underlay].compactMap({ $0 }) {
             guard let sdf = glass.layer.flatMap(Self.findSDFLayer),
                   let shadow = sdf.sublayers?.first,
                   Self.containsPortal(shadow) else {
@@ -596,6 +799,24 @@ final class LockScreenGlassView: NSView {
         }
         return glass
     }
+}
+
+/// The volume slider's capsule: the card's own glass with the regular glass at 45% beneath,
+/// so it stands out of the card a little while keeping the same rim.
+@available(macOS 26.0, *)
+private struct LockScreenCapsuleGlass: NSViewRepresentable {
+    private static let height: CGFloat = 40
+
+    func makeNSView(context: Context) -> LockScreenGlassView {
+        LockScreenGlassView(
+            content: NSView(),
+            size: CGSize(width: Self.height, height: Self.height),
+            cornerRadius: Self.height / 2,
+            regularUnderlay: 0.45
+        )
+    }
+
+    func updateNSView(_ nsView: LockScreenGlassView, context: Context) {}
 }
 
 /// Before macOS 26: the system's ultra-thin material with a faint hairline in the text
