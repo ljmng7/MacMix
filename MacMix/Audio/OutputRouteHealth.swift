@@ -25,6 +25,27 @@ nonisolated struct OutputRecoveryBudget {
     }
 }
 
+// The first rebuild after a device switch waits for the new output to settle.
+// Releasing the switch mute guard during that wait let processed apps play at
+// their native level, without volume or EQ, until the graph came up (up to
+// about a second). The guard may stay for this bounded window instead; a
+// rebuild that never comes still fails open to native playback.
+nonisolated struct OutputSwitchStabilityHold {
+    static let limit: TimeInterval = 1.5
+    private(set) var deadline: TimeInterval?
+
+    var isHolding: Bool { deadline != nil }
+
+    /// Starts the window on first use; true while the guard may stay.
+    mutating func holds(now: TimeInterval) -> Bool {
+        let deadline = self.deadline ?? now + Self.limit
+        self.deadline = deadline
+        return now < deadline
+    }
+
+    mutating func reset() { deadline = nil }
+}
+
 // Flat EQ at unity following the system sounds the same as native output, so
 // its warm graph is only kept while the app plays. A paused app never holds a
 // tap across device changes such as headphones being taken off.

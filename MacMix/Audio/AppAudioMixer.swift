@@ -115,6 +115,8 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
     // Members first built on the new device while the switch guard was held.
     // They start silent and ramp up once their IO is running.
     private var outputSwitchFadeInTargetIDs: Set<String> = []
+    // Keeps the switch guard while the new output's first rebuild waits to settle.
+    private var outputSwitchStabilityHold = OutputSwitchStabilityHold()
     private var routingMuteGuard: ProcessTapMuteGuard?
     private var routingGuardObjects: [AudioObjectID] = []
     private let latestCommandRevision = ManagedAtomic<UInt64>(0)
@@ -241,7 +243,9 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
             let began = DispatchTime.now().uptimeNanoseconds
             let result = transition(command)
             recordCommandResult(command, result: result, began: began, phase: "output_switch_transition")
-            releaseOutputSwitchMuteGuard()
+            // A rebuild waiting for the new output to settle keeps the guard;
+            // the retry, or the hold's own deadline, releases it.
+            if !outputSwitchStabilityHold.isHolding { releaseOutputSwitchMuteGuard() }
             completion(result)
         }
     }
@@ -295,7 +299,11 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
                 return
             }
 
-            releaseOutputSwitchMuteGuard()
+            // A switch made while the previous one is still settling hands its
+            // guard over: the new guard mutes first, then the old one stops.
+            // Stopping first left a gap with neither guard nor graph, so the
+            // apps played a moment at their native level.
+            let previousGuard = takeOutputSwitchMuteGuardForHandover()
             DiagnosticLog.shared.record("mixer", "output_quiesce_started", fields: ["revision": String(revision)])
             let engineToRetire = engine
             let guardedAudioObjectIDs = Set(
@@ -306,6 +314,7 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
                     audioObjectIDs: guardedAudioObjectIDs.sorted()
                 )
             }
+            if let previousGuard { finishOutputSwitchGuardHandover(previousGuard) }
 
             if outputSwitchMuteGuard == nil {
                 prepareForUnityHandoff(engineToRetire)
@@ -479,8 +488,12 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
     // built so far. Retiring the whole group here would restart every playing
     // app on each superseded edit, e.g. while dragging an idle app's slider.
     private func releaseSupersededGuards() {
+        // During a device switch the queued command takes the switch guard over:
+        // a newer switch hands it over and a reconcile builds and then releases
+        // it. Releasing here let apps play unprocessed until that happened, so
+        // keep it under the bounded hold, which still fails open on its own.
+        holdOutputSwitchMuteGuardForStability()
         // Fail open to native playback instead of leaving a mute-only tap behind.
-        releaseOutputSwitchMuteGuard()
         releaseRoutingMuteGuard()
     }
 
@@ -541,6 +554,9 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
         cleanupMemberRecovery(activeIDs: activeIDs)
         var deferred = false
         var failed = false
+        // Deferred only because the new output is still settling, not after a failure.
+        var waitsForStability = false
+        var deferredOtherwise = false
         for target in activeTargets {
             guard isCurrent(command) else { return .superseded }
             let state = memberOutputRecovery[target.id] ?? MemberOutputRecovery()
@@ -588,6 +604,7 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
                     state.lastDeferral = "stall_backoff"
                 }
                 deferred = true
+                deferredOtherwise = true
                 continue
             }
             if group.members[target.id] == nil {
@@ -604,6 +621,11 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
                         state.lastDeferral = reason
                     }
                     deferred = true
+                    if reason == "stability_or_backoff", state.budget.failures == 0 {
+                        waitsForStability = true
+                    } else {
+                        deferredOtherwise = true
+                    }
                     continue
                 }
             }
@@ -619,6 +641,7 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
                     retireMember(target.id, group: group)
                 }
                 deferred = true
+                deferredOtherwise = true
                 continue
             }
             if state.verifiesRender {
@@ -639,6 +662,7 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
                         retireMember(target.id, group: group)
                     }
                     deferred = true
+                    deferredOtherwise = true
                     continue
                 }
             }
@@ -646,7 +670,11 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
         }
         applyMeterSubscriptions()
         if group.members.isEmpty { engine = nil }
-        releaseOutputSwitchMuteGuard()
+        if waitsForStability, !deferredOtherwise, !failed {
+            holdOutputSwitchMuteGuardForStability()
+        } else {
+            releaseOutputSwitchMuteGuard()
+        }
         if !releaseRoutingMuteGuard() { failed = true }
         if failed { return .failed }
         if deferred { return probeSystemAudioPermission() ? .deferred : .failed }
@@ -863,25 +891,72 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
     }
 
     private func releaseOutputSwitchMuteGuard() {
+        outputSwitchStabilityHold.reset()
         fadeInMembersBuiltDuringOutputSwitch()
         guard let outputSwitchMuteGuard else {
             return
         }
 
-        let deadline = Date().addingTimeInterval(0.8)
-        while !outputSwitchMuteGuard.isStopped, Date() < deadline {
-            outputSwitchMuteGuard.stop()
-            if !outputSwitchMuteGuard.isStopped {
-                Thread.sleep(forTimeInterval: 0.02)
-            }
-        }
-
-        if outputSwitchMuteGuard.isStopped {
+        if Self.stopMuteGuard(outputSwitchMuteGuard) {
             self.outputSwitchMuteGuard = nil
         }
         DiagnosticLog.shared.record("mixer", "output_switch_mute_guard_release",
             level: self.outputSwitchMuteGuard == nil ? "info" : "error",
             fields: ["released": String(self.outputSwitchMuteGuard == nil)])
+    }
+
+    /// Detaches the current switch guard so a new switch can mute before it
+    /// stops. Pending fade-ins belong to the graph that switch retires.
+    private func takeOutputSwitchMuteGuardForHandover() -> ProcessTapMuteGuard? {
+        outputSwitchStabilityHold.reset()
+        outputSwitchFadeInTargetIDs.removeAll()
+        defer { outputSwitchMuteGuard = nil }
+        return outputSwitchMuteGuard
+    }
+
+    private func finishOutputSwitchGuardHandover(_ previous: ProcessTapMuteGuard) {
+        let released = Self.stopMuteGuard(previous)
+        // Same ownership rule as member route guards: retry until HAL lets go.
+        if !released { pendingMemberRouteGuards.append(previous) }
+        DiagnosticLog.shared.record("mixer", "output_switch_mute_guard_handover",
+            level: released ? "info" : "error",
+            fields: ["released": String(released), "replaced": String(outputSwitchMuteGuard != nil)])
+    }
+
+    private static func stopMuteGuard(_ guardTap: ProcessTapMuteGuard) -> Bool {
+        let deadline = Date().addingTimeInterval(0.8)
+        while !guardTap.isStopped, Date() < deadline {
+            guardTap.stop()
+            if !guardTap.isStopped {
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+        }
+        return guardTap.isStopped
+    }
+
+    /// Keeps the switch guard while the first rebuild on the new output waits
+    /// for it to settle, so processed apps stay silent instead of briefly
+    /// playing without their volume and EQ. Bounded by `OutputSwitchStabilityHold`.
+    private func holdOutputSwitchMuteGuardForStability() {
+        guard outputSwitchMuteGuard != nil else {
+            outputSwitchStabilityHold.reset()
+            return
+        }
+        let wasHolding = outputSwitchStabilityHold.isHolding
+        guard outputSwitchStabilityHold.holds(now: ProcessInfo.processInfo.systemUptime) else {
+            DiagnosticLog.shared.record("mixer", "output_switch_hold_expired", level: "error", fields: [:])
+            releaseOutputSwitchMuteGuard()
+            return
+        }
+        guard !wasHolding, let deadline = outputSwitchStabilityHold.deadline else { return }
+        DiagnosticLog.shared.record("mixer", "output_switch_hold_started", fields: [
+            "limitMs": String(Int(OutputSwitchStabilityHold.limit * 1000))])
+        lifecycleQueue.asyncAfter(deadline: .now() + OutputSwitchStabilityHold.limit) { [self] in
+            // Only this hold: a later switch starts its own window.
+            guard outputSwitchStabilityHold.deadline == deadline else { return }
+            DiagnosticLog.shared.record("mixer", "output_switch_hold_expired", level: "error", fields: [:])
+            releaseOutputSwitchMuteGuard()
+        }
     }
 
     @discardableResult

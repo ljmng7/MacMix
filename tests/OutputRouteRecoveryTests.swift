@@ -335,6 +335,7 @@ func testSupersededCommandKeepsPlayingGraphs() {
     check(h.reconcileWithOutputHealth(first) == .superseded, "newer slider edit supersedes graph creation")
     check(h.group?.members["music"] === playing && !h.retirements.contains("music"), "superseded edit keeps playing graph")
     check(h.group?.members["safari"] != nil && !h.routingMuted && !h.switchMuted, "built graph survives and mute guards fail open")
+    check(h.stabilityHolds == 1, "a superseded command leaves a device switch's guard to the queued command, under the bounded hold")
     for revision in 3...40 {
         h.currentRevision = UInt64(revision)
         let volume = 0.95 - Double(revision) * 0.02
@@ -368,6 +369,106 @@ func testOutputSwitchFadeIn() {
           "graphs outside a device switch start at unity")
 }
 
+// A device switch's first rebuild waits for the new output to settle. The switch
+// guard stays on through that wait, so the app is briefly silent instead of
+// playing without its volume and EQ, and the retry's graph fades in.
+func testOutputSwitchHoldsGuardWhileOutputSettles() {
+    SharedProcessTapGainEngine.failingIDs = []
+    SharedProcessTapGainEngine.attempts = [:]
+    OutputRouteHealth.devices = ["speakers": .init(signature: "speaker1", ready: true, objects: [1]),
+                                 "headphones": .init(signature: "headphones1", ready: true, objects: [2])]
+    let music = Target(id: "music", audioObjectIDs: [11], volume: 0.4, equalizerGains: [3])
+    let h = RecoveryHarness(); h.currentRevision = 1
+    check(h.reconcileWithOutputHealth(Command(revision: 1, outputDeviceUID: "speakers", targets: [music])) == .applied,
+          "app plays processed on the speakers")
+    // The switch retired the old graph and muted the app before writing the default output.
+    h.engine = nil
+    h.switchMuted = true
+    h.currentRevision = 2
+    check(h.reconcileWithOutputHealth(Command(revision: 2, outputDeviceUID: "headphones", targets: [music])) == .deferred,
+          "first rebuild on the new output waits for it to settle")
+    check(h.switchMuted && h.stabilityHolds == 1, "switch guard stays on while the new output settles")
+    Thread.sleep(forTimeInterval: 0.32)
+    h.currentRevision = 3
+    check(h.reconcileWithOutputHealth(Command(revision: 3, outputDeviceUID: "headphones", targets: [music])) == .applied,
+          "retry builds the graph on the new output")
+    check(h.group?.members["music"]?.initialOutputGain == 0 && h.outputSwitchFadeInTargetIDs == ["music"],
+          "graph built under the held guard starts silent and fades in")
+    check(!h.switchMuted && h.stabilityHolds == 1, "guard lets go once the graph exists")
+
+    // A failed rebuild is not a stability wait: fail open to native playback.
+    let failing = RecoveryHarness(); failing.currentRevision = 1
+    check(failing.reconcileWithOutputHealth(Command(revision: 1, outputDeviceUID: "speakers", targets: [music])) == .applied,
+          "app plays on the speakers")
+    failing.engine = nil
+    failing.switchMuted = true
+    failing.currentRevision = 2
+    _ = failing.reconcileWithOutputHealth(Command(revision: 2, outputDeviceUID: "headphones", targets: [music]))
+    Thread.sleep(forTimeInterval: 0.32)
+    SharedProcessTapGainEngine.failingIDs = ["music"]
+    defer { SharedProcessTapGainEngine.failingIDs = [] }
+    failing.currentRevision = 3
+    check(failing.reconcileWithOutputHealth(Command(revision: 3, outputDeviceUID: "headphones", targets: [music])) == .deferred,
+          "failed rebuild defers")
+    check(!failing.switchMuted && failing.stabilityHolds == 1, "failed rebuild releases the guard instead of holding it")
+}
+
+// The hold is bounded: it starts on the first stability wait and ends at its
+// deadline even if no retry comes; any release clears it for the next switch.
+func testOutputSwitchStabilityHold() {
+    var hold = OutputSwitchStabilityHold()
+    check(!hold.isHolding, "no hold before a switch defers")
+    check(hold.holds(now: 10) && hold.deadline == 10 + OutputSwitchStabilityHold.limit, "first wait starts the window")
+    check(hold.holds(now: 11), "later waits keep the original deadline")
+    check(!hold.holds(now: 10 + OutputSwitchStabilityHold.limit), "window ends at its deadline")
+    hold.reset()
+    check(!hold.isHolding && hold.holds(now: 20) && hold.deadline == 20 + OutputSwitchStabilityHold.limit,
+          "a new switch gets a fresh window")
+
+    let g = GuardHarness()
+    g.outputSwitchMuteGuard = ProcessTapMuteGuard()
+    g.holdOutputSwitchMuteGuardForStability()
+    check(g.outputSwitchMuteGuard != nil && g.outputSwitchStabilityHold.isHolding && g.lifecycleQueue.scheduled.count == 1,
+          "holding keeps the guard and arms one backstop")
+    g.holdOutputSwitchMuteGuardForStability()
+    check(g.lifecycleQueue.scheduled.count == 1, "repeated waits reuse the backstop")
+    g.lifecycleQueue.scheduled.removeFirst()()
+    check(g.outputSwitchMuteGuard == nil && !g.outputSwitchStabilityHold.isHolding, "backstop fails open to native playback")
+
+    g.outputSwitchMuteGuard = ProcessTapMuteGuard()
+    g.holdOutputSwitchMuteGuardForStability()
+    g.releaseOutputSwitchMuteGuard()
+    let staleBackstop = g.lifecycleQueue.scheduled.removeFirst()
+    g.outputSwitchMuteGuard = ProcessTapMuteGuard()
+    g.holdOutputSwitchMuteGuardForStability()
+    staleBackstop()
+    check(g.outputSwitchMuteGuard != nil, "an earlier switch's backstop never cuts a later hold short")
+}
+
+// Switching again while the previous switch is still settling: the new guard
+// must be muting before the previous one stops, so there is no moment with
+// neither a guard nor a graph.
+func testOutputSwitchGuardHandover() {
+    let g = GuardHarness()
+    let previous = ProcessTapMuteGuard()
+    g.outputSwitchMuteGuard = previous
+    g.holdOutputSwitchMuteGuardForStability()
+    g.outputSwitchFadeInTargetIDs = ["music"]
+    let taken = g.takeOutputSwitchMuteGuardForHandover()
+    check(taken === previous && !previous.isStopped, "previous guard keeps muting until the new one exists")
+    check(g.outputSwitchMuteGuard == nil && !g.outputSwitchStabilityHold.isHolding && g.outputSwitchFadeInTargetIDs.isEmpty,
+          "the previous switch's hold and fade-ins end with it")
+    let next = ProcessTapMuteGuard()
+    g.outputSwitchMuteGuard = next
+    g.finishOutputSwitchGuardHandover(previous)
+    check(previous.isStopped && g.outputSwitchMuteGuard === next && !next.isStopped, "new guard stays after the handover")
+
+    let stuck = ProcessTapMuteGuard(); stuck.allowsStop = false
+    g.finishOutputSwitchGuardHandover(stuck)
+    check(g.pendingMemberRouteGuards.count == 1 && g.pendingMemberRouteGuards[0] === stuck,
+          "a guard HAL will not stop stays owned for a later retry")
+}
+
 @main struct Tests {
     static func main() {
         testBudget()
@@ -375,12 +476,15 @@ func testOutputSwitchFadeIn() {
         testIndependentOutputRecovery()
         testSupersededCommandKeepsPlayingGraphs()
         testOutputSwitchFadeIn()
+        testOutputSwitchHoldsGuardWhileOutputSettles()
+        testOutputSwitchStabilityHold()
+        testOutputSwitchGuardHandover()
         testHALCleanup()
         testMuteGuardCleanup()
         testWarmGraphPolicy()
         testStallDetector()
         testStallLimiter()
         testSilentStallRecovery()
-        print("Output route recovery: budget, same UID, transient event, pause, supersession, superseded slider drag, switch fade-in, failure, independent apps, partial destinations, guarded offline routes, HAL cleanup, warm graph policy and silent stall recovery passed")
+        print("Output route recovery: budget, same UID, transient event, pause, supersession, superseded slider drag, switch fade-in, switch guard held while the output settles, guard handover, failure, independent apps, partial destinations, guarded offline routes, HAL cleanup, warm graph policy and silent stall recovery passed")
     }
 }

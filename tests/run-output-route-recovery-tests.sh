@@ -133,6 +133,8 @@ final class RecoveryHarness {
     }
     func clampedGain(_ volume: Double) -> Float { Float(volume) }
     func releaseOutputSwitchMuteGuard() { switchMuted = false }
+    var stabilityHolds = 0
+    func holdOutputSwitchMuteGuardForStability() { stabilityHolds += 1 }
     @discardableResult func releaseRoutingMuteGuard() -> Bool { routingMuted = false; return true }
     func probeSystemAudioPermission() -> Bool { true }
     var outputting = Set<String>()
@@ -168,6 +170,14 @@ final class GuardHarness {
     var routingMuteGuard: ProcessTapMuteGuard?
     var routingGuardObjects: [UInt32] = []
     var fadeInCalls = 0; var fadedWhileGuarded = false
+    var outputSwitchStabilityHold = OutputSwitchStabilityHold()
+    var outputSwitchFadeInTargetIDs = Set<String>()
+    var pendingMemberRouteGuards: [ProcessTapMuteGuard] = []
+    final class Queue {
+        var scheduled: [() -> Void] = []
+        func asyncAfter(deadline: DispatchTime, execute work: @escaping () -> Void) { scheduled.append(work) }
+    }
+    let lifecycleQueue = Queue()
     func fadeInMembersBuiltDuringOutputSwitch() { fadeInCalls += 1; fadedWhileGuarded = outputSwitchMuteGuard != nil }
 '''
 stubs = stubs.replace('\n}\n__PROJECTION__', '\n' + projection + '\n}')

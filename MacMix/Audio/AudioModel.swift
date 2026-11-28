@@ -630,6 +630,7 @@ final class AudioModel: NSObject {
     private var retainedOutputAppsDuringRoute: [AudioApp] = []
     private var outputAppRouteRecoveryDeadline: Date?
     private var outputRouteRefreshTask: Task<Void, Never>?
+    private var deferredRouteRetryTask: Task<Void, Never>?
     private var outputDeviceWriteTimeoutTask: Task<Void, Never>?
     private var displayVolumeActivationTask: Task<Void, Never>?
     private var bluetoothBatteryRefreshTask: Task<Void, Never>?
@@ -2871,6 +2872,15 @@ final class AudioModel: NSObject {
             lastRoutingValidation,
             Date().addingTimeInterval(deferredRouteRetryDelay - routingValidationInterval)
         )
+        // Run that tick as soon as the wait ends rather than on the next 0.5 s
+        // timer tick: switched apps stay muted until the rebuild lands.
+        deferredRouteRetryTask?.cancel()
+        deferredRouteRetryTask = Task { @MainActor [weak self, deferredRouteRetryDelay] in
+            try? await Task.sleep(for: .seconds(deferredRouteRetryDelay))
+            guard let self, !Task.isCancelled else { return }
+            deferredRouteRetryTask = nil
+            refreshFromTimer()
+        }
     }
 
     private func outputAppsPreservingRouteSnapshot(_ detectedApps: [AudioApp]) -> [AudioApp] {
