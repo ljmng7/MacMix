@@ -13,7 +13,18 @@
 		6203CB99AF84EC6DFEE0F8FF /* MacMix.icon in Resources */ = {isa = PBXBuildFile; fileRef = D9838750DA595D98589173C3 /* MacMix.icon */; };
 		62640EFBEE535AC9A74C7792 /* MediaRemoteAdapter in Frameworks */ = {isa = PBXBuildFile; productRef = 74F708A728858E12EEED7CE1 /* MediaRemoteAdapter */; };
 		6538E44ADB31FE0738E5B24C /* Atomics in Frameworks */ = {isa = PBXBuildFile; productRef = 4A0130A7B82260E03655C5BA /* Atomics */; };
+		A7D10E0130F000010000000B /* MacMixAudioOutput in Embed Helpers */ = {isa = PBXBuildFile; fileRef = A7D10E0130F0000100000001 /* MacMixAudioOutput */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A7D10E0130F000010000000D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AD132F593125F2DBD9813ABD /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A7D10E0130F0000100000003;
+			remoteInfo = MacMixAudioOutput;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
 		5DE08CFAF9AC13A97580E920 /* Embed Frameworks */ = {
@@ -25,10 +36,21 @@
 			);
 			name = "Embed Frameworks";
 		};
+		A7D10E0130F000010000000A /* Embed Helpers */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstPath = Contents/Helpers;
+			dstSubfolder = Wrapper;
+			files = (
+				A7D10E0130F000010000000B /* MacMixAudioOutput in Embed Helpers */,
+			);
+			name = "Embed Helpers";
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A1C0F16E2F00000100000001 /* MacMix.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = MacMix.xcconfig; path = Config/MacMix.xcconfig; sourceTree = "<group>"; };
+		A7D10E0130F0000100000001 /* MacMixAudioOutput */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = MacMixAudioOutput; sourceTree = BUILT_PRODUCTS_DIR; };
+		A7D10E0130F0000100000009 /* AudioOutputHelper.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = AudioOutputHelper.xcconfig; path = Config/AudioOutputHelper.xcconfig; sourceTree = "<group>"; };
 		D9838750DA595D98589173C3 /* MacMix.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = MacMix.icon; sourceTree = "<group>"; };
 		DC17C3362FF21B870075D0CC /* MacMix.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacMix.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -37,6 +59,11 @@
 		430449B3B6F6A595E9040E37 /* MacMix */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = MacMix;
+			sourceTree = "<group>";
+		};
+		A7D10E0130F0000100000002 /* MacMixAudioOutput */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MacMixAudioOutput;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -51,6 +78,11 @@
 				0027B5CCB53100DFABB5E953 /* MenuBarExtraAccess in Frameworks */,
 			);
 		};
+		A7D10E0130F0000100000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -59,7 +91,9 @@
 			children = (
 				D9838750DA595D98589173C3 /* MacMix.icon */,
 				A1C0F16E2F00000100000001 /* MacMix.xcconfig */,
+				A7D10E0130F0000100000009 /* AudioOutputHelper.xcconfig */,
 				430449B3B6F6A595E9040E37 /* MacMix */,
+				A7D10E0130F0000100000002 /* MacMixAudioOutput */,
 				B59E87B82D722C2E17FE7853 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -68,6 +102,7 @@
 			isa = PBXGroup;
 			children = (
 				DC17C3362FF21B870075D0CC /* MacMix.app */,
+				A7D10E0130F0000100000001 /* MacMixAudioOutput */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -75,6 +110,23 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		A7D10E0130F0000100000003 /* MacMixAudioOutput */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A7D10E0130F0000100000006 /* Build configuration list for PBXNativeTarget "MacMixAudioOutput" */;
+			buildPhases = (
+				A7D10E0130F0000100000004 /* Sources */,
+				A7D10E0130F0000100000005 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				A7D10E0130F0000100000002 /* MacMixAudioOutput */,
+			);
+			name = MacMixAudioOutput;
+			productName = MacMixAudioOutput;
+			productReference = A7D10E0130F0000100000001 /* MacMixAudioOutput */;
+			productType = "com.apple.product-type.tool";
+		};
 		DC17C3352FF21B870075D0CC /* MacMix */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 498C33C9486ECCDE49F7B425 /* Build configuration list for PBXNativeTarget "MacMix" */;
@@ -83,8 +135,12 @@
 				8CB22B10C4132DAE0F52B2CF /* Frameworks */,
 				5DE08CFAF9AC13A97580E920 /* Embed Frameworks */,
 				8B5C90F18AF97A359FFFB447 /* Resources */,
+				A7D10E0130F000010000000A /* Embed Helpers */,
 			);
 			buildRules = (
+			);
+			dependencies = (
+				A7D10E0130F000010000000C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				430449B3B6F6A595E9040E37 /* MacMix */,
@@ -149,6 +205,7 @@
 			projectRoot = "";
 			targets = (
 				DC17C3352FF21B870075D0CC /* MacMix */,
+				A7D10E0130F0000100000003 /* MacMixAudioOutput */,
 			);
 		};
 /* End PBXProject section */
@@ -163,12 +220,25 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		A7D10E0130F0000100000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
 		ECDF98399CE62E3B4B53872B /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
 			);
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A7D10E0130F000010000000C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A7D10E0130F0000100000003 /* MacMixAudioOutput */;
+			targetProxy = A7D10E0130F000010000000D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		142C8C8779AE49A0303C0294 /* Debug configuration for PBXNativeTarget "MacMix" */ = {
@@ -373,6 +443,46 @@
 			};
 			name = Debug;
 		};
+		A7D10E0130F0000100000007 /* Debug configuration for PBXNativeTarget "MacMixAudioOutput" */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A7D10E0130F0000100000009 /* AudioOutputHelper.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/MacMix/Audio";
+				MACOSX_DEPLOYMENT_TARGET = 14.4;
+				OTHER_LDFLAGS = (
+					"-framework",
+					CoreAudio,
+					"-framework",
+					CoreFoundation,
+				);
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		A7D10E0130F0000100000008 /* Release configuration for PBXNativeTarget "MacMixAudioOutput" */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A7D10E0130F0000100000009 /* AudioOutputHelper.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/MacMix/Audio";
+				MACOSX_DEPLOYMENT_TARGET = 14.4;
+				OTHER_LDFLAGS = (
+					"-framework",
+					CoreAudio,
+					"-framework",
+					CoreFoundation,
+				);
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -389,6 +499,14 @@
 			buildConfigurations = (
 				142C8C8779AE49A0303C0294 /* Debug configuration for PBXNativeTarget "MacMix" */,
 				1F87C1E1C59360AA305AADC9 /* Release configuration for PBXNativeTarget "MacMix" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		A7D10E0130F0000100000006 /* Build configuration list for PBXNativeTarget "MacMixAudioOutput" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A7D10E0130F0000100000007 /* Debug configuration for PBXNativeTarget "MacMixAudioOutput" */,
+				A7D10E0130F0000100000008 /* Release configuration for PBXNativeTarget "MacMixAudioOutput" */,
 			);
 			defaultConfigurationName = Release;
 		};

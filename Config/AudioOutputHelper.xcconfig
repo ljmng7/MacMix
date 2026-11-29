@@ -1,0 +1,18 @@
+// Build settings for the MacMixAudioOutput helper (MacMix.app/Contents/Helpers).
+//
+// The helper deliberately has no Info.plist and no bundle identifier: the
+// system then ranks its playback on its own instead of under the app's
+// identity (see MacMix/Audio/MacMixRemoteOutputRing.h). It signs with the
+// same identity as the app.
+
+CODE_SIGN_IDENTITY = -
+
+// Present only in official builds.
+#include? "Official/Official.xcconfig"
+
+// Your machine's settings. Copy Local.example.xcconfig to Local.xcconfig.
+#include? "Local.xcconfig"
+
+// Keep app-only settings from the shared configurations out of the helper.
+INFOPLIST_FILE =
+EXCLUDED_SOURCE_FILE_NAMES =

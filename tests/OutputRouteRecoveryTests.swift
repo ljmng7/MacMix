@@ -167,6 +167,19 @@ func testHALCleanup() {
     halCalls = []
     _ = h.stop()
     check(halCalls.isEmpty, "cleanup idempotent")
+
+    // A graph played by the output helper releases its mirror only once its
+    // IOProc can no longer write to the ring, and before the IO context.
+    halCalls = []
+    stopStatus = -99
+    let remote = StopHarness()
+    remote.remoteOutput = 7
+    _ = remote.stop()
+    check(!halCalls.contains("helper") && remote.remoteOutput != nil, "mirror kept while IO active")
+    stopStatus = 0
+    _ = remote.stop()
+    check(halCalls.suffix(6) == ["stop", "io", "helper", "context", "aggregate", "tap"], "helper teardown order")
+    check(remote.remoteOutput == nil, "mirror released")
 }
 
 func testMuteGuardCleanup() {

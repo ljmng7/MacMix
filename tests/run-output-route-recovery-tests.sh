@@ -150,8 +150,14 @@ func AudioDeviceDestroyIOProcID(_ id: UInt32, _ io: Int) -> Int32 { halCalls.app
 func MacMixAudioIOContextDestroy(_ context: Int) { halCalls.append("context") }
 func AudioHardwareDestroyAggregateDevice(_ id: UInt32) -> Int32 { halCalls.append("aggregate"); return 0 }
 func AudioHardwareDestroyProcessTap(_ id: UInt32) -> Int32 { halCalls.append("tap"); return 0 }
+final class AudioOutputHelper {
+    static let shared = AudioOutputHelper()
+    func detach(_ mirror: Int) { halCalls.append("helper") }
+    func statistics(_ mirror: Int) -> (underruns: UInt64, resyncs: UInt64, overruns: UInt64, layoutMismatches: UInt64) { (0, 0, 0, 0) }
+}
 final class StopHarness {
     var aggregateID: UInt32 = 10; var tapIDs: [UInt32] = [20]
+    var remoteOutput: Int?
     var abnormalStopMonitor: Int?
     var ioProc: Int? = 1; var audioIOContext: Int? = 1; var isRunning = true
     static func audioObjectExists(_ id: UInt32) -> Bool { true }

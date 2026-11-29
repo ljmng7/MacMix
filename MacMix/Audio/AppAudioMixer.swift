@@ -1513,6 +1513,24 @@ nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
                 fields: ["aggregate": String(aggregateID)])
             return false
         }
+        if let remoteOutput {
+            // The tap keeps the app muted meanwhile; a rebuild plays it again,
+            // through a relaunched helper or in-process.
+            guard AudioOutputHelper.shared.isHealthy(remoteOutput) else {
+                DiagnosticLog.shared.record("mixer", "helper_output_lost", level: "error",
+                    fields: ["aggregate": String(aggregateID)])
+                return false
+            }
+            // The aggregate's output layout changed under the ring: only silence
+            // gets through until the graph is rebuilt for the new layout.
+            let mismatches = AudioOutputHelper.shared.statistics(remoteOutput).layoutMismatches
+            if mismatches != remoteLayoutMismatches {
+                remoteLayoutMismatches = mismatches
+                DiagnosticLog.shared.record("mixer", "helper_output_layout_changed", level: "error",
+                    fields: ["aggregate": String(aggregateID)])
+                return false
+            }
+        }
         guard OutputRouteHealth.uintProperty(aggregateID, kAudioDevicePropertyDeviceIsAlive) == 1 else { return false }
         guard targets.allSatisfy({ target in
             target.airPlayRoutes == airPlayRoutes
@@ -1701,6 +1719,9 @@ nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
     private var lastHealthFrames: UInt64 = 0
     private var callbackWasIdle = false
     private var abnormalStopMonitor: OutputRouteHealthMonitor?
+    /// Set while the output helper plays this graph.
+    private var remoteOutput: AudioOutputHelper.Mirror?
+    private var remoteLayoutMismatches: UInt64 = 0
 
     private func destinationMask(for uids: [String]) -> UInt64 {
         let selected = Set(uids)
@@ -1977,14 +1998,13 @@ nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
             gainStates[target.id]?.setEqualizer(target.equalizerGains, toneGains: target.equalizerToneGains)
         }
 
-        let status = AudioDeviceCreateIOProcID(
-            aggregateID,
-            MacMixAudioDeviceIOProc,
-            audioIOContext,
-            &ioProc
-        )
-
-        guard status == noErr, let ioProc else {
+        var mirrorDescription = aggregateDescription
+        mirrorDescription.removeValue(forKey: kAudioAggregateDeviceTapListKey)
+        mirrorDescription.removeValue(forKey: kAudioAggregateDeviceTapAutoStartKey)
+        mirrorDescription[kAudioAggregateDeviceNameKey] = "MacMix Output"
+        mirrorDescription[kAudioAggregateDeviceUIDKey] = "MacMix.Output.\(UUID().uuidString)"
+        guard createIOProc(audioIOContext: audioIOContext, mirrorDescription: mirrorDescription),
+              let ioProc else {
             stopAfterInitializationFailure()
             return nil
         }
@@ -2014,7 +2034,33 @@ nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
         isRunning = true
         DiagnosticCounters.shared.increment("graph_starts")
         DiagnosticLog.shared.record("mixer", "graph_started", fields: [
-            "aggregate": String(aggregateID), "appCount": String(targets.count), "routed": String(usesOutputRouting)])
+            "aggregate": String(aggregateID), "appCount": String(targets.count), "routed": String(usesOutputRouting),
+            "helperOutput": String(remoteOutput != nil)])
+    }
+
+    /// Plays through the output helper when it can mirror this aggregate, so
+    /// this process only captures; otherwise renders straight to the output.
+    private func createIOProc(audioIOContext: MacMixAudioIOContextRef, mirrorDescription: [String: Any]) -> Bool {
+        if let mirror = AudioOutputHelper.shared.attach(aggregateID: aggregateID,
+                                                        description: mirrorDescription,
+                                                        audioContext: audioIOContext) {
+            var remoteIOProc: AudioDeviceIOProcID?
+            if AudioDeviceCreateIOProcID(aggregateID, MacMixRemoteOutputIOProc,
+                                         UnsafeMutableRawPointer(mirror.output), &remoteIOProc) == noErr,
+               let remoteIOProc {
+                if MacMixAudioDisableOutputs(aggregateID, remoteIOProc) == noErr {
+                    ioProc = remoteIOProc
+                    remoteOutput = mirror
+                    return true
+                }
+                AudioDeviceDestroyIOProcID(aggregateID, remoteIOProc)
+            }
+            DiagnosticLog.shared.record("mixer", "helper_output_setup_failed", level: "error",
+                fields: ["aggregate": String(aggregateID)])
+            AudioOutputHelper.shared.detach(mirror)
+        }
+        let status = AudioDeviceCreateIOProcID(aggregateID, MacMixAudioDeviceIOProc, audioIOContext, &ioProc)
+        return status == noErr && ioProc != nil
     }
 
     @discardableResult
@@ -2051,6 +2097,16 @@ nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
             } else {
                 return retiredAggregateID
             }
+        }
+
+        if self.ioProc == nil, let remoteOutput {
+            let statistics = AudioOutputHelper.shared.statistics(remoteOutput)
+            DiagnosticLog.shared.record("mixer", "helper_output_finished", fields: [
+                "aggregate": String(retiredAggregateID ?? 0),
+                "underruns": String(statistics.underruns), "resyncs": String(statistics.resyncs),
+                "overruns": String(statistics.overruns), "layoutMismatches": String(statistics.layoutMismatches)])
+            AudioOutputHelper.shared.detach(remoteOutput)
+            self.remoteOutput = nil
         }
 
         if self.ioProc == nil, let audioIOContext {
