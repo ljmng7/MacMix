@@ -118,8 +118,7 @@ struct MacMixApp: App {
         }
         .defaultSize(width: ControlPanelLayout.windowWidth, height: 700)
         .windowResizability(.contentSize)
-        // The control panel draws its page title in the toolbar itself.
-        .windowToolbarStyle(.unified(showsTitle: false))
+        .windowToolbarStyle(.unified(showsTitle: true))
         .commands {
             CommandGroup(replacing: .sidebar) {}
 

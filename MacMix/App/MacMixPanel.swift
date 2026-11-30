@@ -384,6 +384,9 @@ enum ControlPanelLayout {
     static let detailMinWidth: CGFloat = windowWidth - sidebarWidth
     static let detailIdealWidth: CGFloat = detailMinWidth
     static let mixSliderMinimumWidth: CGFloat = 240
+    /// Pulls the window title closer to the page icon in front of it on macOS 26,
+    /// whose toolbar leaves a wider gap; earlier toolbars already sit close.
+    static let pageIconTitleSpacingAdjustment: CGFloat = -14
     /// How far below the toolbar the top edge fade reaches.
     static let topEdgeFadeExtent: CGFloat = 20
     /// Opacity at the top edge of the thin material and of the background wash.
@@ -805,18 +808,17 @@ private struct ControlPanelDetail: View {
             ControlPanelTopEdgeFade()
         }
         .toolbar {
-            // The window hides its own title; this draws the page icon and title
-            // together so their spacing and color are ours.
+            // Leading toolbar items sit just before the window title, so the
+            // page's sidebar icon appears to the left of its title.
             if #available(macOS 26.0, *) {
                 ToolbarItem(placement: .navigation) {
-                    // Keeps the icon where the system placed it beside its own title.
-                    ControlPanelPageTitle(page: selection)
-                        .padding(.leading, 7)
+                    ControlPanelSidebarIcon(page: selection)
+                        .padding(.trailing, ControlPanelLayout.pageIconTitleSpacingAdjustment)
                 }
                 .sharedBackgroundVisibility(.hidden)
             } else {
                 ToolbarItem(placement: .navigation) {
-                    ControlPanelPageTitle(page: selection)
+                    ControlPanelSidebarIcon(page: selection)
                 }
             }
         }
@@ -855,34 +857,6 @@ private struct ControlPanelTopEdgeFade: View {
             return .init(color: .black.opacity(maxOpacity * (1 - eased)), location: t)
         }
         return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
-    }
-}
-
-private struct ControlPanelPageTitle: View {
-    let page: ControlPanelPage
-
-    /// Matches each page's navigation title, which still names the window.
-    private var title: LocalizedStringKey {
-        switch page {
-        case .panel: "Panel"
-        case .settings: "Settings"
-        case .scenes: "Scene Presets"
-        case .blacklist: "Blacklist"
-        case .about: "About"
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ControlPanelSidebarIcon(page: page)
-            Text(title)
-                .font(.system(size: 15, weight: .bold))
-                // Slightly lighter than the label color, like System Settings.
-                .foregroundStyle(Color.primary.opacity(0.82))
-                .lineLimit(1)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
     }
 }
 
