@@ -133,11 +133,12 @@ struct NowPlayingScrubTrack: View {
         let restingFill: Color
         let activeFill: Color
 
-        /// The live activity's 9 pt track, in the shades measured from it.
+        /// The live activity's 9 pt track in the label colours, which follow the card's
+        /// appearance: the fill brightens a step while hovered or dragged.
         static let lockScreen = Style(
             restingHeight: 9, activeHeight: 9,
-            restingTrack: .primary.opacity(0.18), activeTrack: .primary.opacity(0.18),
-            restingFill: .primary.opacity(0.5), activeFill: .primary.opacity(0.85)
+            restingTrack: Color(nsColor: .tertiaryLabelColor), activeTrack: Color(nsColor: .tertiaryLabelColor),
+            restingFill: Color(nsColor: .secondaryLabelColor), activeFill: Color(nsColor: .labelColor)
         )
         /// At rest as thin as the panel's system sliders, in the label colours; under the
         /// pointer it swells to the lock screen's track and darkens a step.

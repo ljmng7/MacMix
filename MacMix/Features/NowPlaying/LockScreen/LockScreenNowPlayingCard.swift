@@ -476,7 +476,7 @@ private struct LockScreenProgress: View {
             }
             .font(.system(size: 10, weight: .medium))
             .monospacedDigit()
-            .foregroundStyle(Color.primary.opacity(isHighlighted ? 0.85 : 0.55))
+            .foregroundStyle(Color(nsColor: isHighlighted ? .labelColor : .secondaryLabelColor))
             .animation(.easeOut(duration: 0.15), value: isHighlighted)
             .opacity(duration > 0 ? 1 : 0)
         }
