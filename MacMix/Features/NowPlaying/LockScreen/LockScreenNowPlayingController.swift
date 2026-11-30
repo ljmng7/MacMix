@@ -12,6 +12,20 @@ import SwiftUI
 final class LockScreenNowPlayingController {
     static let enabledKey = "MacMix.LockScreenNowPlaying.Enabled"
 
+    #if DEBUG
+    /// Debug builds can show the card on the desktop as well, with its text forced light
+    /// or dark, to check its look without locking. Set in Settings.
+    static let previewModeKey = "MacMix.LockScreenNowPlaying.PreviewMode"
+
+    enum PreviewMode: String {
+        case off
+        /// The light colour scheme: dark text on the glass.
+        case light
+        /// The dark colour scheme: white text on the glass.
+        case dark
+    }
+    #endif
+
     /// Lets the system lock animation finish before the card fades in, so it does not
     /// appear in the middle of the transition.
     private static let presentationDelay: Duration = .milliseconds(450)
@@ -61,6 +75,7 @@ final class LockScreenNowPlayingController {
         self.hasStudioAccess = hasStudioAccess
         observe()
         observeCardSize()
+        observeSettings()
         update()
     }
 
@@ -74,12 +89,42 @@ final class LockScreenNowPlayingController {
     }
 
     #if DEBUG
-    /// Shows the card on the desktop as well, to check its look without locking.
-    /// Read at launch: `defaults write jazmin.MacMix.debug MacMix.LockScreenNowPlaying.Preview -bool true`
-    private let previewsUnlocked = UserDefaults.standard.bool(forKey: "MacMix.LockScreenNowPlaying.Preview")
+    private var previewMode: PreviewMode {
+        PreviewMode(rawValue: defaults.string(forKey: Self.previewModeKey) ?? "") ?? .off
+    }
+
+    private var previewsUnlocked: Bool {
+        previewMode != .off
+    }
     #else
     private let previewsUnlocked = false
     #endif
+
+    /// The settings toggle and the debug preview take effect at once.
+    private var defaultsObserver: NSObjectProtocol?
+    private var observedSettings: [String] = []
+
+    private var currentSettings: [String] {
+        #if DEBUG
+        [String(isEnabled), previewMode.rawValue]
+        #else
+        [String(isEnabled)]
+        #endif
+    }
+
+    private func observeSettings() {
+        observedSettings = currentSettings
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: defaults, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.currentSettings != self.observedSettings else { return }
+                self.observedSettings = self.currentSettings
+                self.update()
+                self.refreshGlassContentScheme()
+            }
+        }
+    }
 
     private var shouldPresent: Bool {
         (lockState.isLocked || previewsUnlocked)
@@ -377,15 +422,13 @@ final class LockScreenNowPlayingController {
 
     // MARK: - Text colour from the wallpaper
 
-    /// Sets the glass card's text dark or light without reading the wallpaper, to check
-    /// both looks: `defaults write jazmin.MacMix.debug MacMix.LockScreenNowPlaying.ForceContentScheme light`
-    /// (or `dark`). Read each time the card appears.
-    private static var forcedContentScheme: ColorScheme? {
+    /// The debug preview's forced text colour, in place of the wallpaper's.
+    private var forcedContentScheme: ColorScheme? {
         #if DEBUG
-        switch UserDefaults.standard.string(forKey: "MacMix.LockScreenNowPlaying.ForceContentScheme") {
-        case "light": .light
-        case "dark": .dark
-        default: nil
+        switch previewMode {
+        case .light: .light
+        case .dark: .dark
+        case .off: nil
         }
         #else
         nil
@@ -399,7 +442,7 @@ final class LockScreenNowPlayingController {
         guard Self.usesGlass, let screen = NSScreen.screens.first else {
             return nil
         }
-        if let forced = Self.forcedContentScheme {
+        if let forced = forcedContentScheme {
             return Task { forced }
         }
         let canvas = Self.panelFrame(on: screen)

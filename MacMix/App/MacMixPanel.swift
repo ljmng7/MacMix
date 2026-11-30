@@ -1512,6 +1512,11 @@ private struct AdvancedSettingsSection: View {
             }
             .toggleStyle(.switch)
 
+            LockScreenNowPlayingSettingsToggle()
+            #if DEBUG
+            LockScreenNowPlayingPreviewPicker()
+            #endif
+
             Toggle(isOn: $showsAccessoryDetails) {
                 Text(
                     "Show Battery, Listening Mode, and Spatial Audio",
@@ -1578,6 +1583,39 @@ private struct AdvancedSettingsSection: View {
         .animation(.smooth(duration: 0.2), value: systemVolumeTakeover.isEnabled)
     }
 }
+
+private struct LockScreenNowPlayingSettingsToggle: View {
+    @AppStorage(LockScreenNowPlayingController.enabledKey) private var isEnabled = false
+
+    var body: some View {
+        Toggle(isOn: $isEnabled) {
+            Text(
+                "Show Now Playing Media on Lock Screen",
+                comment: "Settings toggle that controls whether a Now Playing card with media controls appears on the lock screen."
+            )
+        }
+        .toggleStyle(.switch)
+    }
+}
+
+#if DEBUG
+/// Shows the lock screen card on the desktop too, with its text forced light or dark,
+/// to check its look without locking. Debug builds only.
+private struct LockScreenNowPlayingPreviewPicker: View {
+    @AppStorage(LockScreenNowPlayingController.previewModeKey) private var mode = LockScreenNowPlayingController.PreviewMode.off.rawValue
+
+    var body: some View {
+        Picker(selection: $mode) {
+            Text(verbatim: "Off").tag(LockScreenNowPlayingController.PreviewMode.off.rawValue)
+            Text(verbatim: "Light").tag(LockScreenNowPlayingController.PreviewMode.light.rawValue)
+            Text(verbatim: "Dark").tag(LockScreenNowPlayingController.PreviewMode.dark.rawValue)
+        } label: {
+            Text(verbatim: "Preview (debug)")
+        }
+        .pickerStyle(.menu)
+    }
+}
+#endif
 
 private struct SystemVolumePanelModePicker: View {
     @Binding var selection: SystemVolumePanelMode
