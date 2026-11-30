@@ -264,6 +264,8 @@ private struct LockScreenVolumeControl: View {
 
     /// The volume shown while dragging, ahead of the device catching up.
     @State private var dragVolume: Double?
+    /// Brightens the fill like the progress bar's while the pointer is over the track.
+    @State private var isHovering = false
 
     private var shownVolume: Double {
         min(max(dragVolume ?? volume, 0), 1)
@@ -340,7 +342,7 @@ private struct LockScreenVolumeControl: View {
 
     private var slider: some View {
         GeometryReader { geometry in
-            let isHighlighted = dragVolume != nil
+            let isHighlighted = dragVolume != nil || (isExpanded && isHovering)
             ZStack(alignment: .leading) {
                 Rectangle()
                     .fill(Color.primary.opacity(0.18))
@@ -352,6 +354,7 @@ private struct LockScreenVolumeControl: View {
             .clipShape(Capsule())
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
+            .onHover { isHovering = $0 }
             .animation(.easeOut(duration: 0.15), value: isHighlighted)
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -760,7 +763,7 @@ final class LockScreenGlassView: NSView {
         }
     }
 
-    private static func findSDFLayer(in layer: CALayer) -> CALayer? {
+    nonisolated private static func findSDFLayer(in layer: CALayer) -> CALayer? {
         if String(describing: type(of: layer)) == "SDFLayer" {
             return layer
         }
@@ -772,7 +775,7 @@ final class LockScreenGlassView: NSView {
         return nil
     }
 
-    private static func containsPortal(_ layer: CALayer) -> Bool {
+    nonisolated private static func containsPortal(_ layer: CALayer) -> Bool {
         if String(describing: type(of: layer)) == "CAPortalLayer" {
             return true
         }
