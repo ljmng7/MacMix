@@ -14,6 +14,8 @@ import SwiftUI
 @Observable
 final class LockScreenCardState {
     var showsOutputs = false
+    /// The glass card's text and glyphs: light on a dark wallpaper, dark on a light one.
+    var glassContentScheme: ColorScheme = .dark
     /// Bumped by each touch in the output list, so the list stays open while in use.
     private(set) var interactionCount = 0
 

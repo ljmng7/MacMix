@@ -47,6 +47,12 @@ final class LockScreenNowPlayingController {
     /// The pending delayed presentation or the fade-out that removes the panel.
     private var transition: Task<Void, Never>?
     private var isPresenting = false
+    /// Watches for a new wallpaper or appearance while the card is up.
+    private var wallpaperWatch: DispatchSourceFileSystemObject?
+    private var appearanceObserver: NSObjectProtocol?
+    private var toneRefresh: Task<Void, Never>?
+    /// The card's glass, kept to frost it behind dark text.
+    private var glassBackground: NSView?
 
     init(model: NowPlayingModel, audioModel: AudioModel, defaults: UserDefaults, hasStudioAccess: Bool) {
         self.model = model
@@ -215,10 +221,15 @@ final class LockScreenNowPlayingController {
             fadeIn(panel)
             return
         }
+        let tone = lookUpGlassContentScheme()
         transition = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.presentationDelay)
             guard !Task.isCancelled else { return }
+            if let scheme = await tone?.value {
+                self?.cardState.glassContentScheme = scheme
+            }
             self?.present()
+            self?.applyGlassUnderlay(animated: false)
         }
     }
 
@@ -248,6 +259,7 @@ final class LockScreenNowPlayingController {
         space.add(panel)
         self.panel = panel
         startTrackingPointer()
+        startWatchingWallpaper()
         fadeIn(panel)
         DiagnosticLog.shared.record("lock_screen", "card_presented", fields: [
             "screens": String(NSScreen.screens.count)])
@@ -296,10 +308,12 @@ final class LockScreenNowPlayingController {
         space?.tearDown()
         self.panel = nil
         card = nil
+        glassBackground = nil
         cardResize = nil
         cardState.showsOutputs = false
         updateOutsideClickMonitor()
         stopTrackingPointer()
+        stopWatchingWallpaper()
         DiagnosticLog.shared.record("lock_screen", "card_dismissed")
     }
 
@@ -323,12 +337,7 @@ final class LockScreenNowPlayingController {
             width: canvas.width + Self.renderBleed * 2,
             height: canvas.height + Self.renderBleed * 2
         ))
-        let usesGlass: Bool
-        if #available(macOS 26.0, *), !Self.forcesLegacyStyle {
-            usesGlass = true
-        } else {
-            usesGlass = false
-        }
+        let usesGlass = Self.usesGlass
         let content = NSHostingView(rootView: LockScreenNowPlayingCard(
             model: model,
             audioModel: audioModel,
@@ -340,8 +349,10 @@ final class LockScreenNowPlayingController {
             background = LockScreenGlassView(
                 content: NSView(),
                 size: LockScreenNowPlayingCard.size,
-                cornerRadius: LockScreenNowPlayingCard.cornerRadius
+                cornerRadius: LockScreenNowPlayingCard.cornerRadius,
+                adjustsUnderlay: true
             )
+            glassBackground = background
         } else {
             background = NSHostingView(rootView: LockScreenTintedGlass(cornerRadius: LockScreenNowPlayingCard.cornerRadius))
         }
@@ -355,6 +366,166 @@ final class LockScreenNowPlayingController {
         card.frame = Self.cardViewFrame(size: LockScreenNowPlayingCard.size, in: container.bounds)
         self.card = card
         return container
+    }
+
+    private static var usesGlass: Bool {
+        if #available(macOS 26.0, *), !forcesLegacyStyle {
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Text colour from the wallpaper
+
+    /// Sets the glass card's text dark or light without reading the wallpaper, to check
+    /// both looks: `defaults write jazmin.MacMix.debug MacMix.LockScreenNowPlaying.ForceContentScheme light`
+    /// (or `dark`). Read each time the card appears.
+    private static var forcedContentScheme: ColorScheme? {
+        #if DEBUG
+        switch UserDefaults.standard.string(forKey: "MacMix.LockScreenNowPlaying.ForceContentScheme") {
+        case "light": .light
+        case "dark": .dark
+        default: nil
+        }
+        #else
+        nil
+        #endif
+    }
+
+    /// Decides the glass card's text colour from the wallpaper behind the player, off the
+    /// main thread. The output list keeps the player's colour so it does not flip while
+    /// the card grows. Nil before macOS 26, where the card follows the system appearance.
+    private func lookUpGlassContentScheme() -> Task<ColorScheme, Never>? {
+        guard Self.usesGlass, let screen = NSScreen.screens.first else {
+            return nil
+        }
+        if let forced = Self.forcedContentScheme {
+            return Task { forced }
+        }
+        let canvas = Self.panelFrame(on: screen)
+        let size = LockScreenNowPlayingCard.size
+        let screenFrame = screen.frame
+        // The player sits at the bottom centre of the canvas; the sampler measures from
+        // the screen's top-left corner.
+        let region = CGRect(
+            x: canvas.midX - size.width / 2 - screenFrame.minX,
+            y: screenFrame.maxY - (canvas.minY + size.height),
+            width: size.width,
+            height: size.height
+        )
+        let displayUUID = Self.displayUUID(of: screen)
+        let prefersDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let fallback = Self.menuBarContentScheme()
+        let screenSize = screenFrame.size
+        return Task {
+            let tone = await Task.detached(priority: .userInitiated) {
+                LockScreenWallpaperTone.tone(
+                    behind: region, screenSize: screenSize, displayUUID: displayUUID, prefersDark: prefersDark
+                )
+            }.value
+            DiagnosticLog.shared.record("lock_screen", "wallpaper_tone", fields: [
+                "tone": tone.map { $0 == .light ? "light" : "dark" } ?? "unknown"
+            ])
+            switch tone {
+            case .light: return .light
+            case .dark: return .dark
+            case nil: return fallback
+            }
+        }
+    }
+
+    /// How strongly regular glass frosts the card behind dark text. Dark text sits on a
+    /// light wallpaper, which the clear glass lets through almost untouched; the frosting
+    /// evens it out behind the text. To try other values:
+    /// `defaults write jazmin.MacMix.debug MacMix.LockScreenNowPlaying.LightUnderlay -float 0.5`
+    private static var lightUnderlayOpacity: CGFloat {
+        #if DEBUG
+        if let value = UserDefaults.standard.object(forKey: "MacMix.LockScreenNowPlaying.LightUnderlay") as? NSNumber {
+            return CGFloat(value.doubleValue)
+        }
+        #endif
+        return 0.7
+    }
+
+    private func applyGlassUnderlay(animated: Bool) {
+        guard #available(macOS 26.0, *), let glass = glassBackground as? LockScreenGlassView else {
+            return
+        }
+        glass.setUnderlayOpacity(cardState.glassContentScheme == .light ? Self.lightUnderlayOpacity : 0, animated: animated)
+    }
+
+    /// What macOS chose for the menu bar text over the wallpaper's top edge, read from
+    /// one of the app's status bar windows: the next best guess when the wallpaper itself
+    /// cannot be read. White text, as before, when there is none.
+    private static func menuBarContentScheme() -> ColorScheme {
+        let statusBar = NSApp.windows.first { $0.className.contains("NSStatusBarWindow") }
+        guard let appearance = statusBar?.effectiveAppearance else {
+            return .dark
+        }
+        return appearance.bestMatch(from: [.vibrantLight, .vibrantDark]) == .vibrantLight ? .light : .dark
+    }
+
+    private static func displayUUID(of screen: NSScreen) -> String? {
+        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue() else {
+            return nil
+        }
+        return CFUUIDCreateString(nil, uuid) as String?
+    }
+
+    /// Follows a new wallpaper, or a new appearance for one with light and dark
+    /// versions, while the card is showing.
+    private func startWatchingWallpaper() {
+        guard Self.usesGlass, wallpaperWatch == nil else {
+            return
+        }
+        appearanceObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshGlassContentScheme() }
+        }
+        // The store replaces its index file, so the folder is watched rather than the file.
+        let descriptor = open(LockScreenWallpaperTone.storeURL.path, O_EVTONLY)
+        guard descriptor >= 0 else {
+            return
+        }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: .write, queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.refreshGlassContentScheme() }
+        }
+        source.setCancelHandler { close(descriptor) }
+        source.resume()
+        wallpaperWatch = source
+    }
+
+    private func stopWatchingWallpaper() {
+        wallpaperWatch?.cancel()
+        wallpaperWatch = nil
+        if let appearanceObserver {
+            DistributedNotificationCenter.default().removeObserver(appearanceObserver)
+        }
+        appearanceObserver = nil
+        toneRefresh?.cancel()
+        toneRefresh = nil
+    }
+
+    private func refreshGlassContentScheme() {
+        guard panel != nil else {
+            return
+        }
+        toneRefresh?.cancel()
+        toneRefresh = Task { @MainActor [weak self] in
+            // Let a burst of writes to the store settle first.
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, let lookup = self?.lookUpGlassContentScheme() else { return }
+            let scheme = await lookup.value
+            guard !Task.isCancelled, let self, self.panel != nil,
+                  self.cardState.glassContentScheme != scheme else { return }
+            withAnimation(.easeInOut(duration: 0.3)) {
+                self.cardState.glassContentScheme = scheme
+            }
+            self.applyGlassUnderlay(animated: true)
+        }
     }
 
     /// The area the card can take: as wide as the player and as tall as the longest

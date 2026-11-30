@@ -20,8 +20,8 @@ struct LockScreenNowPlayingCard: View {
     let model: NowPlayingModel
     let audioModel: AudioModel
     let state: LockScreenCardState
-    /// The glass behind the card is always dark; the material before macOS 26 follows the
-    /// system appearance.
+    /// The glass card's content takes its colour scheme from the wallpaper behind it; the
+    /// material before macOS 26 follows the system appearance.
     let usesGlass: Bool
 
     /// The view fills the whole area the card can take and never changes size; the
@@ -56,9 +56,10 @@ struct LockScreenNowPlayingCard: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .animation(.smooth(duration: 0.32), value: state.showsOutputs)
-        // The glass card is always dark with white text; the material card before macOS 26
-        // follows the system appearance, like the iOS lock screen player.
-        .environment(\.colorScheme, usesGlass ? .dark : colorScheme)
+        // The glass card's text follows the wallpaper behind it, as the menu bar's does;
+        // the material card before macOS 26 follows the system appearance, like the iOS
+        // lock screen player.
+        .environment(\.colorScheme, usesGlass ? state.glassContentScheme : colorScheme)
     }
 }
 
@@ -511,10 +512,11 @@ final class LockScreenGlassView: NSView {
 
     /// `regularUnderlay`, when above zero, puts the public regular glass at that opacity
     /// beneath the clear layers: a little frosting that lifts a control out of the card
-    /// while keeping the same refracting rim.
-    init(content: NSView, size: CGSize, cornerRadius: CGFloat, regularUnderlay: CGFloat = 0) {
+    /// while keeping the same refracting rim. `adjustsUnderlay` adds it even at zero, so
+    /// `underlayOpacity` can bring it in later.
+    init(content: NSView, size: CGSize, cornerRadius: CGFloat, regularUnderlay: CGFloat = 0, adjustsUnderlay: Bool = false) {
         super.init(frame: NSRect(origin: .zero, size: size))
-        if regularUnderlay > 0 {
+        if regularUnderlay > 0 || adjustsUnderlay {
             let regular = NSGlassEffectView()
             regular.style = .regular
             regular.cornerRadius = cornerRadius
@@ -552,6 +554,19 @@ final class LockScreenGlassView: NSView {
 
     private var glasses: [NSGlassEffectView] = []
     private var underlay: NSGlassEffectView?
+
+    /// Fades the regular glass beneath the clear layers, from 0 (none) to 1.
+    func setUnderlayOpacity(_ opacity: CGFloat, animated: Bool) {
+        guard let underlay else { return }
+        guard animated else {
+            underlay.alphaValue = opacity
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.3
+            underlay.animator().alphaValue = opacity
+        }
+    }
 
     override func layout() {
         super.layout()
