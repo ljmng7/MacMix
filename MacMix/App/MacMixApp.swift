@@ -118,7 +118,8 @@ struct MacMixApp: App {
         }
         .defaultSize(width: ControlPanelLayout.windowWidth, height: 700)
         .windowResizability(.contentSize)
-        .windowToolbarStyle(.unified(showsTitle: true))
+        // The control panel draws its page title in the toolbar itself.
+        .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             CommandGroup(replacing: .sidebar) {}
 
@@ -416,6 +417,7 @@ private final class MacMixApplicationDelegate: NSObject, NSApplicationDelegate {
         ProcessInfo.processInfo.disableAutomaticTermination(
             "Keep MacMix available from the Dock when its windows are closed."
         )
+        ThemePreference.removeRetiredPreferences()
 
         hasFinishedLaunching = true
         if Edition.shared.requiresLaunchAuthorization {

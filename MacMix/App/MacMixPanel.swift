@@ -303,15 +303,9 @@ struct MacMixControlPanel: View {
     let systemVolumeTakeover: SystemVolumeTakeoverModel
     @AppStorage(ThemePreference.accentColor) private var accentColor: ThemeAccentColor = .system
     @State private var searchText = ""
-    @AppStorage(ThemePreference.mainInterfaceBackgroundMaterial) private var backgroundMaterial: MainInterfaceBackgroundMaterial = .standard
-    @Environment(\.accessibilityReduceTransparency) private var reducesTransparency
 
     private var resolvedAccentColor: Color {
         accentColor.resolvedColor(hasStudioAccess: hasStudioAccess)
-    }
-
-    private var resolvedBackgroundMaterial: MainInterfaceBackgroundMaterial {
-        backgroundMaterial.resolved(hasStudioAccess: hasStudioAccess, reducesTransparency: reducesTransparency)
     }
 
     var body: some View {
@@ -324,8 +318,6 @@ struct MacMixControlPanel: View {
                 selection: $selection,
                 searchText: $searchText,
                 audioModel: audioModel,
-                accentColor: resolvedAccentColor,
-                backgroundMaterial: resolvedBackgroundMaterial,
                 hasStudioAccess: hasStudioAccess
             )
         } detail: {
@@ -335,7 +327,6 @@ struct MacMixControlPanel: View {
                 systemAudioPermissionStatus: systemAudioPermissionStatus,
                 menuBarVisibility: menuBarVisibility,
                 accentColor: $accentColor,
-                backgroundMaterial: $backgroundMaterial,
                 hasStudioAccess: hasStudioAccess,
                 inputDeviceLock: inputDeviceLock,
                 systemVolumeTakeover: systemVolumeTakeover
@@ -343,6 +334,7 @@ struct MacMixControlPanel: View {
         }
         .tint(resolvedAccentColor)
         .navigationSplitViewStyle(.balanced)
+        .toolbarBackground(.hidden, for: .windowToolbar)
         .toolbar(removing: .sidebarToggle)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -357,11 +349,7 @@ struct MacMixControlPanel: View {
             maxWidth: ControlPanelLayout.windowWidth,
             maxHeight: .infinity
         )
-        .modifier(
-            MainInterfaceWindowBackgroundModifier(
-                style: resolvedBackgroundMaterial.windowBackgroundStyle
-            )
-        )
+        .modifier(MainInterfaceWindowBackgroundModifier())
         .environment(\.hasStudioAccess, hasStudioAccess)
         .onReceive(
             NotificationCenter.default.publisher(
@@ -373,76 +361,217 @@ struct MacMixControlPanel: View {
     }
 }
 
+/// The grouped colors of iOS Settings, which AppKit has no named colors for.
+enum ControlPanelColors {
+    /// Page background: light gray in light mode, black in dark mode.
+    static let groupedBackground = Color(nsColor: NSColor(name: "MacMix.GroupedBackground") { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+            : NSColor(srgbRed: 242 / 255, green: 242 / 255, blue: 247 / 255, alpha: 1)
+    })
+
+    /// Card background: white in light mode, dark gray in dark mode.
+    static let secondaryGroupedBackground = Color(nsColor: NSColor(name: "MacMix.SecondaryGroupedBackground") { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1)
+            : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+    })
+}
+
 enum ControlPanelLayout {
     static let windowWidth: CGFloat = 770
     static let sidebarWidth: CGFloat = 200
     static let detailMinWidth: CGFloat = windowWidth - sidebarWidth
     static let detailIdealWidth: CGFloat = detailMinWidth
     static let mixSliderMinimumWidth: CGFloat = 240
+    /// How far below the toolbar the top edge fade reaches.
+    static let topEdgeFadeExtent: CGFloat = 20
+    /// Opacity at the top edge of the thin material and of the background wash.
+    static let topEdgeBlurOpacity: Double = 0.6
+    static let topEdgeFadeOpacity: Double = 0.85
 }
 
 private struct ControlPanelSidebar: View {
     @Binding var selection: ControlPanelPage
     @Binding var searchText: String
     let audioModel: AudioModel
-    let accentColor: Color
-    let backgroundMaterial: MainInterfaceBackgroundMaterial
     let hasStudioAccess: Bool
 
     private struct Item: Identifiable {
         let id: ControlPanelPage
         let title: LocalizedStringResource
-        let symbolName: String
-        let color: Color
-        var usesAsset = false
     }
 
     private var items: [Item] {
         [
-            Item(id: .panel, title: "Panel", symbolName: "slider.horizontal.3", color: accentColor),
-            Item(id: .settings, title: "Settings", symbolName: "gearshape", color: Color(nsColor: .systemGray)),
-            Item(id: .scenes, title: "Scene", symbolName: "app.3.stack.3d", color: .purple, usesAsset: true),
-            Item(id: .blacklist, title: "Blacklist", symbolName: "xmark.octagon", color: Color(nsColor: .systemRed)),
-            Item(id: .about, title: "About", symbolName: "info.circle", color: Color(nsColor: .systemGreen))
+            Item(id: .panel, title: "Panel"),
+            Item(id: .settings, title: "Settings"),
+            Item(id: .scenes, title: "Scene"),
+            Item(id: .blacklist, title: "Blacklist"),
+            Item(id: .about, title: "About")
         ]
     }
 
     var body: some View {
         Group {
             if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                List(selection: $selection) {
-                    ForEach(items) { item in
-                        ControlPanelSidebarRow(
-                            title: item.title,
-                            symbolName: item.symbolName,
-                            color: item.color,
-                            usesAsset: item.usesAsset
-                        )
-                        .tag(item.id)
+                // The column stays native; the rows are drawn here so the
+                // selection is neutral instead of taking the window's accent tint.
+                ScrollView {
+                    VStack(spacing: ControlPanelSidebarMetrics.rowSpacing) {
+                        ForEach(items) { item in
+                            ControlPanelSidebarRow(title: item.title, page: item.id)
+                                .padding(.horizontal, ControlPanelSidebarMetrics.rowContentInset)
+                                .frame(
+                                    maxWidth: .infinity,
+                                    minHeight: ControlPanelSidebarMetrics.rowHeight,
+                                    maxHeight: ControlPanelSidebarMetrics.rowHeight,
+                                    alignment: .leading
+                                )
+                                .contentShape(Rectangle())
+                                // Select on press, like a native sidebar row.
+                                .gesture(
+                                    DragGesture(minimumDistance: 0)
+                                        .onChanged { _ in
+                                            if selection != item.id { selection = item.id }
+                                        }
+                                )
+                                .accessibilityElement(children: .combine)
+                                .accessibilityAddTraits(selection == item.id ? [.isButton, .isSelected] : .isButton)
+                                .accessibilityAction { selection = item.id }
+                        }
                     }
+                    // One highlight that slides between rows; every row has the
+                    // same height, so its offset follows from the selected index.
+                    .background(alignment: .top) {
+                        ControlPanelSidebarSelectionBackground()
+                            .frame(height: ControlPanelSidebarMetrics.rowHeight)
+                            .offset(y: selectionOffset)
+                    }
+                    .padding(.horizontal, ControlPanelSidebarMetrics.rowOuterInset)
+                    .padding(.vertical, ControlPanelSidebarMetrics.listVerticalInset)
+                    .animation(.spring(response: 0.35, dampingFraction: 0.78), value: selection)
                 }
+                .focusable()
+                .focusEffectDisabled()
+                .onKeyPress(.upArrow) { moveSelection(by: -1) }
+                .onKeyPress(.downArrow) { moveSelection(by: 1) }
             } else {
                 ControlPanelSearchResults(
                     audioModel: audioModel,
-                    query: searchText,
-                    accentColor: accentColor
+                    query: searchText
                 ) { page in
                     selection = page
                 }
             }
         }
-        .searchable(text: $searchText, placement: .sidebar)
+        .modifier(ControlPanelSidebarSearch(text: $searchText))
         .listStyle(.sidebar)
-        .scrollContentBackground(backgroundMaterial.usesBlur ? .hidden : .automatic)
         .toolbar(removing: .sidebarToggle)
         .navigationSplitViewColumnWidth(ControlPanelLayout.sidebarWidth)
+    }
+
+    private var selectionOffset: CGFloat {
+        let index = items.firstIndex(where: { $0.id == selection }) ?? 0
+        return CGFloat(index) * (ControlPanelSidebarMetrics.rowHeight + ControlPanelSidebarMetrics.rowSpacing)
+    }
+
+    private func moveSelection(by offset: Int) -> KeyPress.Result {
+        guard let index = items.firstIndex(where: { $0.id == selection }) else { return .ignored }
+        let target = index + offset
+        guard items.indices.contains(target) else { return .handled }
+        selection = items[target].id
+        return .handled
+    }
+}
+
+/// Uses the system sidebar search field with Liquid Glass. Earlier systems get a
+/// drawn capsule in the same place.
+private struct ControlPanelSidebarSearch: ViewModifier {
+    @Binding var text: String
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
+            content.searchable(text: $text, placement: .sidebar)
+        } else {
+            content.safeAreaInset(edge: .top, spacing: 0) {
+                ControlPanelSidebarSearchField(text: $text)
+                    .padding(.horizontal, ControlPanelSidebarMetrics.rowOuterInset)
+                    .padding(.top, ControlPanelSidebarMetrics.searchFieldTopInset)
+                    .padding(.bottom, ControlPanelSidebarMetrics.searchFieldBottomInset)
+            }
+        }
+    }
+}
+
+private struct ControlPanelSidebarSearchField: View {
+    @Binding var text: String
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+
+            TextField("Search", text: $text)
+                .textFieldStyle(.plain)
+                .focused($isFocused)
+                .onExitCommand {
+                    text = ""
+                    isFocused = false
+                }
+
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Clear Search"))
+            }
+        }
+        .font(.body)
+        .padding(.horizontal, 10)
+        .frame(height: ControlPanelSidebarMetrics.searchFieldHeight)
+        .background {
+            Capsule(style: .continuous)
+                .fill(.regularMaterial)
+                .overlay {
+                    Capsule(style: .continuous)
+                        .strokeBorder(Color.primary.opacity(isFocused ? 0.18 : 0.08), lineWidth: 0.5)
+                }
+                .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+        }
+        .contentShape(Capsule(style: .continuous))
+        .onTapGesture { isFocused = true }
+    }
+}
+
+private enum ControlPanelSidebarMetrics {
+    static let searchFieldHeight: CGFloat = 28
+    static let searchFieldTopInset: CGFloat = 6
+    static let searchFieldBottomInset: CGFloat = 8
+    static let rowHeight: CGFloat = 32
+    static let rowSpacing: CGFloat = 3
+    static let rowOuterInset: CGFloat = 10
+    static let rowContentInset: CGFloat = 8
+    static let listVerticalInset: CGFloat = 6
+    static let selectionCornerRadius: CGFloat = 10
+}
+
+private struct ControlPanelSidebarSelectionBackground: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: ControlPanelSidebarMetrics.selectionCornerRadius, style: .continuous)
+            .fill(Color.primary.opacity(0.1))
     }
 }
 
 private struct ControlPanelSearchResults: View {
     let audioModel: AudioModel
     let query: String
-    let accentColor: Color
     let onSelect: (ControlPanelPage) -> Void
 
     private struct Entry: Identifiable {
@@ -463,12 +592,12 @@ private struct ControlPanelSearchResults: View {
         let pages: [(ControlPanelPage, LocalizedStringResource, [LocalizedStringResource])] = [
             (.panel, "Panel", [
                 "System Volume", "Output", "Input", "Input Volume", "Mix",
-                "Show in Panel", "Listening Mode", "Spatial Audio",
+                "Listening Mode", "Spatial Audio",
                 "Enable \(2.0, format: .percent.precision(.fractionLength(0))) Volume"
             ]),
             (.settings, "Settings", [
                 "General", "Open at Login", "Show in Menu Bar", "Appearance", "Theme Color",
-                "Main Window Background Material", "Default", "More Transparent", "Advanced",
+                "Advanced",
                 "Show Now Playing Media in Menu Bar",
                 "Show Battery, Listening Mode, and Spatial Audio", "Custom EQ",
                 LocalizedStringResource("Multi-Device Output", table: "AppOutputRouting"),
@@ -544,8 +673,7 @@ private struct ControlPanelSearchResults: View {
                         ControlPanelSearchResultRow(
                             title: entry.title,
                             pageTitle: group.title,
-                            page: group.id,
-                            accentColor: accentColor
+                            page: group.id
                         )
                         .contentShape(Rectangle())
                     }
@@ -567,31 +695,10 @@ private struct ControlPanelSearchResultRow: View {
     let title: String
     let pageTitle: LocalizedStringResource
     let page: ControlPanelPage
-    let accentColor: Color
-
-    private var symbolName: String {
-        switch page {
-        case .panel: "slider.horizontal.3"
-        case .settings: "gearshape"
-        case .scenes: "app.3.stack.3d"
-        case .blacklist: "xmark.octagon"
-        case .about: "info.circle"
-        }
-    }
-
-    private var color: Color {
-        switch page {
-        case .panel: accentColor
-        case .settings: Color(nsColor: .systemGray)
-        case .scenes: .purple
-        case .blacklist: Color(nsColor: .systemRed)
-        case .about: Color(nsColor: .systemGreen)
-        }
-    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            ControlPanelSidebarIcon(symbolName: symbolName, color: color, usesAsset: page == .scenes)
+            ControlPanelSidebarIcon(page: page)
                 .alignmentGuide(.firstTextBaseline) { dimensions in
                     dimensions[VerticalAlignment.center]
                         + NSFont.preferredFont(forTextStyle: .body).capHeight / 2
@@ -611,13 +718,11 @@ private struct ControlPanelSearchResultRow: View {
 
 private struct ControlPanelSidebarRow: View {
     let title: LocalizedStringResource
-    let symbolName: String
-    let color: Color
-    var usesAsset = false
+    let page: ControlPanelPage
 
     var body: some View {
         HStack(spacing: 10) {
-            ControlPanelSidebarIcon(symbolName: symbolName, color: color, usesAsset: usesAsset)
+            ControlPanelSidebarIcon(page: page)
 
             Text(title)
                 .lineLimit(1)
@@ -627,27 +732,26 @@ private struct ControlPanelSidebarRow: View {
 }
 
 private struct ControlPanelSidebarIcon: View {
-    let symbolName: String
-    let color: Color
-    let usesAsset: Bool
+    let page: ControlPanelPage
+
+    /// Light and dark renditions exported from the Icon Composer documents.
+    private var assetName: String {
+        switch page {
+        case .panel: "SidebarPanel"
+        case .settings: "SidebarSettings"
+        case .scenes: "SidebarScene"
+        case .blacklist: "SidebarBlacklist"
+        case .about: "SidebarAbout"
+        }
+    }
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [color.opacity(0.76), color],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: 22, height: 22)
-                .overlay {
-                    (usesAsset ? Image(symbolName) : Image(systemName: symbolName))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-                .shadow(color: .black.opacity(0.16), radius: 1, y: 1)
-
+        Image(assetName)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: 22, height: 22)
+            .shadow(color: .black.opacity(0.16), radius: 1, y: 1)
+            .accessibilityHidden(true)
     }
 }
 
@@ -657,15 +761,9 @@ private struct ControlPanelDetail: View {
     let systemAudioPermissionStatus: SystemAudioPermissionStatusModel
     let menuBarVisibility: MenuBarVisibilityModel
     @Binding var accentColor: ThemeAccentColor
-    @Binding var backgroundMaterial: MainInterfaceBackgroundMaterial
     let hasStudioAccess: Bool
     let inputDeviceLock: InputDeviceLockController
     let systemVolumeTakeover: SystemVolumeTakeoverModel
-    @Environment(\.accessibilityReduceTransparency) private var reducesTransparency
-
-    private var resolvedBackgroundMaterial: MainInterfaceBackgroundMaterial {
-        backgroundMaterial.resolved(hasStudioAccess: hasStudioAccess, reducesTransparency: reducesTransparency)
-    }
 
     var body: some View {
         Group {
@@ -684,7 +782,6 @@ private struct ControlPanelDetail: View {
                     audioModel: audioModel,
                     menuBarVisibility: menuBarVisibility,
                     accentColor: $accentColor,
-                    backgroundMaterial: $backgroundMaterial,
                     hasStudioAccess: hasStudioAccess,
                     inputDeviceLock: inputDeviceLock,
                     systemVolumeTakeover: systemVolumeTakeover
@@ -701,7 +798,110 @@ private struct ControlPanelDetail: View {
             min: ControlPanelLayout.detailMinWidth,
             ideal: ControlPanelLayout.detailIdealWidth
         )
-        .scrollContentBackground(resolvedBackgroundMaterial.usesBlur ? .hidden : .automatic)
+        // Grouped background like iOS Settings, behind the forms' cards.
+        .scrollContentBackground(.hidden)
+        .background(ControlPanelColors.groupedBackground.ignoresSafeArea())
+        .overlay {
+            ControlPanelTopEdgeFade()
+        }
+        .toolbar {
+            // The window hides its own title; this draws the page icon and title
+            // together so their spacing and color are ours.
+            if #available(macOS 26.0, *) {
+                ToolbarItem(placement: .navigation) {
+                    // Keeps the icon where the system placed it beside its own title.
+                    ControlPanelPageTitle(page: selection)
+                        .padding(.leading, 7)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .navigation) {
+                    ControlPanelPageTitle(page: selection)
+                }
+            }
+        }
+    }
+}
+
+/// Softens content scrolling under the transparent toolbar, like the soft scroll
+/// edge effect: a thin material for a little blur under a wash of the window
+/// background that hides the material's tint. Both are strongest at the top edge
+/// and ease out below the toolbar. It never takes clicks.
+private struct ControlPanelTopEdgeFade: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let toolbarHeight = proxy.safeAreaInsets.top
+            ZStack {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .mask { Self.falloff(maxOpacity: ControlPanelLayout.topEdgeBlurOpacity) }
+                Rectangle()
+                    .fill(ControlPanelColors.groupedBackground)
+                    .mask { Self.falloff(maxOpacity: ControlPanelLayout.topEdgeFadeOpacity) }
+            }
+            .frame(height: toolbarHeight + ControlPanelLayout.topEdgeFadeExtent)
+                .offset(y: -toolbarHeight)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Smoothstep falloff from `maxOpacity` at the top edge to clear at the bottom.
+    private static func falloff(maxOpacity: Double) -> LinearGradient {
+        let count = 12
+        let stops = (0...count).map { index -> Gradient.Stop in
+            let t = Double(index) / Double(count)
+            let eased = t * t * (3 - 2 * t)
+            return .init(color: .black.opacity(maxOpacity * (1 - eased)), location: t)
+        }
+        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+    }
+}
+
+private struct ControlPanelPageTitle: View {
+    let page: ControlPanelPage
+
+    /// Matches each page's navigation title, which still names the window.
+    private var title: LocalizedStringKey {
+        switch page {
+        case .panel: "Panel"
+        case .settings: "Settings"
+        case .scenes: "Scene Presets"
+        case .blacklist: "Blacklist"
+        case .about: "About"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ControlPanelSidebarIcon(page: page)
+            Text(title)
+                .font(.system(size: 15, weight: .bold))
+                // Slightly lighter than the label color, like System Settings.
+                .foregroundStyle(Color.primary.opacity(0.82))
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Section header with the switch that shows or hides the section in the menu bar panel.
+private struct ControlPanelVisibilityHeader: View {
+    let title: LocalizedStringKey
+    let accessibilityLabel: LocalizedStringKey
+    @Binding var isShown: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+            Toggle("Show in Panel", isOn: $isShown)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .help("Show in Panel")
+                .accessibilityLabel(accessibilityLabel)
+            Spacer(minLength: 0)
+        }
     }
 }
 
@@ -738,11 +938,9 @@ private struct ControlPanelPanelPage: View {
             }
 
             Section {
-                Toggle("Show in Panel", isOn: $showsOutputInPanel)
-                    .accessibilityLabel("Show output in panel")
-                    .toggleStyle(.switch)
-
-                if showsOutputInPanel {
+                if !showsOutputInPanel {
+                    EmptyRow(iconName: "eye.slash", title: "Output Hidden in Panel")
+                } else {
                     let state = audioModel.outputState
                     if state.devices.isEmpty && state.nearbyAccessories.isEmpty && state.discoveredAirPlayReceivers.isEmpty {
                         EmptyRow(iconName: "questionmark.circle", title: "No available devices")
@@ -776,15 +974,17 @@ private struct ControlPanelPanelPage: View {
                     }
                 }
             } header: {
-                Text("Output")
+                ControlPanelVisibilityHeader(
+                    title: "Output",
+                    accessibilityLabel: "Show output in panel",
+                    isShown: $showsOutputInPanel
+                )
             }
 
             Section {
-                Toggle("Show in Panel", isOn: $showsMixInPanel)
-                    .accessibilityLabel("Show mix in panel")
-                    .toggleStyle(.switch)
-
-                if showsMixInPanel {
+                if !showsMixInPanel {
+                    EmptyRow(iconName: "eye.slash", title: "Mix Hidden in Panel")
+                } else {
                     Toggle(isOn: $enables200PercentVolume) {
                         Text("Enable \(2.0, format: .percent.precision(.fractionLength(0))) Volume",
                              comment: "Settings toggle that lets per-app mix volume sliders boost above 100 percent.")
@@ -811,15 +1011,17 @@ private struct ControlPanelPanelPage: View {
                     }
                 }
             } header: {
-                Text("Mix")
+                ControlPanelVisibilityHeader(
+                    title: "Mix",
+                    accessibilityLabel: "Show mix in panel",
+                    isShown: $showsMixInPanel
+                )
             }
 
             Section {
-                Toggle("Show in Panel", isOn: $showsInputInPanel)
-                    .accessibilityLabel("Show input in panel")
-                    .toggleStyle(.switch)
-
-                if showsInputInPanel {
+                if !showsInputInPanel {
+                    EmptyRow(iconName: "eye.slash", title: "Input Hidden in Panel")
+                } else {
                     if audioModel.inputState.devices.isEmpty {
                         EmptyRow(iconName: "questionmark.circle", title: "No available devices")
                     } else {
@@ -845,7 +1047,11 @@ private struct ControlPanelPanelPage: View {
                     }
                 }
             } header: {
-                Text("Input")
+                ControlPanelVisibilityHeader(
+                    title: "Input",
+                    accessibilityLabel: "Show input in panel",
+                    isShown: $showsInputInPanel
+                )
             }
         }
         .formStyle(.grouped)
@@ -1307,7 +1513,6 @@ private struct ControlPanelSettingsPage: View {
     let audioModel: AudioModel
     let menuBarVisibility: MenuBarVisibilityModel
     @Binding var accentColor: ThemeAccentColor
-    @Binding var backgroundMaterial: MainInterfaceBackgroundMaterial
     let hasStudioAccess: Bool
     let inputDeviceLock: InputDeviceLockController
     let systemVolumeTakeover: SystemVolumeTakeoverModel
@@ -1325,9 +1530,6 @@ private struct ControlPanelSettingsPage: View {
 
             Section {
                 ThemeColorPicker(selection: $accentColor)
-                if #available(macOS 15.0, *) {
-                    MainInterfaceBackgroundMaterialSlider(selection: $backgroundMaterial)
-                }
             } header: {
                 HStack(spacing: 6) {
                     Text("Appearance")
@@ -1355,140 +1557,6 @@ private struct ControlPanelSettingsPage: View {
             alignment: .topLeading
         )
         .navigationTitle("Settings")
-    }
-}
-
-@available(macOS 15.0, *)
-private struct MainInterfaceBackgroundMaterialSlider: View {
-    @Binding var selection: MainInterfaceBackgroundMaterial
-    @State private var draftSelection: MainInterfaceBackgroundMaterial
-
-    init(selection: Binding<MainInterfaceBackgroundMaterial>) {
-        _selection = selection
-        _draftSelection = State(initialValue: selection.wrappedValue)
-    }
-
-    var body: some View {
-        LabeledContent {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "app.fill")
-                    .padding(.top, 2)
-                    .accessibilityHidden(true)
-
-                materialSlider
-                    .frame(width: ControlPanelLayout.mixSliderMinimumWidth)
-
-                Image(systemName: "app")
-                    .padding(.top, 2)
-                    .accessibilityHidden(true)
-            }
-            .sensoryFeedback(.alignment, trigger: draftSelection.sliderPosition)
-        } label: {
-            Text(
-                "Main Window Background Material",
-                comment: "Settings row for choosing the background material used by both columns of the main window."
-            )
-        }
-        .task(id: draftSelection) {
-            // AppStorage posts synchronously. Leave the native slider's binding
-            // callback before updating the window and its outline-backed List.
-            await Task.yield()
-            guard !Task.isCancelled, selection != draftSelection else { return }
-            selection = draftSelection
-        }
-        .onChange(of: selection) { _, newValue in
-            if draftSelection != newValue {
-                draftSelection = newValue
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var materialSlider: some View {
-        if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
-            MaterialSliderWithNativeTicks(value: $draftSelection.sliderPosition)
-        } else {
-            MaterialSliderWithLegacyTicks(value: $draftSelection.sliderPosition)
-        }
-    }
-}
-
-@available(macOS 26.0, *)
-private struct MaterialSliderWithNativeTicks: View {
-    @Binding var value: Double
-
-    var body: some View {
-        Slider(
-            value: $value,
-            in: 0...5,
-            step: 1,
-            label: {
-                EmptyView()
-            },
-            tick: { value in
-                switch value {
-                case 0:
-                    SliderTick(value) {
-                        Text(
-                            "Default",
-                            comment: "Background material option that keeps the existing main window appearance."
-                        )
-                    }
-                case 5:
-                    SliderTick(value) {
-                        Text(
-                            "More Transparent",
-                            comment: "Label for the most transparent end of the main window material slider."
-                        )
-                    }
-                default:
-                    SliderTick(value)
-                }
-            }
-        )
-        .accessibilityLabel(
-            Text(
-                "Main Window Background Material",
-                comment: "Accessibility label for the main window material slider."
-            )
-        )
-    }
-}
-
-@available(macOS 15.0, *)
-private struct MaterialSliderWithLegacyTicks: View {
-    @Binding var value: Double
-
-    var body: some View {
-        VStack(spacing: 3) {
-            Slider(
-                value: $value,
-                in: 0...5,
-                step: 1,
-                label: {
-                    EmptyView()
-                }
-            )
-            .accessibilityLabel(
-                Text(
-                    "Main Window Background Material",
-                    comment: "Accessibility label for the main window material slider."
-                )
-            )
-
-            HStack {
-                Text(
-                    "Default",
-                    comment: "Background material option that keeps the existing main window appearance."
-                )
-                Spacer()
-                Text(
-                    "More Transparent",
-                    comment: "Label for the most transparent end of the main window material slider."
-                )
-            }
-            .font(.caption)
-        }
     }
 }
 

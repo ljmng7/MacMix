@@ -8,72 +8,19 @@ import SwiftUI
 
 enum ThemePreference {
     static let accentColor = "MacMix.AccentColor"
-    static let mainInterfaceBackgroundMaterial = "MacMix.MainInterfaceBackgroundMaterial"
-}
 
-enum MainInterfaceBackgroundMaterial: String, CaseIterable, Identifiable {
-    case standard
-    case ultraThick
-    case thick
-    case regular = "blur"
-    case thin
-    case ultraThin
-
-    var id: Self { self }
-
-    /// Reduce Transparency keeps the window opaque whatever material is chosen.
-    func resolved(hasStudioAccess: Bool, reducesTransparency: Bool) -> Self {
-        hasStudioAccess && !reducesTransparency ? self : .standard
-    }
-
-    var usesBlur: Bool {
-        guard self != .standard else { return false }
-
-        if #available(macOS 15.0, *) {
-            return true
-        }
-
-        return false
-    }
-
-    var windowBackgroundStyle: AnyShapeStyle {
-        switch self {
-        case .standard:
-            AnyShapeStyle(Color(nsColor: .windowBackgroundColor))
-        case .ultraThick:
-            AnyShapeStyle(.ultraThickMaterial)
-        case .thick:
-            AnyShapeStyle(.thickMaterial)
-        case .regular:
-            AnyShapeStyle(.regularMaterial)
-        case .thin:
-            AnyShapeStyle(.thinMaterial)
-        case .ultraThin:
-            AnyShapeStyle(.ultraThinMaterial)
-        }
-    }
-
-    var sliderPosition: Double {
-        get {
-            Double(Self.allCases.firstIndex(of: self) ?? 0)
-        }
-        set {
-            let nearestIndex = min(
-                max(Int(newValue.rounded()), Self.allCases.startIndex),
-                Self.allCases.index(before: Self.allCases.endIndex)
-            )
-            self = Self.allCases[nearestIndex]
-        }
+    /// The main window background material choice was removed; every window now
+    /// uses the default background, so drop the stored value.
+    static func removeRetiredPreferences() {
+        UserDefaults.standard.removeObject(forKey: "MacMix.MainInterfaceBackgroundMaterial")
     }
 }
 
 struct MainInterfaceWindowBackgroundModifier: ViewModifier {
-    let style: AnyShapeStyle
-
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(macOS 15.0, *) {
-            content.containerBackground(style, for: .window)
+            content.containerBackground(Color(nsColor: .windowBackgroundColor), for: .window)
         } else {
             content
         }
