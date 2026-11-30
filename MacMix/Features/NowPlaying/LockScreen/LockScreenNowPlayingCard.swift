@@ -94,11 +94,9 @@ extension NowPlayingModel {
 }
 
 private struct LockScreenNowPlayingContent: View {
-    /// How long after pressing Previous a track change still counts as going back.
-    private static let previousWindow: TimeInterval = 3
     private static let outputButtonWidth: CGFloat = 40
 
-    @State private var previousPressedAt: Date?
+    @State private var flipDirection = NowPlayingFlipDirectionTracker()
 
     let model: NowPlayingModel
     let session: NowPlayingSessionState
@@ -116,21 +114,13 @@ private struct LockScreenNowPlayingContent: View {
     @State private var isDraggingVolume = false
     @State private var transportWidth: CGFloat = 0
 
-    private var artworkFlipDirection: LockScreenArtwork.FlipDirection {
-        guard let previousPressedAt,
-              Date().timeIntervalSince(previousPressedAt) < Self.previousWindow else {
-            return .forward
-        }
-        return .backward
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 LockScreenArtwork(
                     artwork: session.artwork,
                     applicationIcon: session.applicationIcon,
-                    flipDirection: artworkFlipDirection,
+                    flipDirection: flipDirection.direction,
                     isPlaying: session.isPlaying
                 )
                 // Off the island, the system player centres the text and the
@@ -218,19 +208,19 @@ private struct LockScreenNowPlayingContent: View {
             // the output button.
             Color.clear
                 .frame(width: Self.outputButtonWidth, height: 1)
-            LockScreenControl(glyph: .previous, accessibilityTitle: "Previous", isEnabled: session.isControllable) {
-                previousPressedAt = Date()
+            NowPlayingTransportButton(glyph: .previous, accessibilityTitle: "Previous", isEnabled: session.isControllable) {
+                flipDirection.notePrevious()
                 model.playPrevious(for: session)
             }
-            LockScreenControl(
+            NowPlayingTransportButton(
                 glyph: .playPause(isPlaying: session.isPlaying),
                 accessibilityTitle: session.isPlaying ? "Pause" : "Play",
                 isEnabled: session.isControllable
             ) {
                 model.togglePlayback(for: session)
             }
-            LockScreenControl(glyph: .next, accessibilityTitle: "Next", isEnabled: session.isControllable) {
-                previousPressedAt = nil
+            NowPlayingTransportButton(glyph: .next, accessibilityTitle: "Next", isEnabled: session.isControllable) {
+                flipDirection.noteNext()
                 model.playNext(for: session)
             }
             Group {
@@ -251,7 +241,6 @@ private struct LockScreenNowPlayingContent: View {
 /// level, with the same glyph and animation as the output list.
 private struct LockScreenVolumeControl: View {
     private static let buttonWidth: CGFloat = 40
-    private static let trackHeight: CGFloat = 9
 
     let volume: Double
     let isExpanded: Bool
@@ -264,8 +253,6 @@ private struct LockScreenVolumeControl: View {
 
     /// The volume shown while dragging, ahead of the device catching up.
     @State private var dragVolume: Double?
-    /// Brightens the fill like the progress bar's while the pointer is over the track.
-    @State private var isHovering = false
 
     private var shownVolume: Double {
         min(max(dragVolume ?? volume, 0), 1)
@@ -341,37 +328,20 @@ private struct LockScreenVolumeControl: View {
     }
 
     private var slider: some View {
-        GeometryReader { geometry in
-            let isHighlighted = dragVolume != nil || (isExpanded && isHovering)
-            ZStack(alignment: .leading) {
-                Rectangle()
-                    .fill(Color.primary.opacity(0.18))
-                Rectangle()
-                    .fill(Color.primary.opacity(isHighlighted ? 0.85 : 0.5))
-                    .frame(width: geometry.size.width * shownVolume)
+        NowPlayingScrubTrack(
+            fraction: shownVolume,
+            isEnabled: isExpanded,
+            onScrub: { next in
+                isDragging = true
+                guard next != dragVolume else { return }
+                dragVolume = next
+                onChange(next)
+            },
+            onEnd: {
+                dragVolume = nil
+                isDragging = false
             }
-            .frame(height: Self.trackHeight)
-            .clipShape(Capsule())
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .onHover { isHovering = $0 }
-            .animation(.easeOut(duration: 0.15), value: isHighlighted)
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        guard geometry.size.width > 0 else { return }
-                        isDragging = true
-                        let next = min(max(value.location.x / geometry.size.width, 0), 1)
-                        guard next != dragVolume else { return }
-                        dragVolume = next
-                        onChange(next)
-                    }
-                    .onEnded { _ in
-                        dragVolume = nil
-                        isDragging = false
-                    }
-            )
-        }
+        )
         .frame(maxWidth: .infinity)
         .accessibilityElement()
         .accessibilityLabel(Text("Volume"))
@@ -386,21 +356,9 @@ private struct LockScreenVolumeControl: View {
     }
 }
 
-/// The artwork flips about its vertical axis when the track changes, like the system Now
-/// Playing live activity: the old cover narrows almost in place to an edge, then the new
-/// one widens back in, blurred at first. Going forward the trailing edge turns away;
-/// going back the leading edge does.
-///
-/// A track change usually arrives as new metadata without artwork, followed by the
-/// artwork moments later. The old cover stays up until the new one arrives, so a change
-/// flips once; only artwork that stays missing flips to the placeholder.
+/// The artwork, flipping when the track changes. Paused, it shrinks and dims like the
+/// live activity's cover; playing again it grows back with a slight overshoot.
 private struct LockScreenArtwork: View {
-    enum FlipDirection {
-        case forward
-        case backward
-    }
-
-    private static let missingArtworkDelay: Duration = .seconds(1)
     /// Measured from a 120 fps recording of the live activity: about 79% of the size and
     /// 55% of the brightness, reached in about 0.27 s with a few percent of overshoot.
     private static let pausedScale: CGFloat = 0.79
@@ -431,119 +389,59 @@ private struct LockScreenArtwork: View {
         }
         return min(squareCornerRadius, shortestEdge * 0.21)
     }
-    /// Damping ratio 0.58 at 8.5 rad/s.
-    private static let settleSpring = Spring(mass: 1, stiffness: 72.25, damping: 9.86)
-    /// Shallow, as in the live activity: the cover barely turns into a trapezoid.
-    private static let perspective: CGFloat = 0.2
-
-    @State private var shownArtwork: NSImage?
-    @State private var targetArtwork: NSImage?
-    @State private var flipGeneration = 0
-    @State private var angle: Double = 0
-    @State private var blurRadius: CGFloat = 0
 
     let artwork: NSImage?
     let applicationIcon: NSImage?
-    let flipDirection: FlipDirection
+    let flipDirection: NowPlayingFlipDirection
     let isPlaying: Bool
 
-    init(artwork: NSImage?, applicationIcon: NSImage?, flipDirection: FlipDirection, isPlaying: Bool) {
-        self.artwork = artwork
-        self.applicationIcon = applicationIcon
-        self.flipDirection = flipDirection
-        self.isPlaying = isPlaying
-        _shownArtwork = State(initialValue: artwork)
-        _targetArtwork = State(initialValue: artwork)
-    }
-
     var body: some View {
-        Group {
-            if let shownArtwork {
-                let size = Self.fittedSize(of: shownArtwork)
-                Image(nsImage: shownArtwork)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: size.width, height: size.height)
-                    // Blur the picture, not the shape: the cover's edges stay crisp.
-                    .blur(radius: blurRadius, opaque: true)
-                    .clipShape(RoundedRectangle(
-                        cornerRadius: Self.cornerRadius(for: size),
-                        style: .continuous
-                    ))
-            } else if let applicationIcon {
-                Image(nsImage: applicationIcon)
-                    .resizable()
-                    .interpolation(.high)
-                    .padding(6)
-                    .background(.quaternary)
-                    .clipShape(RoundedRectangle(cornerRadius: Self.squareCornerRadius, style: .continuous))
-            } else {
-                Image(systemName: "music.note")
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.quaternary)
-                    .clipShape(RoundedRectangle(cornerRadius: Self.squareCornerRadius, style: .continuous))
-            }
-        }
-        .frame(width: Self.side, height: Self.side)
-        // Paused, the cover shrinks and dims like the live activity's; playing again it
-        // grows back with a slight overshoot.
-        .animation(Self.playbackSpring) { content in
-            content
-                .scaleEffect(isPlaying ? 1 : Self.pausedScale)
-                .colorMultiply(Color(white: isPlaying ? 1 : Self.pausedBrightness))
-        }
-        .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: Self.perspective)
-        .onChange(of: artwork.map(ObjectIdentifier.init)) {
-            targetArtwork = artwork
-            if artwork != nil {
-                flip()
-            }
-        }
-        .task(id: artwork == nil) {
-            guard artwork == nil, shownArtwork != nil else { return }
-            try? await Task.sleep(for: Self.missingArtworkDelay)
-            guard !Task.isCancelled, targetArtwork == nil else { return }
-            flip()
+        NowPlayingArtworkFlip(artwork: artwork, direction: flipDirection) { shownArtwork, blurRadius in
+            cover(shownArtwork, blurRadius: blurRadius)
+                .frame(width: Self.side, height: Self.side)
+                .animation(Self.playbackSpring) { content in
+                    content
+                        .scaleEffect(isPlaying ? 1 : Self.pausedScale)
+                        .colorMultiply(Color(white: isPlaying ? 1 : Self.pausedBrightness))
+                }
         }
     }
 
-    private func flip() {
-        flipGeneration += 1
-        let generation = flipGeneration
-        // A positive angle turns the trailing edge away.
-        let edgeOn: Double = flipDirection == .forward ? 90 : -90
-        // Fitted to the cover's width, frame by frame, in a 120 fps recording of the live
-        // activity: a near-linear turn to edge-on, then a spring that keeps the turn's
-        // momentum, passes flat by about 14° and settles.
-        withAnimation(.linear(duration: 0.125)) {
-            angle = edgeOn
-        } completion: {
-            // A newer change took over; its own completion swaps the cover.
-            guard generation == flipGeneration else { return }
-            shownArtwork = targetArtwork
-            // Not quite edge-on: the completion lands a frame late, and the live activity's
-            // first frame of the new cover is already turned about 10° back.
-            angle = -edgeOn * 0.89
-            blurRadius = 7
-            withAnimation(.interpolatingSpring(Self.settleSpring, initialVelocity: 6)) {
-                angle = 0
-            }
-            withAnimation(.easeInOut(duration: 0.15)) {
-                blurRadius = 0
-            }
+    @ViewBuilder
+    private func cover(_ shownArtwork: NSImage?, blurRadius: CGFloat) -> some View {
+        if let shownArtwork {
+            let size = Self.fittedSize(of: shownArtwork)
+            Image(nsImage: shownArtwork)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: size.width, height: size.height)
+                // Blur the picture, not the shape: the cover's edges stay crisp.
+                .blur(radius: blurRadius, opaque: true)
+                .clipShape(RoundedRectangle(
+                    cornerRadius: Self.cornerRadius(for: size),
+                    style: .continuous
+                ))
+        } else if let applicationIcon {
+            Image(nsImage: applicationIcon)
+                .resizable()
+                .interpolation(.high)
+                .padding(6)
+                .background(.quaternary)
+                .clipShape(RoundedRectangle(cornerRadius: Self.squareCornerRadius, style: .continuous))
+        } else {
+            Image(systemName: "music.note")
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.quaternary)
+                .clipShape(RoundedRectangle(cornerRadius: Self.squareCornerRadius, style: .continuous))
         }
     }
 }
 
-/// A thumbless scrubber drawn like the one in the system Now Playing live activity: a
-/// fixed-height track whose fill is clipped to the track's shape, grey at rest and
-/// brighter, with the times, while hovered or dragged. SwiftUI's thumbless `Slider`
-/// is thinner and keeps its inactive colours in a window that never becomes key.
+/// The progress bar of the system Now Playing live activity: the times either side of
+/// the track brighten with it while hovered or dragged.
 private struct LockScreenProgress: View {
-    private static let trackHeight: CGFloat = 9
-
     @State private var seekFraction: Double?
     @State private var isHovering = false
 
@@ -561,33 +459,18 @@ private struct LockScreenProgress: View {
 
             HStack(spacing: 8) {
                 Text(Duration.seconds(displayedElapsed), format: .time(pattern: .minuteSecond))
-                GeometryReader { geometry in
-                    ZStack(alignment: .leading) {
-                        Rectangle()
-                            .fill(Color.primary.opacity(0.18))
-                        Rectangle()
-                            .fill(Color.primary.opacity(isHighlighted ? 0.85 : 0.5))
-                            .frame(width: geometry.size.width * min(max(fraction, 0), 1))
+                NowPlayingScrubTrack(
+                    fraction: fraction,
+                    isEnabled: canSeek,
+                    onHoverChange: { isHovering = $0 },
+                    onScrub: { seekFraction = $0 },
+                    onEnd: {
+                        if let seekFraction {
+                            onSeek(seekFraction * duration)
+                        }
+                        seekFraction = nil
                     }
-                    .frame(height: Self.trackHeight)
-                    .clipShape(Capsule())
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .onHover { isHovering = $0 }
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                guard canSeek else { return }
-                                seekFraction = min(max(value.location.x / geometry.size.width, 0), 1)
-                            }
-                            .onEnded { _ in
-                                if let seekFraction {
-                                    onSeek(seekFraction * duration)
-                                }
-                                seekFraction = nil
-                            }
-                    )
-                }
+                )
                 .frame(height: 16)
                 Text(verbatim: "−\(Duration.seconds(max(duration - displayedElapsed, 0)).formatted(.time(pattern: .minuteSecond)))")
             }
@@ -597,73 +480,6 @@ private struct LockScreenProgress: View {
             .animation(.easeOut(duration: 0.15), value: isHighlighted)
             .opacity(duration > 0 ? 1 : 0)
         }
-    }
-}
-
-private struct LockScreenControl: View {
-    enum Glyph {
-        case previous
-        case next
-        case playPause(isPlaying: Bool)
-    }
-
-    /// Glyph heights measured against the system Now Playing live activity on the lock
-    /// screen, which draws the same packages: its pause bars stand about 26.5 pt tall.
-    private static let skipGlyphHeight: CGFloat = 15.5
-    private static let playGlyphHeight: CGFloat = 27.4
-
-    let glyph: Glyph
-    let accessibilityTitle: LocalizedStringResource
-    let isEnabled: Bool
-    let action: () -> Void
-
-    /// Counts presses so the skip glyph slides its arrows along on each one.
-    @State private var presses = 0
-
-    var body: some View {
-        Button {
-            presses += 1
-            action()
-        } label: {
-            glyphView
-                .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(LockScreenControlStyle())
-        .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.35)
-        .accessibilityLabel(accessibilityTitle)
-    }
-
-    @ViewBuilder
-    private var glyphView: some View {
-        switch glyph {
-        case .previous:
-            LockScreenTransportGlyph(kind: .skipBackward(presses: presses), glyphHeight: Self.skipGlyphHeight, fallbackFontSize: 20)
-        case .next:
-            LockScreenTransportGlyph(kind: .skipForward(presses: presses), glyphHeight: Self.skipGlyphHeight, fallbackFontSize: 20)
-        case .playPause(let isPlaying):
-            LockScreenTransportGlyph(kind: .playPause(isPlaying: isPlaying), glyphHeight: Self.playGlyphHeight, fallbackFontSize: 33)
-        }
-    }
-}
-
-/// A faint disc behind the control while it is pressed, like the live activity; the
-/// glyph itself neither shrinks nor dims.
-private struct LockScreenControlStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(.primary)
-            .background {
-                Circle()
-                    .fill(Color.primary.opacity(0.1))
-                    .frame(width: 46, height: 46)
-                    .opacity(configuration.isPressed ? 1 : 0)
-                    .animation(
-                        configuration.isPressed ? .easeOut(duration: 0.08) : .easeOut(duration: 0.25),
-                        value: configuration.isPressed
-                    )
-            }
     }
 }
 

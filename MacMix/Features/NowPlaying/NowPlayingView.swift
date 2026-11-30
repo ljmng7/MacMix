@@ -107,6 +107,8 @@ private struct NowPlayingRowContent: View {
     let onNext: () -> Void
     let onSeek: (TimeInterval) -> Void
 
+    @State private var flipDirection = NowPlayingFlipDirectionTracker()
+
     var body: some View {
         NowPlayingRowLayout(isExpanded: isExpanded, topContentInset: topContentInset) {
             NowPlayingArtworkButton(
@@ -117,6 +119,7 @@ private struct NowPlayingRowContent: View {
                     ? Self.expandedArtworkContainerSize
                     : Self.artworkContainerSize,
                 isExpanded: isExpanded,
+                flipDirection: flipDirection.direction,
                 action: onOpenApplication
             )
 
@@ -128,33 +131,39 @@ private struct NowPlayingRowContent: View {
                 action: onToggleExpanded
             )
 
-            NowPlayingControlButton(
-                symbolName: "backward.fill",
+            NowPlayingTransportButton(
+                glyph: .previous,
                 accessibilityTitle: "Previous",
-                font: .title2,
                 isEnabled: session.isControllable,
-                bouncesOnPress: true,
-                action: onPrevious
-            )
+                metrics: .panel,
+                width: NowPlayingRowLayout.controlWidth
+            ) {
+                flipDirection.notePrevious()
+                onPrevious()
+            }
             .opacity(isExpanded ? 1 : 0)
             .allowsHitTesting(isExpanded)
             .accessibilityHidden(!isExpanded)
 
-            NowPlayingPlaybackButton(
-                isPlaying: session.isPlaying,
-                font: .title,
+            NowPlayingTransportButton(
+                glyph: .playPause(isPlaying: session.isPlaying),
+                accessibilityTitle: session.isPlaying ? "Pause" : "Play",
                 isEnabled: session.isControllable,
+                metrics: .panel,
+                width: NowPlayingRowLayout.controlWidth,
                 action: onTogglePlayback
             )
 
-            NowPlayingControlButton(
-                symbolName: "forward.fill",
+            NowPlayingTransportButton(
+                glyph: .next,
                 accessibilityTitle: "Next",
-                font: .title2,
                 isEnabled: session.isControllable,
-                bouncesOnPress: true,
-                action: onNext
-            )
+                metrics: .panel,
+                width: NowPlayingRowLayout.controlWidth
+            ) {
+                flipDirection.noteNext()
+                onNext()
+            }
 
             // Retain the slider through the transition. Its internal updates must
             // not inherit expansion animation; animate only its fade.
@@ -180,8 +189,19 @@ private struct NowPlayingRowContent: View {
 
 // Describe endpoint geometry only. SwiftUI animates the stable subviews between
 // placements; animating the Layout itself would propose intermediate sizes to
-// the entire hierarchy on every frame, including the native progress slider.
+// the entire hierarchy on every frame.
 private struct NowPlayingRowLayout: Layout {
+    static let controlWidth: CGFloat = 28
+    private static let controlHeight = NowPlayingTransportButton.Metrics.panel.height
+    /// From the edge to the centre of a skip glyph, so its arrows line up with the
+    /// text and the track; Next keeps this place in both states.
+    private static let skipInset: CGFloat = 12
+    /// Between the centres of Play and Next in the compact row.
+    private static let compactControlSpacing: CGFloat = 36
+    /// Room the compact title leaves for Play and Next.
+    private static let compactControlsReserve: CGFloat = 70
+    private static let stackGap: CGFloat = 6
+
     let isExpanded: Bool
     let topContentInset: CGFloat?
 
@@ -189,7 +209,6 @@ private struct NowPlayingRowLayout: Layout {
         var width: CGFloat = -1
         var compactTitleHeight: CGFloat = 0
         var expandedTitleHeight: CGFloat = 0
-        var controlsHeight: CGFloat = 0
         var progressHeight: CGFloat = 0
     }
 
@@ -207,7 +226,7 @@ private struct NowPlayingRowLayout: Layout {
         measure(width: bounds.width, subviews: subviews, cache: &cache)
         let artworkSize = endpoint(38, 116)
         let expandedWidth = max(0, bounds.width - 128)
-        let compactTitleWidth = max(0, bounds.width - 114)
+        let compactTitleWidth = Self.compactTitleWidth(in: bounds.width)
         let titleWidth = endpoint(compactTitleWidth, expandedWidth)
         let titleHeight = endpoint(cache.compactTitleHeight, cache.expandedTitleHeight)
         let textX = bounds.minX + endpoint(48, 128)
@@ -215,30 +234,33 @@ private struct NowPlayingRowLayout: Layout {
         // Keep detail-only controls anchored to the expanded top inset. The
         // compact row's extra 4 pt of padding must not move their fade-out.
         let expandedContentTop = bounds.minY + (topContentInset ?? 14)
-        let stackHeight = cache.expandedTitleHeight + cache.controlsHeight + cache.progressHeight + 20
+        let stackHeight = cache.expandedTitleHeight + Self.controlHeight + cache.progressHeight + Self.stackGap * 2
         let stackTop = (116 - stackHeight) * 0.5
         let titleY = contentTop + endpoint((38 - cache.compactTitleHeight) * 0.5, stackTop)
-        let controlsY = contentTop + endpoint(
-            (38 - cache.controlsHeight) * 0.5,
-            stackTop + cache.expandedTitleHeight + 10
+        let controlsCenterY = contentTop + endpoint(
+            19,
+            stackTop + cache.expandedTitleHeight + Self.stackGap + Self.controlHeight * 0.5
         )
-        let expandedControlsY = expandedContentTop + stackTop + cache.expandedTitleHeight + 10
+        let expandedControlsCenterY = expandedContentTop + stackTop + cache.expandedTitleHeight
+            + Self.stackGap + Self.controlHeight * 0.5
+        let nextX = bounds.maxX - Self.skipInset
         subviews[0].place(at: CGPoint(x: bounds.minX, y: contentTop), anchor: .topLeading,
                           proposal: ProposedViewSize(width: artworkSize, height: artworkSize))
         subviews[1].place(at: CGPoint(x: textX, y: titleY), anchor: .topLeading,
                           proposal: ProposedViewSize(width: titleWidth, height: titleHeight))
-        let controlProposal = ProposedViewSize(width: 24, height: cache.controlsHeight)
+        let controlProposal = ProposedViewSize(width: Self.controlWidth, height: Self.controlHeight)
         // Expansion-only controls stay at their expanded geometry in both
         // states. They fade in place instead of travelling with play/next.
-        subviews[2].place(at: CGPoint(x: bounds.minX + 140, y: expandedControlsY + cache.controlsHeight * 0.5),
+        subviews[2].place(at: CGPoint(x: bounds.minX + 128 + Self.skipInset, y: expandedControlsCenterY),
                           anchor: .center, proposal: controlProposal)
         subviews[3].place(at: CGPoint(
-            x: bounds.minX + endpoint(bounds.width - 44, 128 + expandedWidth * 0.5),
-            y: controlsY + cache.controlsHeight * 0.5
+            x: endpoint(nextX - Self.compactControlSpacing, bounds.minX + 128 + expandedWidth * 0.5),
+            y: controlsCenterY
         ), anchor: .center, proposal: controlProposal)
-        subviews[4].place(at: CGPoint(x: bounds.maxX - 12, y: controlsY + cache.controlsHeight * 0.5),
+        subviews[4].place(at: CGPoint(x: nextX, y: controlsCenterY),
                           anchor: .center, proposal: controlProposal)
-        subviews[5].place(at: CGPoint(x: bounds.minX + 128, y: expandedControlsY + cache.controlsHeight + 10),
+        subviews[5].place(at: CGPoint(x: bounds.minX + 128,
+                                      y: expandedControlsCenterY + Self.controlHeight * 0.5 + Self.stackGap),
                           anchor: .topLeading,
                           proposal: ProposedViewSize(width: expandedWidth, height: cache.progressHeight))
         subviews[6].place(at: CGPoint(x: bounds.maxX - 9,
@@ -246,18 +268,19 @@ private struct NowPlayingRowLayout: Layout {
                           anchor: .center, proposal: ProposedViewSize(width: 18, height: 18))
     }
 
+    private static func compactTitleWidth(in width: CGFloat) -> CGFloat {
+        max(0, width - 48 - compactControlsReserve)
+    }
+
     private func measure(width: CGFloat, subviews: Subviews, cache: inout Cache) {
         guard cache.width != width else { return }
         let expandedWidth = max(0, width - 128)
         cache.compactTitleHeight = subviews[1].sizeThatFits(
-            ProposedViewSize(width: max(0, width - 114), height: nil)
+            ProposedViewSize(width: Self.compactTitleWidth(in: width), height: nil)
         ).height
         cache.expandedTitleHeight = subviews[1].sizeThatFits(
             ProposedViewSize(width: expandedWidth, height: nil)
         ).height
-        cache.controlsHeight = [2, 3, 4].map {
-            subviews[$0].sizeThatFits(.unspecified).height
-        }.max() ?? 24
         cache.progressHeight = subviews[5].sizeThatFits(
             ProposedViewSize(width: expandedWidth, height: nil)
         ).height
@@ -655,16 +678,21 @@ private struct NowPlayingArtworkButton: View {
     let applicationName: String
     let size: CGFloat
     let isExpanded: Bool
+    let flipDirection: NowPlayingFlipDirection
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             ZStack(alignment: .bottomTrailing) {
-                NowPlayingArtwork(
-                    artwork: artwork,
-                    size: size,
-                    isExpanded: isExpanded
-                )
+                // Only the cover flips on a track change; the application badge stays.
+                NowPlayingArtworkFlip(artwork: artwork, direction: flipDirection) { shownArtwork, blurRadius in
+                    NowPlayingArtwork(
+                        artwork: shownArtwork,
+                        size: size,
+                        isExpanded: isExpanded,
+                        blurRadius: blurRadius
+                    )
+                }
 
                 if let applicationIcon {
                     Image(nsImage: applicationIcon)
@@ -695,6 +723,7 @@ private struct NowPlayingArtwork: View {
     let artwork: NSImage?
     let size: CGFloat
     let isExpanded: Bool
+    let blurRadius: CGFloat
 
     var body: some View {
         let cornerRadius = renderedArtworkCornerRadius
@@ -708,6 +737,8 @@ private struct NowPlayingArtwork: View {
                     .interpolation(.high)
                     .antialiased(true)
                     .scaledToFit()
+                    // Blur the picture, not the shape: the cover's edges stay crisp.
+                    .blur(radius: blurRadius, opaque: true)
                     .clipShape(
                         RoundedRectangle(
                             cornerRadius: cornerRadius,
@@ -760,129 +791,51 @@ private struct NowPlayingArtwork: View {
     }
 }
 
-private struct NowPlayingControlButton: View {
-    @State private var bounceTrigger = 0
-
-    let symbolName: String
-    let accessibilityTitle: LocalizedStringResource
-    let font: Font
-    let isEnabled: Bool
-    let bouncesOnPress: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button {
-            if bouncesOnPress {
-                bounceTrigger &+= 1
-            }
-            action()
-        } label: {
-            Image(systemName: symbolName)
-                .font(font)
-                .symbolEffect(.bounce, value: bounceTrigger)
-                .frame(minWidth: 24, minHeight: 24)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .foregroundStyle(isEnabled ? .secondary : .primary)
-        .opacity(isEnabled ? 1 : 0.35)
-        .accessibilityLabel(accessibilityTitle)
-    }
-}
-
-private struct NowPlayingPlaybackButton: View {
-    let isPlaying: Bool
-    let font: Font
-    let isEnabled: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                .font(font)
-                .contentTransition(.symbolEffect(.replace.downUp))
-                .animation(.default, value: isPlaying)
-                // Let an in-flight replace travel with the expansion animation
-                // instead of jumping to the new position.
-                .geometryGroup()
-                .frame(minWidth: 24, minHeight: 24)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(NowPlayingPressHighlightStyle())
-        .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.35)
-        .accessibilityLabel(isPlaying ? "Pause" : "Play")
-    }
-}
-
-/// Brightens the symbol while pressed, like the system Now Playing controls.
-private struct NowPlayingPressHighlightStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(!isEnabled || configuration.isPressed ? .primary : .secondary)
-    }
-}
-
+/// The lock screen card's progress track, with the times beneath it brightening with
+/// it while hovered or dragged.
 private struct NowPlayingProgress: View {
-    @State private var isSeeking = false
-    @State private var seekPosition: TimeInterval = 0
+    @State private var seekFraction: Double?
+    @State private var isHovering = false
 
     let session: NowPlayingSessionState
     let isActive: Bool
     let onSeek: (TimeInterval) -> Void
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1, paused: !isActive || !session.isPlaying)) { context in
-            let elapsed = session.elapsedTime(at: context.date)
+        TimelineView(.animation(minimumInterval: 1, paused: !isActive || !session.isPlaying || seekFraction != nil)) { context in
             let duration = max(session.duration ?? 0, 0)
+            let elapsed = min(session.elapsedTime(at: context.date), duration)
+            let fraction = seekFraction ?? (duration > 0 ? elapsed / duration : 0)
+            let displayedElapsed = fraction * duration
             let canSeek = session.isControllable && duration > 0
-            let displayedElapsed = isSeeking ? seekPosition : elapsed
+            let isHighlighted = canSeek && (isHovering || seekFraction != nil)
 
-            VStack(spacing: 3) {
-                Slider(
-                    value: Binding(
-                        get: {
-                            isSeeking ? seekPosition : elapsed
-                        },
-                        set: { nextPosition in
-                            seekPosition = min(
-                                max(0, nextPosition),
-                                duration
-                            )
+            VStack(spacing: 2) {
+                NowPlayingScrubTrack(
+                    fraction: fraction,
+                    isEnabled: canSeek,
+                    style: .panel,
+                    onHoverChange: { isHovering = $0 },
+                    onScrub: { seekFraction = $0 },
+                    onEnd: {
+                        if let seekFraction {
+                            onSeek(seekFraction * duration)
                         }
-                    ),
-                    in: 0...max(duration, 1),
-                    onEditingChanged: { isEditing in
-                        if isEditing {
-                            seekPosition = elapsed
-                            isSeeking = true
-                        } else {
-                            onSeek(seekPosition)
-                            isSeeking = false
-                        }
+                        seekFraction = nil
                     }
                 )
-                .controlSize(.small)
-                .disabled(!canSeek)
+                .frame(height: 14)
 
                 HStack {
-                    Text(
-                        Duration.seconds(displayedElapsed),
-                        format: .time(pattern: .minuteSecond)
-                    )
-                        .monospacedDigit()
+                    Text(Duration.seconds(displayedElapsed), format: .time(pattern: .minuteSecond))
                     Spacer()
-                    Text(
-                        verbatim: "−\(Duration.seconds(max(duration - displayedElapsed, 0)).formatted(.time(pattern: .minuteSecond)))"
-                    )
-                    .monospacedDigit()
+                    Text(verbatim: "−\(Duration.seconds(max(duration - displayedElapsed, 0)).formatted(.time(pattern: .minuteSecond)))")
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 10, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(Color(nsColor: isHighlighted ? .labelColor : .secondaryLabelColor))
             }
+            .animation(.easeOut(duration: 0.15), value: isHighlighted)
         }
     }
 }
