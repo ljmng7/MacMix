@@ -21,13 +21,7 @@ struct NowPlayingSection: View {
                     onToggleExpanded: {
                         DiagnosticLog.shared.record("interface", "now_playing_expansion", fields: [
                             "expanded": String(expandedSessionID != session.id)])
-                        // Fitted to the supplied system Now Playing recording:
-                        // gentle onset, faster middle, and a soft stop.
-                        withAnimation(.timingCurve(0.3, 0.3, 0.3, 1, duration: 0.27)) {
-                            expandedSessionID = expandedSessionID == session.id
-                                ? nil
-                                : session.id
-                        }
+                        toggleExpansion(of: session.id)
                     },
                     onOpenApplication: {
                         model.openApplication(for: session)
@@ -55,6 +49,14 @@ struct NowPlayingSection: View {
         }
         .onAppear {
             model.refresh()
+        }
+    }
+
+    private func toggleExpansion(of id: NowPlayingSessionState.ID) {
+        // Fitted to the supplied system Now Playing recording:
+        // gentle onset, faster middle, and a soft stop.
+        withAnimation(.timingCurve(0.3, 0.3, 0.3, 1, duration: 0.27)) {
+            expandedSessionID = expandedSessionID == id ? nil : id
         }
     }
 }
@@ -110,7 +112,7 @@ private struct NowPlayingRowContent: View {
     @State private var flipDirection = NowPlayingFlipDirectionTracker()
 
     var body: some View {
-        NowPlayingRowLayout(isExpanded: isExpanded, topContentInset: topContentInset) {
+        NowPlayingRowLayout(isExpanded: isExpanded, topContentInset: topContentInset, expansion: isExpanded ? 1 : 0) {
             NowPlayingArtworkButton(
                 artwork: session.artwork,
                 applicationIcon: session.applicationIcon,
@@ -190,7 +192,18 @@ private struct NowPlayingRowContent: View {
 // Describe endpoint geometry only. SwiftUI animates the stable subviews between
 // placements; animating the Layout itself would propose intermediate sizes to
 // the entire hierarchy on every frame.
-private struct NowPlayingRowLayout: Layout {
+//
+// The one exception is the row's height before macOS 26. There MenuBarExtra
+// resizes its window in two steps, the height and then the position, so a window
+// that jumps to the final height sinks for a frame and then grows back up. Letting
+// the height follow the animation keeps each step to a few points, and the panel
+// grows with its content as it does on macOS 26.
+private struct NowPlayingRowLayout: Layout, Animatable {
+    private static let animatesHeight: Bool = {
+        if #available(macOS 26.0, *) { return false }
+        return true
+    }()
+
     static let controlWidth: CGFloat = 28
     private static let controlHeight = NowPlayingTransportButton.Metrics.panel.height
     /// From the edge to the centre of a skip glyph, so its arrows line up with the
@@ -204,6 +217,13 @@ private struct NowPlayingRowLayout: Layout {
 
     let isExpanded: Bool
     let topContentInset: CGFloat?
+    /// 0 compact, 1 expanded; animated only where the height follows it.
+    var expansion: CGFloat
+
+    var animatableData: CGFloat {
+        get { Self.animatesHeight ? expansion : 0 }
+        set { if Self.animatesHeight { expansion = newValue } }
+    }
 
     struct Cache {
         var width: CGFloat = -1
@@ -218,8 +238,10 @@ private struct NowPlayingRowLayout: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width ?? 292
         measure(width: width, subviews: subviews, cache: &cache)
-        let top = topContentInset ?? endpoint(18, 14)
-        return CGSize(width: width, height: top + endpoint(38, 116) + endpoint(18, 14))
+        let compactHeight = (topContentInset ?? 18) + 38 + 18
+        let expandedHeight = (topContentInset ?? 14) + 116 + 14
+        let progress = Self.animatesHeight ? expansion : (isExpanded ? 1 : 0)
+        return CGSize(width: width, height: compactHeight + (expandedHeight - compactHeight) * progress)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
@@ -311,8 +333,10 @@ private struct NowPlayingExpansionButton: View {
                     isExplicit: isExplicit
                 )
                 if !subtitle.isEmpty {
+                    // A concrete label colour: the marquee's fade mask flattens the
+                    // panel's vibrant `.secondary` to a faint grey before macOS 26.
                     NowPlayingMarqueeText(subtitle, font: .subheadline, scrolls: false)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                 }
             }
             .padding(.trailing, showsSoundwave ? Self.soundwaveReserve : 0)

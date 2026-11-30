@@ -122,6 +122,9 @@ final class MenuBarPanelCoordinator {
         guard panelWindow !== window else { return }
         panelWindow = window
         panelWindowObservers = observeGeometry(of: window, trigger: "panel_geometry")
+        if #unavailable(macOS 26.0) {
+            panelWindowObservers.append(redrawOnResize(window))
+        }
         installPanelPressMonitor()
         if statusItemWindow == nil,
            let statusBarWindow = NSApp.windows.first(where: { $0.className.contains("NSStatusBarWindow") }) {
@@ -155,6 +158,22 @@ final class MenuBarPanelCoordinator {
             "anchor_x": String(format: "%.1f", window.frame.minX),
             "anchor_width": String(format: "%.1f", window.frame.width)
         ])
+    }
+
+    /// Before macOS 26 the window takes each new size a frame before the content is
+    /// laid out for it, so content that grows the window sinks by that frame's
+    /// growth and catches up a frame later. Laying out and drawing the content as
+    /// soon as the window resizes keeps the two in the same frame.
+    private func redrawOnResize(_ window: NSWindow) -> NSObjectProtocol {
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didResizeNotification, object: window, queue: .main
+        ) { [weak window] _ in
+            MainActor.assumeIsolated {
+                guard let contentView = window?.contentView else { return }
+                contentView.layoutSubtreeIfNeeded()
+                contentView.displayIfNeeded()
+            }
+        }
     }
 
     private func observeGeometry(of window: NSWindow, trigger: String) -> [NSObjectProtocol] {
