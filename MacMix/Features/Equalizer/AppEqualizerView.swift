@@ -486,6 +486,9 @@ private struct SimpleEqualizerControls: View {
                                 editUpdates.flush()
                                 activeBand = nil
                                 draggedGain = nil
+                                // A click focuses the handle too; the ring is only for
+                                // reaching it from the keyboard.
+                                focusedBand = nil
                             })
                             .accessibilityElement()
                             .accessibilityLabel(Text(band.label))
