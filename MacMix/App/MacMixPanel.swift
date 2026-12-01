@@ -387,11 +387,16 @@ enum ControlPanelLayout {
     /// Pulls the window title closer to the page icon in front of it on macOS 26,
     /// whose toolbar leaves a wider gap; earlier toolbars already sit close.
     static let pageIconTitleSpacingAdjustment: CGFloat = -14
+    // The top edge fade follows the soft scroll edge effect of macOS 26.
     /// How far below the toolbar the top edge fade reaches.
-    static let topEdgeFadeExtent: CGFloat = 20
-    /// Opacity at the top edge of the thin material and of the background wash.
-    static let topEdgeBlurOpacity: Double = 0.6
+    static let topEdgeFadeExtent: CGFloat = 28
+    /// How far above the toolbar's bottom edge the fade is at half strength.
+    static let topEdgeFadeMidpointInset: CGFloat = 8
+    /// Standard deviation of the fade's Gaussian edge.
+    static let topEdgeFadeSoftness: CGFloat = 15
+    /// Opacity of the background wash where the fade is at full strength.
     static let topEdgeFadeOpacity: Double = 0.85
+    static let topEdgeFadeDarkOpacity: Double = 0.9633
 }
 
 private struct ControlPanelSidebar: View {
@@ -825,38 +830,146 @@ private struct ControlPanelDetail: View {
     }
 }
 
-/// Softens content scrolling under the transparent toolbar, like the soft scroll
-/// edge effect: a thin material for a little blur under a wash of the window
-/// background that hides the material's tint. Both are strongest at the top edge
-/// and ease out below the toolbar. It never takes clicks.
+/// Softens content scrolling under the transparent toolbar like the soft scroll
+/// edge effect of macOS 26, built the same way: a variable blur of what is behind,
+/// under a wash of the page background. Both follow one mask, a solid band from
+/// the top edge to just above the toolbar's bottom edge, blurred with a Gaussian;
+/// it reaches a little below the toolbar. The window's hidden toolbar background
+/// turns the system effect off, so this is the only one. It never takes clicks.
 private struct ControlPanelTopEdgeFade: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         GeometryReader { proxy in
             let toolbarHeight = proxy.safeAreaInsets.top
+            let height = toolbarHeight + ControlPanelLayout.topEdgeFadeExtent
             ZStack {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .mask { Self.falloff(maxOpacity: ControlPanelLayout.topEdgeBlurOpacity) }
+                // Before macOS 26 the variable blur only reaches under the opaque
+                // toolbar, and the half-resolution backdrop would soften the rows
+                // below it, so there the fade is only the wash.
+                if #available(macOS 26.0, *) {
+                    ControlPanelEdgeBlur(toolbarHeight: toolbarHeight)
+                }
                 Rectangle()
                     .fill(ControlPanelColors.groupedBackground)
-                    .mask { Self.falloff(maxOpacity: ControlPanelLayout.topEdgeFadeOpacity) }
+                    .opacity(colorScheme == .dark
+                        ? ControlPanelLayout.topEdgeFadeDarkOpacity
+                        : ControlPanelLayout.topEdgeFadeOpacity)
+                    .mask { Self.falloff(toolbarHeight: toolbarHeight, height: height) }
             }
-            .frame(height: toolbarHeight + ControlPanelLayout.topEdgeFadeExtent)
-                .offset(y: -toolbarHeight)
+            .frame(height: height)
+            .offset(y: -toolbarHeight)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    /// Smoothstep falloff from `maxOpacity` at the top edge to clear at the bottom.
-    private static func falloff(maxOpacity: Double) -> LinearGradient {
-        let count = 12
+    /// The system mask: a black band from `extent` above the top edge down to
+    /// `midpointInset` above the toolbar's bottom edge, blurred with a Gaussian
+    /// of `softness` standard deviation. `y` is measured down from the top edge.
+    static func coverage(atY y: Double, toolbarHeight: CGFloat) -> Double {
+        let softness = Double(ControlPanelLayout.topEdgeFadeSoftness)
+        let bandTop = -Double(ControlPanelLayout.topEdgeFadeExtent)
+        let bandBottom = Double(toolbarHeight - ControlPanelLayout.topEdgeFadeMidpointInset)
+        func cdf(_ x: Double) -> Double { 0.5 * (1 + erf(x / (softness * 2.0.squareRoot()))) }
+        return cdf(bandBottom - y) - cdf(bandTop - y)
+    }
+
+    /// The mask sampled every two points.
+    private static func falloff(toolbarHeight: CGFloat, height: CGFloat) -> LinearGradient {
+        let count = max(Int((height / 2).rounded(.up)), 1)
         let stops = (0...count).map { index -> Gradient.Stop in
-            let t = Double(index) / Double(count)
-            let eased = t * t * (3 - 2 * t)
-            return .init(color: .black.opacity(maxOpacity * (1 - eased)), location: t)
+            let location = Double(index) / Double(count)
+            let coverage = coverage(atY: location * Double(height), toolbarHeight: toolbarHeight)
+            return .init(color: .black.opacity(coverage), location: location)
         }
         return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+    }
+}
+
+/// The blur of the top edge fade: the system effect's backdrop layer and variable
+/// blur with the same settings, which pixel comparisons on macOS 26 match. They
+/// are private Core Animation classes, looked up by name; without them the fade
+/// keeps only its wash.
+private struct ControlPanelEdgeBlur: NSViewRepresentable {
+    let toolbarHeight: CGFloat
+
+    func makeNSView(context: Context) -> ControlPanelEdgeBlurView {
+        ControlPanelEdgeBlurView()
+    }
+
+    func updateNSView(_ view: ControlPanelEdgeBlurView, context: Context) {
+        view.toolbarHeight = toolbarHeight
+    }
+}
+
+private final class ControlPanelEdgeBlurView: NSView {
+    var toolbarHeight: CGFloat = 0 {
+        didSet { if toolbarHeight != oldValue { needsLayout = true } }
+    }
+
+    private var maskedHeight: CGFloat = 0
+    private var maskedToolbarHeight: CGFloat = 0
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func makeBackingLayer() -> CALayer {
+        guard let backdrop = NSClassFromString("CABackdropLayer") as? CALayer.Type else { return CALayer() }
+        let layer = backdrop.init()
+        // Captures what is behind at half resolution, as the system effect does.
+        layer.setValue(0.5, forKey: "scale")
+        return layer
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        guard let layer, bounds.height > 0,
+              bounds.height != maskedHeight || toolbarHeight != maskedToolbarHeight else { return }
+        maskedHeight = bounds.height
+        maskedToolbarHeight = toolbarHeight
+        guard let filter = Self.variableBlur(maskHeight: bounds.height, toolbarHeight: toolbarHeight) else { return }
+        layer.filters = [filter]
+    }
+
+    private static func variableBlur(maskHeight: CGFloat, toolbarHeight: CGFloat) -> NSObject? {
+        guard let filterClass = NSClassFromString("CAFilter") as? NSObject.Type,
+              filterClass.responds(to: NSSelectorFromString("filterWithType:")),
+              let filter = filterClass.perform(NSSelectorFromString("filterWithType:"), with: "variableBlur")?
+                .takeUnretainedValue() as? NSObject,
+              let mask = blurMask(height: maskHeight, toolbarHeight: toolbarHeight) else { return nil }
+        filter.setValue(1, forKey: "inputRadius")
+        filter.setValue(true, forKey: "inputNormalizeEdges")
+        filter.setValue(true, forKey: "inputFade")
+        filter.setValue(mask, forKey: "inputMaskImage")
+        return filter
+    }
+
+    /// The fade's mask through the system effect's color matrix, alpha × 1.25 − 0.25,
+    /// so the blur is strongest under the toolbar and clear where the wash is light.
+    private static func blurMask(height: CGFloat, toolbarHeight: CGFloat) -> CGImage? {
+        let rows = 256
+        var pixels = [UInt8](repeating: 0, count: rows * 4)
+        for row in 0..<rows {
+            let y = (Double(row) + 0.5) / Double(rows) * Double(height)
+            let coverage = ControlPanelTopEdgeFade.coverage(atY: y, toolbarHeight: toolbarHeight)
+            pixels[row * 4 + 3] = UInt8((min(max(coverage * 1.25 - 0.25, 0), 1) * 255).rounded())
+        }
+        return pixels.withUnsafeMutableBytes { buffer in
+            CGContext(
+                data: buffer.baseAddress, width: 1, height: rows, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )?.makeImage()
+        }
     }
 }
 
