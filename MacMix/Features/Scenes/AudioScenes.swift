@@ -38,11 +38,11 @@ struct AudioScenesPage: View {
                         .disabled(!isStudioEnabled)
                 } else {
                     GeometryReader { geometry in
-                        Form {
+                        ControlPanelForm {
                             if !store.presets.isEmpty {
                                 SceneGeneralSettings(audio: audioModel)
                             }
-                            Section {
+                            ControlPanelSection {
                             } header: {
                                 VStack(spacing: 18) {
                                     Image("app.3.stack.3d")
@@ -65,7 +65,6 @@ struct AudioScenesPage: View {
                                 .padding(.top, max(32, (geometry.size.height - (store.presets.isEmpty ? 0 : 260)) * 0.20))
                             }
                         }
-                        .formStyle(.grouped)
                     }
                 }
             }
@@ -267,19 +266,23 @@ private struct SceneGeneralSettings: View {
 
     var body: some View {
         @Bindable var store = audio.sceneStore
-        Section {
+        ControlPanelSection {
             Toggle("Show at Top of Panel", isOn: $store.showsInPanel)
             Toggle("Show Scene in Menu Bar Icon", isOn: $store.showsMenuBarScene)
             Toggle("Automatically Launch Mixed Apps", isOn: $store.launchesMixedApps)
-            Picker("Global Shortcuts", selection: Binding(
-                get: { SceneShortcutModifiers(rawValue: store.shortcutModifiers) ?? .controlOption },
-                set: { audio.changeSceneShortcut($0) }
-            )) {
-                ForEach(SceneShortcutModifiers.allCases) { modifiers in
-                    Text(verbatim: shortcutLabel(modifiers)).tag(modifiers)
+            LabeledContent("Global Shortcuts") {
+                Picker("Global Shortcuts", selection: Binding(
+                    get: { SceneShortcutModifiers(rawValue: store.shortcutModifiers) ?? .controlOption },
+                    set: { audio.changeSceneShortcut($0) }
+                )) {
+                    ForEach(SceneShortcutModifiers.allCases) { modifiers in
+                        Text(verbatim: shortcutLabel(modifiers)).tag(modifiers)
+                    }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
             }
-            .pickerStyle(.menu)
         } header: {
             Text("General")
         } footer: {
@@ -289,7 +292,7 @@ private struct SceneGeneralSettings: View {
                     .font(.callout).foregroundStyle(.red)
             }
         }
-        .toggleStyle(.switch)
+        .toggleStyle(.controlPanelFormRow)
     }
 
     private func shortcutLabel(_ modifiers: SceneShortcutModifiers) -> String {
@@ -705,7 +708,7 @@ struct AudioSceneEditor: View {
     @State private var confirmDelete = false
 
     var body: some View {
-        Form {
+        ControlPanelForm {
             SceneDeviceSection(selection: $scene.output, direction: .output, audio: audio) {
                 if !isCreating {
                     if !unavailableNames.isEmpty {
@@ -724,7 +727,7 @@ struct AudioSceneEditor: View {
             }
             SceneMixerSections(apps: $scene.apps, audio: audio, editsDraft: isCreating || !unavailableNames.isEmpty)
             if !isCreating, onDelete != nil {
-                Section {
+                ControlPanelSection {
                 } footer: {
                     SceneDeleteButton { confirmDelete = true }
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -732,7 +735,6 @@ struct AudioSceneEditor: View {
                 }
             }
         }
-        .formStyle(.grouped)
         .modifier(SceneCreationFormBackground(isCreating: isCreating))
         .confirmationDialog("Delete Scene?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { onDelete?() }
@@ -847,7 +849,7 @@ private struct SceneDeviceSection<Header: View>: View {
 
     var body: some View {
         let visibleDevices = visibleDevices
-        Section {
+        ControlPanelSection {
             if let selection, !devices.contains(where: { $0.uid == selection.uid }) {
                 SceneUnavailableDeviceRow(selection: selection, direction: direction)
             } else if selection == nil && !isExpanded {
@@ -1020,7 +1022,7 @@ private struct SceneMixerSections: View {
 
     var body: some View {
         let currentApps = currentApps
-        Section("Mix") {
+        ControlPanelSection("Mix") {
             if apps.isEmpty {
                 EmptyRow(iconName: "app.dashed", title: "No apps specified in the mix")
                     .transition(.opacity)
@@ -1034,7 +1036,7 @@ private struct SceneMixerSections: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
-        Section("Current") {
+        ControlPanelSection("Current") {
             if currentApps.isEmpty {
                 EmptyRow(iconName: "app.dashed", title: "No current audio apps")
                     .transition(.opacity)

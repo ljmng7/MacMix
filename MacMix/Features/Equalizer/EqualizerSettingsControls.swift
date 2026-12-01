@@ -8,7 +8,7 @@ struct CustomEqualizerSettingsToggle: View {
             get: { audioModel.equalizerStore.isEnabled },
             set: { audioModel.setCustomEqualizerEnabled($0) }
         ))
-        .toggleStyle(.switch)
+        .toggleStyle(.controlPanelFormRow)
     }
 }
 
@@ -21,6 +21,6 @@ struct MultiOutputSettingsToggle: View {
         )) {
             Text("Multi-Device Output", tableName: "AppOutputRouting")
         }
-        .toggleStyle(.switch)
+        .toggleStyle(.controlPanelFormRow)
     }
 }
