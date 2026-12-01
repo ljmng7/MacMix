@@ -8,6 +8,8 @@ final class MenuBarPanelCoordinator {
     private static let touchInactivityDuration = Duration.seconds(3)
     private static let presentationDelay = Duration.milliseconds(32)
     private static let dismissalCleanupDelay = Duration.milliseconds(500)
+    /// Space kept between the panel and the bottom of the usable screen.
+    private static let panelScreenMargin: CGFloat = 12
 
     var isPresented = false {
         didSet {
@@ -23,6 +25,7 @@ final class MenuBarPanelCoordinator {
                 if !isTemporary {
                     mode = .fullPanel
                 }
+                updateMaximumPanelHeight()
                 // SwiftUI places the window during this presentation; check it
                 // against the status item once that placement has landed.
                 Task { @MainActor [weak self] in self?.alignPanelToStatusItem(trigger: "presented") }
@@ -34,6 +37,11 @@ final class MenuBarPanelCoordinator {
     private(set) var isTemporary = false
     private(set) var sceneFeedback: ScenePanelFeedback?
     private(set) var volumeApp: AudioAppState?
+    /// The tallest the panel may grow: the usable height of its screen. A window
+    /// that reached past the bottom of the screen would hide the panel's last rows
+    /// offscreen, and before macOS 26 it shows a frame lower by the overhang
+    /// whenever it shrinks back.
+    private(set) var maximumPanelHeight: CGFloat?
     @ObservationIgnored weak var mainWindow: NSWindow?
 
     func presentAppVolume(_ app: AudioAppState) {
@@ -62,6 +70,8 @@ final class MenuBarPanelCoordinator {
     @ObservationIgnored private weak var statusItemWindow: NSWindow?
     @ObservationIgnored private var panelWindowObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var statusItemObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var screenParametersObserver: NSObjectProtocol?
+    @ObservationIgnored private var isApplyingPanelHeight = false
 
     func presentTemporary(mode: SystemVolumePanelMode) {
         sceneFeedback = nil
@@ -126,12 +136,50 @@ final class MenuBarPanelCoordinator {
             panelWindowObservers.append(redrawOnResize(window))
         }
         installPanelPressMonitor()
+        observeScreenParameters()
         if statusItemWindow == nil,
            let statusBarWindow = NSApp.windows.first(where: { $0.className.contains("NSStatusBarWindow") }) {
             // The status item introspection runs once at launch and can precede the runtime.
             attachStatusItemWindow(statusBarWindow)
         }
         alignPanelToStatusItem(trigger: "panel_attached")
+        updateMaximumPanelHeight()
+    }
+
+    /// MenuBarExtra applies a new panel height to the window from a run loop
+    /// observer that runs after SwiftUI has committed the content for it, so a
+    /// screen refresh can land between the two and show the content a frame
+    /// ahead of the window: before macOS 26 the panel twitches as its height
+    /// animates. Resizing the window here, while SwiftUI is still laying out that
+    /// content, puts both in the same commit and leaves MenuBarExtra nothing to
+    /// change.
+    func panelHeightDidChange(_ height: CGFloat) {
+        if #available(macOS 26.0, *) { return }
+        guard let window = panelWindow, window.isVisible, height > 0 else { return }
+        let content = window.contentRect(forFrameRect: window.frame)
+        guard abs(content.height - height) >= 0.5 else { return }
+        let frame = window.frameRect(forContentRect: NSRect(x: content.minX, y: content.maxY - height,
+                                                            width: content.width, height: height))
+        isApplyingPanelHeight = true
+        window.setFrame(frame, display: false)
+        isApplyingPanelHeight = false
+    }
+
+    private func observeScreenParameters() {
+        guard screenParametersObserver == nil else { return }
+        screenParametersObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateMaximumPanelHeight() }
+        }
+    }
+
+    /// The panel hangs from the menu bar of the status item's screen, so it may use
+    /// that screen's height below the menu bar and above the Dock.
+    private func updateMaximumPanelHeight() {
+        guard let screen = statusItemWindow?.screen ?? panelWindow?.screen ?? NSScreen.main else { return }
+        let height = (screen.visibleFrame.height - Self.panelScreenMargin).rounded(.down)
+        if maximumPanelHeight != height { maximumPanelHeight = height }
     }
 
     func attachStatusItem(_ statusItem: NSStatusItem) {
@@ -167,9 +215,11 @@ final class MenuBarPanelCoordinator {
     private func redrawOnResize(_ window: NSWindow) -> NSObjectProtocol {
         NotificationCenter.default.addObserver(
             forName: NSWindow.didResizeNotification, object: window, queue: .main
-        ) { [weak window] _ in
+        ) { [weak self, weak window] _ in
             MainActor.assumeIsolated {
-                guard let contentView = window?.contentView else { return }
+                // The panel's own height changes resize the window while SwiftUI is
+                // laying out; forcing a layout from inside that would re-enter it.
+                guard self?.isApplyingPanelHeight != true, let contentView = window?.contentView else { return }
                 contentView.layoutSubtreeIfNeeded()
                 contentView.displayIfNeeded()
             }

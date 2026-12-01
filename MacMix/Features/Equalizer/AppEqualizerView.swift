@@ -28,12 +28,12 @@ struct AppEqualizerRow: View {
         let showsEqualizer = hasStudioAccess && audioModel.equalizerStore.isFeatureActive
         let showsOutput = hasStudioAccess && audioModel.outputRoutingStore.isFeatureActive
         let sectionsCollapse = showsEqualizer && showsOutput
-        VStack(spacing: 10) {
+        VStack(spacing: 0) {
             AppVolumeControls(name: app.name, icon: app.icon, volume: app.volume, isMuted: app.isMuted,
                 maximumVolume: maximumVolume,
                 layout: layout, audioControlsExpanded: showsEqualizer || showsOutput ? $expanded : nil,
                 onToggleMute: onToggleMute, onVolumeChange: onVolumeChange)
-            if (showsEqualizer || showsOutput) && expanded {
+            PanelReveal(isExpanded: (showsEqualizer || showsOutput) && expanded, spacing: 10) {
                 VStack(alignment: .leading, spacing: 8) {
                     if showsEqualizer {
                         AppEqualizerPanel(app: app, store: audioModel.equalizerStore,
@@ -42,23 +42,25 @@ struct AppEqualizerRow: View {
                             audioModel.setEqualizer($0, for: app)
                         }
                     }
-                    if sectionsCollapse { Divider() }
+                    if sectionsCollapse { Divider().panelRevealRow() }
                     if showsOutput {
-                        AppAudioSectionHeader(title: Text("Output Devices", tableName: "AppOutputRouting"),
-                                              isExpanded: sectionsCollapse ? $outputSectionExpanded : nil)
-                        if !sectionsCollapse || outputSectionExpanded {
-                            AppOutputRoutingPicker(app: app, audioModel: audioModel, layout: layout)
+                        VStack(alignment: .leading, spacing: 0) {
+                            AppAudioSectionHeader(title: Text("Output Devices", tableName: "AppOutputRouting"),
+                                                  isExpanded: sectionsCollapse ? $outputSectionExpanded : nil)
+                            PanelReveal(isExpanded: !sectionsCollapse || outputSectionExpanded, spacing: 8) {
+                                AppOutputRoutingPicker(app: app, audioModel: audioModel, layout: layout)
+                            }
                         }
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background {
-                    RoundedRectangle(cornerRadius: 12).fill(.quaternary.opacity(0.5))
-                }
+            } background: {
+                RoundedRectangle(cornerRadius: 12).fill(.quaternary.opacity(0.5))
             }
         }
     }
+
 }
 
 private struct EqualizerEditorLayout: Layout {
@@ -119,70 +121,73 @@ private struct AppEqualizerPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             AppAudioSectionHeader(title: Text("EQ"), isExpanded: isExpanded)
-            if isExpanded?.wrappedValue ?? true {
-                HStack(spacing: 8) {
-                    if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
-                        equalizerModePicker.buttonBorderShape(.capsule)
-                    } else {
-                        equalizerModePicker
-                    }
-                    Spacer(minLength: 4)
-                    NativeEqualizerPresetPicker(
-                        presets: EqualizerPreset.builtIn + store.presets,
-                        userPresetIDs: Set(store.presets.map(\.id)),
-                        configuration: configuration,
-                        imageForPreset: presetImage,
-                        onSelect: { id in
-                            guard let preset = (EqualizerPreset.builtIn + store.presets).first(where: { $0.id == id }) else { return }
-                            var next = configuration
-                            next.applyPreset(preset)
-                            onChange(next)
-                        },
-                        onOverwrite: { store.overwritePreset(for: app.bundleID) },
-                        onSave: {
-                            if usesPresetPopovers { presetPopover = .save }
-                            else { presetName = ""; showsSave = true }
-                        },
-                        onDelete: {
-                            if usesPresetPopovers { presetPopover = .delete }
-                            else { showsDelete = true }
+            PanelReveal(isExpanded: isExpanded?.wrappedValue ?? true, spacing: 8) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
+                            equalizerModePicker.buttonBorderShape(.capsule)
+                        } else {
+                            equalizerModePicker
                         }
-                    )
-                    .frame(maxWidth: 165, alignment: .trailing)
-                    .popover(item: $presetPopover, arrowEdge: .top) { presentation in
-                        switch presentation {
-                        case .save:
-                            EqualizerPresetNamePopover { name in
-                                store.savePreset(name: name, for: app.bundleID)
+                        Spacer(minLength: 4)
+                        NativeEqualizerPresetPicker(
+                            presets: EqualizerPreset.builtIn + store.presets,
+                            userPresetIDs: Set(store.presets.map(\.id)),
+                            configuration: configuration,
+                            imageForPreset: presetImage,
+                            onSelect: { id in
+                                guard let preset = (EqualizerPreset.builtIn + store.presets).first(where: { $0.id == id }) else { return }
+                                var next = configuration
+                                next.applyPreset(preset)
+                                onChange(next)
+                            },
+                            onOverwrite: { store.overwritePreset(for: app.bundleID) },
+                            onSave: {
+                                if usesPresetPopovers { presetPopover = .save }
+                                else { presetName = ""; showsSave = true }
+                            },
+                            onDelete: {
+                                if usesPresetPopovers { presetPopover = .delete }
+                                else { showsDelete = true }
                             }
-                        case .delete:
-                            EqualizerPresetDeletePopover {
-                                if let preset = selectedPreset { store.deletePreset(preset.id) }
+                        )
+                        .frame(maxWidth: 165, alignment: .trailing)
+                        .popover(item: $presetPopover, arrowEdge: .top) { presentation in
+                            switch presentation {
+                            case .save:
+                                EqualizerPresetNamePopover { name in
+                                    store.savePreset(name: name, for: app.bundleID)
+                                }
+                            case .delete:
+                                EqualizerPresetDeletePopover {
+                                    if let preset = selectedPreset { store.deletePreset(preset.id) }
+                                }
                             }
                         }
                     }
-                }
+                    .panelRevealRow()
 
-                EqualizerEditorLayout {
-                    if configuration.usesSimpleControls {
-                        SimpleEqualizerControls(targetID: app.id, configuration: configuration) { index, gain in
-                            var next = self.configuration
-                            guard store.isFeatureActive else { return }
-                            next.isEnabled = true
-                            next.setSimpleGain(index, gain: gain)
-                            onChange(next)
-                        }
-                    } else {
-                        DetailedEqualizerControls(configuration: configuration) { index, gain in
-                            var next = self.configuration
-                            guard store.isFeatureActive else { return }
-                            next.isEnabled = true
-                            next.setBand(index, gain: gain)
-                            onChange(next)
-                        }
+                    EqualizerEditorLayout {
+                        if configuration.usesSimpleControls {
+                            SimpleEqualizerControls(targetID: app.id, configuration: configuration) { index, gain in
+                                var next = self.configuration
+                                guard store.isFeatureActive else { return }
+                                next.isEnabled = true
+                                next.setSimpleGain(index, gain: gain)
+                                onChange(next)
+                            }
+                        } else {
+                            DetailedEqualizerControls(configuration: configuration) { index, gain in
+                                var next = self.configuration
+                                guard store.isFeatureActive else { return }
+                                next.isEnabled = true
+                                next.setBand(index, gain: gain)
+                                onChange(next)
+                            }
 
+                        }
                     }
                 }
             }
@@ -504,6 +509,7 @@ private struct SimpleEqualizerControls: View {
                     }
                 }
                 .coordinateSpace(name: "simpleEQ")
+                .panelRevealRow()
             }
             .aspectRatio(1.8, contentMode: .fit)
             HStack {
@@ -516,6 +522,7 @@ private struct SimpleEqualizerControls: View {
                     .frame(maxWidth: .infinity)
                 }
             }
+            .panelRevealRow()
         }
         .padding(.horizontal, 6)
         .padding(.top, 12)
@@ -560,12 +567,14 @@ private struct EqualizerBandControl: View {
             Text(Int(gain.rounded()), format: .number)
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
                 .foregroundStyle(.primary)
+                .panelRevealRow()
             NativeEqualizerSlider(label: label, gain: gain,
                                   tint: accentColor.resolvedColor(hasStudioAccess: hasStudioAccess),
                                   onChange: onChange)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Text(verbatim: label).font(.system(size: 10).monospacedDigit())
-            Text(verbatim: "Hz").font(.system(size: 9)).foregroundStyle(.tertiary)
+                .panelRevealRow()
+            Text(verbatim: label).font(.system(size: 10).monospacedDigit()).panelRevealRow()
+            Text(verbatim: "Hz").font(.system(size: 9)).foregroundStyle(.tertiary).panelRevealRow()
         }
         .frame(maxWidth: .infinity)
     }

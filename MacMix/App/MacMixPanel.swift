@@ -135,11 +135,19 @@ struct MenuBarPanelContent: View {
             case .outputPanel:
                 TemporaryOutputPanelContent(audioModel: audioModel)
             case .fullPanel:
-                MacMixPanel(
-                    audioModel: audioModel,
-                    nowPlayingModel: nowPlayingModel,
-                    hasStudioAccess: hasStudioAccess
-                )
+                // Expansions inside animate their own height frame by frame
+                // (`PanelReveal`), so the window follows them a few points at a time.
+                PanelHeightLimit(maximumHeight: coordinator.maximumPanelHeight) {
+                    MacMixPanel(
+                        audioModel: audioModel,
+                        nowPlayingModel: nowPlayingModel,
+                        hasStudioAccess: hasStudioAccess
+                    )
+                }
+                .clipped()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    coordinator.panelHeightDidChange(height)
+                }
             }
             }
         }
@@ -160,6 +168,31 @@ struct MenuBarPanelContent: View {
         .onAppear {
             coordinator.panelDidAppear()
         }
+    }
+}
+
+/// Fits the panel to its content up to the screen's height and keeps the
+/// content at its own height pinned to the top, cutting off what does not fit.
+private struct PanelHeightLimit: Layout {
+    let maximumHeight: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let fitting = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        // Older MenuBarExtra windows settle on whole-point frames. Report the
+        // same height to the host and the resize callback, including on Retina.
+        let height: CGFloat
+        if #available(macOS 26.0, *) {
+            height = fitting.height
+        } else {
+            height = fitting.height.rounded(.up)
+        }
+        return CGSize(width: fitting.width, height: min(height, maximumHeight ?? .infinity))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 
@@ -2395,10 +2428,10 @@ private struct OutputSection: View {
     @AppStorage("MacMix.OutputSectionExpanded") private var isOutputExpanded = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            CollapsibleHeader(title: "Output", isExpanded: $isOutputExpanded)
+        VStack(alignment: .leading, spacing: 0) {
+            CollapsibleHeader(title: "Output", isExpanded: $isOutputExpanded, animatesToggle: false)
 
-            if isOutputExpanded {
+            PanelReveal(isExpanded: isOutputExpanded, spacing: 12) {
                 OutputDeviceGroup(
                     state: audioModel.outputState,
                     onSelect: audioModel.selectOutputDevice,
@@ -2417,20 +2450,23 @@ private struct InputSection: View {
     @AppStorage("MacMix.InputSectionExpanded") private var isInputExpanded = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            CollapsibleHeader(title: "Input", isExpanded: $isInputExpanded)
+        VStack(alignment: .leading, spacing: 0) {
+            CollapsibleHeader(title: "Input", isExpanded: $isInputExpanded, animatesToggle: false)
 
-            if isInputExpanded {
-                InputDeviceGroup(
-                    state: audioModel.inputState,
-                    onSelect: audioModel.selectInputDevice
-                )
+            PanelReveal(isExpanded: isInputExpanded, spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
+                    InputDeviceGroup(
+                        state: audioModel.inputState,
+                        onSelect: audioModel.selectInputDevice
+                    )
 
-                InputVolumeControl(
-                    state: audioModel.inputState,
-                    onVolumeChange: audioModel.setInputVolume,
-                    onToggleMute: audioModel.toggleInputMute
-                )
+                    InputVolumeControl(
+                        state: audioModel.inputState,
+                        onVolumeChange: audioModel.setInputVolume,
+                        onToggleMute: audioModel.toggleInputMute
+                    )
+                    .panelRevealRow()
+                }
             }
         }
     }
@@ -2472,6 +2508,7 @@ private struct OutputDeviceGroup: View {
         VStack(alignment: .leading, spacing: 8) {
             if state.selectionDevices.isEmpty && state.nearbyAccessories.isEmpty && state.discoveredAirPlayReceivers.isEmpty {
                 EmptyRow(iconName: "questionmark.circle", title: "No available devices")
+                    .panelRevealRow()
             } else {
                 ForEach(state.orderedRows(for: state.selectionDevices)) { row in
                     switch row {
@@ -2550,6 +2587,7 @@ struct NearbyAccessoryRow: View {
         .disabled(isDisabled)
         .opacity(isDisabled && !isConnecting ? 0.5 : 1)
         .help(Text("Connect to This Mac"))
+        .panelRevealRow()
     }
 
     private var statusText: String {
@@ -2632,6 +2670,7 @@ struct AirPlayReceiverRow: View {
         .opacity(isEnabled ? 1 : 0.5)
         .help(Text("Connect with AirPlay", comment: "Tooltip of an AirPlay receiver row, which opens the system AirPlay picker."))
         .accessibilityLabel(Text(receiver.name))
+        .panelRevealRow()
     }
 
     private func connect() {
@@ -2664,25 +2703,29 @@ private struct MixSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            CollapsibleHeader(title: "Mix", isExpanded: $isMixExpanded)
+        VStack(alignment: .leading, spacing: 0) {
+            CollapsibleHeader(title: "Mix", isExpanded: $isMixExpanded, animatesToggle: false)
 
-            if isMixExpanded {
-                if audioModel.outputAppsState.needsSystemAudioPermission {
-                    PermissionRequestRow(action: audioModel.requestSystemAudioPermission)
-                } else if audioModel.outputAppsState.apps.isEmpty {
-                    EmptyRow(iconName: "app.dashed", title: "No apps are playing audio")
-                } else {
-                    ForEach(audioModel.outputAppsState.apps) { app in
-                        AppVolumeRow(
-                            app: app,
-                            maximumVolume: maximumVolume,
-                            audioModel: audioModel,
-                            onToggleMute: audioModel.toggleAppMute,
-                            onVolumeChange: { volume, app in
-                                audioModel.setAppVolume(volume, for: app)
-                            }
-                        )
+            PanelReveal(isExpanded: isMixExpanded, spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if audioModel.outputAppsState.needsSystemAudioPermission {
+                        PermissionRequestRow(action: audioModel.requestSystemAudioPermission)
+                            .panelRevealRow()
+                    } else if audioModel.outputAppsState.apps.isEmpty {
+                        EmptyRow(iconName: "app.dashed", title: "No apps are playing audio")
+                            .panelRevealRow()
+                    } else {
+                        ForEach(audioModel.outputAppsState.apps) { app in
+                            AppVolumeRow(
+                                app: app,
+                                maximumVolume: maximumVolume,
+                                audioModel: audioModel,
+                                onToggleMute: audioModel.toggleAppMute,
+                                onVolumeChange: { volume, app in
+                                    audioModel.setAppVolume(volume, for: app)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -2736,10 +2779,15 @@ struct CollapsibleHeader: View {
 
     let title: LocalizedStringKey
     @Binding var isExpanded: Bool
+    /// Off where `PanelReveal` animates the content, which a SwiftUI animation
+    /// of the toggle would move a second time.
+    var animatesToggle = true
 
     var body: some View {
         Button {
-            withAnimation(Self.expansionAnimation) {
+            if animatesToggle {
+                withAnimation(Self.expansionAnimation) { isExpanded.toggle() }
+            } else {
                 isExpanded.toggle()
             }
         } label: {
@@ -2780,6 +2828,7 @@ private struct DeviceGroup: View {
 
             if devices.isEmpty {
                 EmptyRow(iconName: "questionmark.circle", title: "No available devices")
+                    .panelRevealRow()
             } else {
                 ForEach(devices, id: \.selectionID) { device in
                     AudioDeviceRow(
@@ -2852,7 +2901,7 @@ private struct AudioDeviceRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Button {
                     onSelect(device)
@@ -2900,21 +2949,26 @@ private struct AudioDeviceRow: View {
                         .frame(width: 18, height: 28)
                 }
             }
+            .panelRevealRow()
 
-            if hasStudioAccess,
-               showsAccessoryDetails,
-               isAccessoryControlsExpanded,
-               let accessoryControls {
-                AudioAccessoryControlsPanel(
-                    state: accessoryControls,
-                    presentation: accessoryControlsPresentation,
-                    onSetListeningMode: { mode in
-                        onSetListeningMode?(mode, device)
-                    },
-                    onSetSpatialAudioMode: { mode in
-                        onSetSpatialAudioMode?(mode, device)
-                    }
-                )
+            PanelReveal(isExpanded: hasStudioAccess && showsAccessoryDetails && isAccessoryControlsExpanded
+                            && accessoryControls != nil, spacing: 10) {
+                if let accessoryControls {
+                    AudioAccessoryControlsPanel(
+                        state: accessoryControls,
+                        onSetListeningMode: { mode in
+                            onSetListeningMode?(mode, device)
+                        },
+                        onSetSpatialAudioMode: { mode in
+                            onSetSpatialAudioMode?(mode, device)
+                        }
+                    )
+                }
+            } background: {
+                // Drawn by the reveal so the card keeps its settled tint while it opens.
+                if accessoryControlsPresentation == .menuBarPanel {
+                    RoundedRectangle(cornerRadius: 12).fill(.quaternary.opacity(0.5))
+                }
             }
         }
     }
@@ -2943,7 +2997,6 @@ private struct AudioDeviceRow: View {
 
 struct AudioAccessoryControlsPanel: View {
     let state: AudioAccessoryControlState
-    let presentation: AudioAccessoryControlsPresentation
     let onSetListeningMode: (ListeningMode) -> Void
     let onSetSpatialAudioMode: (SpatialAudioMode) -> Void
 
@@ -2958,7 +3011,7 @@ struct AudioAccessoryControlsPanel: View {
             }
 
             if !state.supportedListeningModes.isEmpty && state.supportsSpatialAudio {
-                Divider()
+                Divider().panelRevealRow()
             }
 
             if state.supportsSpatialAudio {
@@ -2971,12 +3024,6 @@ struct AudioAccessoryControlsPanel: View {
             }
         }
         .padding(12)
-        .background {
-            if presentation == .menuBarPanel {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(.quaternary.opacity(0.5))
-            }
-        }
     }
 }
 
@@ -2997,6 +3044,7 @@ private struct ListeningModeControl: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Listening Mode")
                 .font(.subheadline.weight(.semibold))
+                .panelRevealRow()
 
             AccessorySegmentedControl(
                 options: modes.map { AccessorySegmentOption.listeningMode($0) },
@@ -3017,6 +3065,7 @@ private struct SpatialAudioControl: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(contentKind.localizedTitle)
                 .font(.subheadline.weight(.semibold))
+                .panelRevealRow()
 
             AccessorySegmentedControl(
                 options: SpatialAudioMode.allCases.map {
@@ -3112,6 +3161,7 @@ private struct AccessorySegmentedControl<Value: Hashable>: View {
                     .disabled(!isEnabled)
                     .accessibilityLabel(Text(option.title))
                     .accessibilityAddTraits(selection == option.value ? .isSelected : [])
+                    .panelRevealRow()
                 }
             }
             .background(.quaternary.opacity(0.8), in: Capsule(style: .continuous))
@@ -3127,6 +3177,7 @@ private struct AccessorySegmentedControl<Value: Hashable>: View {
                         .accessibilityHidden(true)
                 }
             }
+            .panelRevealRow()
         }
         .opacity(isEnabled ? 1 : 0.5)
     }
@@ -3366,6 +3417,7 @@ struct AppVolumeControls: View {
             minWidth: layout == .controlPanel ? 0 : nil,
             maxWidth: layout == .controlPanel ? .infinity : nil
         )
+        .panelRevealRow()
         // Touch and hold reaches the row's small or hover-only controls.
         .contextMenu {
             Button(action: onToggleMute) {

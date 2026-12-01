@@ -10,9 +10,11 @@ struct AppAudioSectionHeader: View {
     var body: some View {
         if let isExpanded {
             collapsibleHeader(isExpanded)
+                .panelRevealRow()
         } else {
             title.font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
+                .panelRevealRow()
         }
     }
 
@@ -60,7 +62,8 @@ struct AppOutputRoutingPicker: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(selected.isEmpty ? .isSelected : [])
-            if layout == .compact { Divider() }
+            .panelRevealRow()
+            if layout == .compact { Divider().panelRevealRow() }
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(outputState.orderedRows(for: outputState.routingDevices)) { row in
                     switch row {
@@ -69,9 +72,10 @@ struct AppOutputRoutingPicker: View {
                             audioModel: audioModel, layout: layout,
                             isSelected: selected.contains { $0.matches(destination(for: device)) }, hasAccess: hasStudioAccess,
                             onSelection: { audioModel.setOutputDestination(destination(for: device), selected: $0, for: app) })
+                            .panelRevealRow()
                     case let .nearby(accessory):
                         if let saved = outputState.selectedDestination(for: accessory, in: selected) {
-                            offlineDestinationRow(saved)
+                            offlineDestinationRow(saved).panelRevealRow()
                         } else {
                             NearbyAccessoryRow(accessory: accessory, state: outputState) {
                                 audioModel.connectNearbyAccessory($0, for: app)
@@ -100,12 +104,13 @@ struct AppOutputRoutingPicker: View {
                                 audioModel.setOutputDestination(destination, selected: false, for: app)
                             }
                         })
+                        .panelRevealRow()
                 }
                 ForEach(selected.filter { saved in
                     !available.contains { saved.matches($0) } && !idleReceivers.contains { saved.matches(idleDestination(for: $0)) }
                         && !outputState.nearbyAccessories.contains { outputState.selectedDestination(for: $0, in: [saved]) != nil }
                 }) { device in
-                    offlineDestinationRow(device)
+                    offlineDestinationRow(device).panelRevealRow()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -116,11 +121,13 @@ struct AppOutputRoutingPicker: View {
                 Text("AirPlay uses the receivers connected in the system output selector.", tableName: "AppOutputRouting")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .panelRevealRow()
             }
             if store.applyFailed {
                 Button { audioModel.retryAppOutputRouting() } label: {
                     Text("Retry", tableName: "AppOutputRouting")
                 }
+                .panelRevealRow()
             }
         }
         .controlSize(.regular)

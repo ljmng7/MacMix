@@ -998,7 +998,7 @@ private struct SceneDeviceRow: View {
             }
             .modifier(SceneDeviceRowHeight())
             if isSelected, showsAccessoryDetails, selection?.controlsExpanded == true, let controls {
-                AudioAccessoryControlsPanel(state: controls, presentation: .plain,
+                AudioAccessoryControlsPanel(state: controls,
                     onSetListeningMode: { selection?.listeningMode = $0.rawValue },
                     onSetSpatialAudioMode: { selection?.spatialAudioMode = $0.rawValue })
             }

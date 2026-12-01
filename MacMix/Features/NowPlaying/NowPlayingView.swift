@@ -53,9 +53,9 @@ struct NowPlayingSection: View {
     }
 
     private func toggleExpansion(of id: NowPlayingSessionState.ID) {
-        // Fitted to the supplied system Now Playing recording:
-        // gentle onset, faster middle, and a soft stop.
-        withAnimation(.timingCurve(0.3, 0.3, 0.3, 1, duration: 0.27)) {
+        // The panel's shared expansion curve; the row's height follows it
+        // frame by frame in `PanelHeightMorph`.
+        withAnimation(PanelExpansionTiming.animation) {
             expandedSessionID = expandedSessionID == id ? nil : id
         }
     }
@@ -112,98 +112,94 @@ private struct NowPlayingRowContent: View {
     @State private var flipDirection = NowPlayingFlipDirectionTracker()
 
     var body: some View {
-        NowPlayingRowLayout(isExpanded: isExpanded, topContentInset: topContentInset, expansion: isExpanded ? 1 : 0) {
-            NowPlayingArtworkButton(
-                artwork: session.artwork,
-                applicationIcon: session.applicationIcon,
-                applicationName: session.applicationName,
-                size: isExpanded
-                    ? Self.expandedArtworkContainerSize
-                    : Self.artworkContainerSize,
-                isExpanded: isExpanded,
-                flipDirection: flipDirection.direction,
-                action: onOpenApplication
-            )
+        PanelHeightMorph(
+            isExpanded: isExpanded,
+            collapsedHeight: NowPlayingRowLayout.height(isExpanded: false, topContentInset: topContentInset),
+            expandedHeight: NowPlayingRowLayout.height(isExpanded: true, topContentInset: topContentInset)
+        ) {
+            NowPlayingRowLayout(isExpanded: isExpanded, topContentInset: topContentInset) {
+                NowPlayingArtworkButton(
+                    artwork: session.artwork,
+                    applicationIcon: session.applicationIcon,
+                    applicationName: session.applicationName,
+                    size: isExpanded
+                        ? Self.expandedArtworkContainerSize
+                        : Self.artworkContainerSize,
+                    isExpanded: isExpanded,
+                    flipDirection: flipDirection.direction,
+                    action: onOpenApplication
+                )
 
-            NowPlayingExpansionButton(
-                title: session.title,
-                subtitle: session.subtitle,
-                isExplicit: session.isExplicit,
-                showsSoundwave: isExpanded,
-                action: onToggleExpanded
-            )
+                NowPlayingExpansionButton(
+                    title: session.title,
+                    subtitle: session.subtitle,
+                    isExplicit: session.isExplicit,
+                    showsSoundwave: isExpanded,
+                    action: onToggleExpanded
+                )
 
-            NowPlayingTransportButton(
-                glyph: .previous,
-                accessibilityTitle: "Previous",
-                isEnabled: session.isControllable,
-                metrics: .panel,
-                width: NowPlayingRowLayout.controlWidth
-            ) {
-                flipDirection.notePrevious()
-                onPrevious()
-            }
-            .opacity(isExpanded ? 1 : 0)
-            .allowsHitTesting(isExpanded)
-            .accessibilityHidden(!isExpanded)
-
-            NowPlayingTransportButton(
-                glyph: .playPause(isPlaying: session.isPlaying),
-                accessibilityTitle: session.isPlaying ? "Pause" : "Play",
-                isEnabled: session.isControllable,
-                metrics: .panel,
-                width: NowPlayingRowLayout.controlWidth,
-                action: onTogglePlayback
-            )
-
-            NowPlayingTransportButton(
-                glyph: .next,
-                accessibilityTitle: "Next",
-                isEnabled: session.isControllable,
-                metrics: .panel,
-                width: NowPlayingRowLayout.controlWidth
-            ) {
-                flipDirection.noteNext()
-                onNext()
-            }
-
-            // Retain the slider through the transition. Its internal updates must
-            // not inherit expansion animation; animate only its fade.
-            NowPlayingProgress(session: session, isActive: isExpanded, onSeek: onSeek)
-                .transaction { $0.animation = nil }
+                NowPlayingTransportButton(
+                    glyph: .previous,
+                    accessibilityTitle: "Previous",
+                    isEnabled: session.isControllable,
+                    metrics: .panel,
+                    width: NowPlayingRowLayout.controlWidth
+                ) {
+                    flipDirection.notePrevious()
+                    onPrevious()
+                }
                 .opacity(isExpanded ? 1 : 0)
                 .allowsHitTesting(isExpanded)
                 .accessibilityHidden(!isExpanded)
 
-            NowPlayingSoundwave(
-                artwork: session.artwork,
-                isAnimating: isExpanded && session.isPlaying && session.playbackRate > 0.01
-            )
-            .frame(width: 24, height: 24)
-            .scaleEffect(18.0 / 24.0)
-            .frame(width: 18, height: 18)
-            .opacity(isExpanded ? 1 : 0)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+                NowPlayingTransportButton(
+                    glyph: .playPause(isPlaying: session.isPlaying),
+                    accessibilityTitle: session.isPlaying ? "Pause" : "Play",
+                    isEnabled: session.isControllable,
+                    metrics: .panel,
+                    width: NowPlayingRowLayout.controlWidth,
+                    action: onTogglePlayback
+                )
+
+                NowPlayingTransportButton(
+                    glyph: .next,
+                    accessibilityTitle: "Next",
+                    isEnabled: session.isControllable,
+                    metrics: .panel,
+                    width: NowPlayingRowLayout.controlWidth
+                ) {
+                    flipDirection.noteNext()
+                    onNext()
+                }
+
+                // Retain the slider through the transition. Its internal updates must
+                // not inherit expansion animation; animate only its fade.
+                NowPlayingProgress(session: session, isActive: isExpanded, onSeek: onSeek)
+                    .transaction { $0.animation = nil }
+                    .opacity(isExpanded ? 1 : 0)
+                    .allowsHitTesting(isExpanded)
+                    .accessibilityHidden(!isExpanded)
+
+                NowPlayingSoundwave(
+                    artwork: session.artwork,
+                    isAnimating: isExpanded && session.isPlaying && session.playbackRate > 0.01
+                )
+                .frame(width: 24, height: 24)
+                .scaleEffect(18.0 / 24.0)
+                .frame(width: 18, height: 18)
+                .opacity(isExpanded ? 1 : 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
         }
     }
 }
 
 // Describe endpoint geometry only. SwiftUI animates the stable subviews between
 // placements; animating the Layout itself would propose intermediate sizes to
-// the entire hierarchy on every frame.
-//
-// The one exception is the row's height before macOS 26. There MenuBarExtra
-// resizes its window in two steps, the height and then the position, so a window
-// that jumps to the final height sinks for a frame and then grows back up. Letting
-// the height follow the animation keeps each step to a few points, and the panel
-// grows with its content as it does on macOS 26.
-private struct NowPlayingRowLayout: Layout, Animatable {
-    private static let animatesHeight: Bool = {
-        if #available(macOS 26.0, *) { return false }
-        return true
-    }()
-
+// the entire hierarchy on every frame. `PanelHeightMorph` animates the row's
+// height around it.
+private struct NowPlayingRowLayout: Layout {
     static let controlWidth: CGFloat = 28
     private static let controlHeight = NowPlayingTransportButton.Metrics.panel.height
     /// From the edge to the centre of a skip glyph, so its arrows line up with the
@@ -217,13 +213,6 @@ private struct NowPlayingRowLayout: Layout, Animatable {
 
     let isExpanded: Bool
     let topContentInset: CGFloat?
-    /// 0 compact, 1 expanded; animated only where the height follows it.
-    var expansion: CGFloat
-
-    var animatableData: CGFloat {
-        get { Self.animatesHeight ? expansion : 0 }
-        set { if Self.animatesHeight { expansion = newValue } }
-    }
 
     struct Cache {
         var width: CGFloat = -1
@@ -238,10 +227,11 @@ private struct NowPlayingRowLayout: Layout, Animatable {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width ?? 292
         measure(width: width, subviews: subviews, cache: &cache)
-        let compactHeight = (topContentInset ?? 18) + 38 + 18
-        let expandedHeight = (topContentInset ?? 14) + 116 + 14
-        let progress = Self.animatesHeight ? expansion : (isExpanded ? 1 : 0)
-        return CGSize(width: width, height: compactHeight + (expandedHeight - compactHeight) * progress)
+        return CGSize(width: width, height: Self.height(isExpanded: isExpanded, topContentInset: topContentInset))
+    }
+
+    static func height(isExpanded: Bool, topContentInset: CGFloat?) -> CGFloat {
+        isExpanded ? (topContentInset ?? 14) + 116 + 14 : (topContentInset ?? 18) + 38 + 18
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
