@@ -50,6 +50,14 @@ struct NowPlayingArtworkFlip<Content: View>: View {
     var body: some View {
         content(shownArtwork, blurRadius)
             .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: Self.perspective)
+            .onAppear {
+                // The initial state is taken when the view is first made, which can be
+                // before it appears: a session that starts without artwork and gets it
+                // moments later shows up already holding it, and onChange never fires.
+                guard flipGeneration == 0, shownArtwork == nil, let artwork else { return }
+                shownArtwork = artwork
+                targetArtwork = artwork
+            }
             .onChange(of: artwork.map(ObjectIdentifier.init)) {
                 targetArtwork = artwork
                 if artwork != nil {
