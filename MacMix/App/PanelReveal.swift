@@ -260,6 +260,40 @@ extension View {
     func panelRevealRow() -> some View { modifier(PanelRevealRow()) }
 }
 
+/// Lays out the menu bar panel's fixed top, scrolling middle and fixed bottom,
+/// giving the middle (a `ScrollView`) its full height unless that would pass
+/// `maximumHeight`.
+struct PanelScrollColumn: Layout {
+    let maximumHeight: CGFloat?
+
+    private func heights(width: CGFloat?, subviews: Subviews) -> (top: CGFloat, middle: CGFloat, bottom: CGFloat) {
+        guard subviews.count == 3 else { return (0, 0, 0) }
+        let proposal = ProposedViewSize(width: width, height: nil)
+        let top = subviews[0].sizeThatFits(proposal).height
+        let bottom = subviews[2].sizeThatFits(proposal).height
+        let middle = subviews[1].sizeThatFits(proposal).height
+        let room = (maximumHeight ?? .infinity) - top - bottom
+        return (top, max(0, min(middle, room)), bottom)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let h = heights(width: proposal.width, subviews: subviews)
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        return CGSize(width: width, height: h.top + h.middle + h.bottom)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let h = heights(width: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for (subview, height) in zip(subviews, [h.top, h.middle, h.bottom]) {
+            subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: height))
+            y += height
+        }
+    }
+}
+
 /// Reports `progress` of its content's height and pins the content to the top.
 private struct RevealLayout: Layout {
     let progress: Double

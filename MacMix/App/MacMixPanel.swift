@@ -17,6 +17,8 @@ struct MacMixPanel: View {
     let audioModel: AudioModel
     let nowPlayingModel: NowPlayingModel
     let hasStudioAccess: Bool
+    /// The tallest the panel may be; the device sections scroll past it.
+    var maximumHeight: CGFloat? = nil
     @AppStorage(PanelVisibilityPreference.showsNowPlaying) private var showsNowPlayingInPanel = true
     @AppStorage(PanelVisibilityPreference.showsOutput) private var showsOutputInPanel = true
     @AppStorage(PanelVisibilityPreference.showsMix) private var showsMixInPanel = true
@@ -31,78 +33,93 @@ struct MacMixPanel: View {
         let showsSceneRow = hasStudioAccess && audioModel.sceneStore.showsInPanel
             && !audioModel.sceneStore.presets.isEmpty
 
-        VStack(spacing: 12) {
-            if showsSceneRow {
-                ScenePanelSelectionRow(audio: audioModel, trailingEdgeExtension: 14, compact: true)
-                    .padding(.bottom, -12)
-            }
-            if showsNowPlayingSection {
-                NowPlayingSection(model: nowPlayingModel, topContentInset: showsSceneRow ? 0 : 16)
-            }
+        let showsDeviceSections = showsOutputInPanel || showsMixInPanel || showsInputInPanel
 
-            SystemVolumeSection(audioModel: audioModel)
-
-            Divider()
-
-            if showsOutputInPanel {
-                OutputSection(audioModel: audioModel)
-            }
-
-            if showsOutputInPanel && showsMixInPanel {
-                Divider()
-            }
-
-            if showsMixInPanel {
-                MixSection(audioModel: audioModel)
-            }
-
-            if (showsOutputInPanel || showsMixInPanel) && showsInputInPanel {
-                Divider()
-            }
-
-            if showsInputInPanel {
-                InputSection(audioModel: audioModel)
-            }
-
-            if showsOutputInPanel || showsMixInPanel || showsInputInPanel {
-                Divider()
-            }
-
-            // Keep Quit clear of the full-width Open Main Window target for touch.
-            HStack(spacing: 16) {
-                Button {
-                    NSApp.setActivationPolicy(.regular)
-                    openWindow(id: "control-panel")
-                    NSApp.activate(ignoringOtherApps: true)
-                    dismiss()
-                } label: {
-                    Label("Open Main Window", systemImage: "macwindow")
-                        .font(.body.weight(.medium))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+        PanelScrollColumn(maximumHeight: maximumHeight) {
+            VStack(spacing: 12) {
+                if showsSceneRow {
+                    ScenePanelSelectionRow(audio: audioModel, trailingEdgeExtension: 14, compact: true)
+                        .padding(.bottom, -12)
+                }
+                if showsNowPlayingSection {
+                    NowPlayingSection(model: nowPlayingModel, topContentInset: showsSceneRow ? 0 : 16)
                 }
 
-                Button {
-                    NSApplication.shared.terminate(nil)
-                } label: {
-                    Label("Quit MacMix", systemImage: "power")
-                        .labelStyle(.iconOnly)
-                        .font(.body.weight(.medium))
-                        // Match the notification mute button's frame so both icons share a center line.
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(TouchTargetButtonStyle())
-                .fixedSize()
-                .help("Quit MacMix")
+                SystemVolumeSection(audioModel: audioModel)
+
+                Divider()
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.primary)
-            .padding(.vertical, 4)
+            .padding(.horizontal, 14)
+            .padding(.top, showsSceneRow || showsNowPlayingSection ? 0 : 16)
+
+            ScrollView(.vertical) {
+                VStack(spacing: 12) {
+                    if showsOutputInPanel {
+                        OutputSection(audioModel: audioModel)
+                    }
+
+                    if showsOutputInPanel && showsMixInPanel {
+                        Divider()
+                    }
+
+                    if showsMixInPanel {
+                        MixSection(audioModel: audioModel)
+                    }
+
+                    if (showsOutputInPanel || showsMixInPanel) && showsInputInPanel {
+                        Divider()
+                    }
+
+                    if showsInputInPanel {
+                        InputSection(audioModel: audioModel)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, showsDeviceSections ? 12 : 0)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+
+            VStack(spacing: 12) {
+                if showsDeviceSections {
+                    Divider()
+                }
+
+                // Keep Quit clear of the full-width Open Main Window target for touch.
+                HStack(spacing: 16) {
+                    Button {
+                        NSApp.setActivationPolicy(.regular)
+                        openWindow(id: "control-panel")
+                        NSApp.activate(ignoringOtherApps: true)
+                        dismiss()
+                    } label: {
+                        Label("Open Main Window", systemImage: "macwindow")
+                            .font(.body.weight(.medium))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+
+                    Button {
+                        NSApplication.shared.terminate(nil)
+                    } label: {
+                        Label("Quit MacMix", systemImage: "power")
+                            .labelStyle(.iconOnly)
+                            .font(.body.weight(.medium))
+                            // Match the notification mute button's frame so both icons share a center line.
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(TouchTargetButtonStyle())
+                    .fixedSize()
+                    .help("Quit MacMix")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+                .padding(.vertical, 4)
+            }
+            .padding(.top, showsDeviceSections ? 0 : 12)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 12)
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 12)
-        .padding(.top, showsSceneRow || showsNowPlayingSection ? 0 : 16)
         .frame(width: 320)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -141,7 +158,8 @@ struct MenuBarPanelContent: View {
                     MacMixPanel(
                         audioModel: audioModel,
                         nowPlayingModel: nowPlayingModel,
-                        hasStudioAccess: hasStudioAccess
+                        hasStudioAccess: hasStudioAccess,
+                        maximumHeight: coordinator.maximumPanelHeight
                     )
                 }
                 .clipped()
