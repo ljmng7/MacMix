@@ -381,8 +381,15 @@ enum ControlPanelColors {
 enum ControlPanelLayout {
     static let windowWidth: CGFloat = 770
     static let sidebarWidth: CGFloat = 200
-    static let detailMinWidth: CGFloat = windowWidth - sidebarWidth
-    static let detailIdealWidth: CGFloat = detailMinWidth
+    /// The floating Liquid Glass sidebar sits this far from the window's edge, and
+    /// its column is that much wider. A detail column that leaves no room for it
+    /// overflows the window, which shifts the split view and halves the inset.
+    static var sidebarInset: CGFloat {
+        if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass { return 8 }
+        return 0
+    }
+    static var detailMinWidth: CGFloat { windowWidth - sidebarWidth - sidebarInset }
+    static var detailIdealWidth: CGFloat { detailMinWidth }
     static let mixSliderMinimumWidth: CGFloat = 240
     /// Pulls the window title closer to the page icon in front of it on macOS 26,
     /// whose toolbar leaves a wider gap; earlier toolbars already sit close.
