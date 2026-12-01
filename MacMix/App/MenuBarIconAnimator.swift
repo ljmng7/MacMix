@@ -65,7 +65,8 @@ final class MenuBarIconAnimator {
         if #available(macOS 26, *) { return SystemMediaGlyphView.menuBarVolumeView(glyphHeight: 13) }
         return nil
     }()
-    private var leadingConstraint: NSLayoutConstraint?
+    /// The symbol view's inset from the button's leading edge.
+    private var leadingOffset: CGFloat = 0
     private var current: MenuBarIcon?
     private var recentringTask: Task<Void, Never>?
     /// Captures the volume package while it animates.
@@ -79,26 +80,20 @@ final class MenuBarIconAnimator {
         // leading-aligned in a fixed-width view, and the view is offset to
         // centre the current symbol.
         imageView.imageAlignment = .alignLeft
-        imageView.translatesAutoresizingMaskIntoConstraints = false
-        for orientation in [NSLayoutConstraint.Orientation.horizontal, .vertical] {
-            imageView.setContentHuggingPriority(.defaultLow, for: orientation)
-            imageView.setContentCompressionResistancePriority(.defaultLow, for: orientation)
-        }
+        // Frames, not constraints: constraints to the status button pull it into
+        // Auto Layout, which shrinks it to its 16 pt label image while the panel
+        // is open. Before macOS 27 the menu bar draws the highlight in the
+        // button's bounds, so it would come out short, and dark on macOS 26.
+        imageView.autoresizingMask = [.width, .height]
         imageView.setAccessibilityElement(false)
     }
 
     func attach(to button: NSStatusBarButton) {
         guard imageView.superview !== button else { return }
         imageView.removeFromSuperview()
+        // As wide and tall as the button, shifted by the leading offset.
+        imageView.frame = button.bounds.offsetBy(dx: leadingOffset, dy: 0)
         button.addSubview(imageView)
-        let leading = imageView.leadingAnchor.constraint(equalTo: button.leadingAnchor)
-        leadingConstraint = leading
-        NSLayoutConstraint.activate([
-            leading,
-            imageView.widthAnchor.constraint(equalTo: button.widthAnchor),
-            imageView.topAnchor.constraint(equalTo: button.topAnchor),
-            imageView.bottomAnchor.constraint(equalTo: button.bottomAnchor)
-        ])
         if let volumeView {
             volumeView.removeFromSuperview()
             volumeView.frame = button.bounds
@@ -129,7 +124,7 @@ final class MenuBarIconAnimator {
         if case .volume(let level) = icon, let volumeView {
             let animated = previous?.isPackageVolume == true && !reduceMotion
             volumeView.update(.volume(level), animated: animated)
-            leadingConstraint?.constant = 0
+            moveSymbol(to: 0)
             captureVolume(from: volumeView, for: animated ? 1.2 : 0)
             return
         }
@@ -139,17 +134,14 @@ final class MenuBarIconAnimator {
         let offset = centringOffset(for: image)
 
         // Only a symbol change animates; level changes just redraw the waves.
-        guard let previous, previous.symbolName != icon.symbolName,
+        // Before macOS 26 the menu bar icon does not animate at all.
+        guard #available(macOS 26.0, *), let previous, previous.symbolName != icon.symbolName,
               !previous.isPackageVolume || volumeView == nil, !reduceMotion else {
             imageView.image = image
-            leadingConstraint?.constant = offset
+            moveSymbol(to: offset)
             return
         }
-        if #available(macOS 15.0, *) {
-            imageView.setSymbolImage(image, contentTransition: .replace.magic(fallback: .downUp))
-        } else {
-            imageView.setSymbolImage(image, contentTransition: .replace.downUp)
-        }
+        imageView.setSymbolImage(image, contentTransition: .replace.magic(fallback: .downUp))
 
         // Re-centre while the speaker is shrunk, as the system item does, so
         // the move hides inside the transition instead of sliding visibly.
@@ -161,9 +153,9 @@ final class MenuBarIconAnimator {
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = timing.duration
                 context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                // Animate only the constraint; implicit animation would also
+                // Animate only the origin; implicit animation would also
                 // stretch the layers of the running symbol transition.
-                self.leadingConstraint?.animator().constant = offset
+                self.moveSymbol(to: offset, animated: true)
             }, completionHandler: nil)
         }
     }
@@ -199,6 +191,16 @@ final class MenuBarIconAnimator {
     private func stopCapturing() {
         captureTimer?.invalidate()
         captureTimer = nil
+    }
+
+    private func moveSymbol(to offset: CGFloat, animated: Bool = false) {
+        leadingOffset = offset
+        let origin = NSPoint(x: offset, y: 0)
+        if animated {
+            imageView.animator().setFrameOrigin(origin)
+        } else {
+            imageView.setFrameOrigin(origin)
+        }
     }
 
     /// Leading inset that centres `image` in the status item.
