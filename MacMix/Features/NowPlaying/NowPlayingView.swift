@@ -12,6 +12,17 @@ struct NowPlayingSection: View {
     @State private var expandedSessionID: NowPlayingSessionState.ID?
 
     var body: some View {
+        // One clock for every row, so one closing while another opens keeps
+        // the rows below still.
+        PanelExpansionGroup(expanded: expandedSessionID) {
+            rows
+        }
+        .onAppear {
+            model.refresh()
+        }
+    }
+
+    private var rows: some View {
         VStack(spacing: 0) {
             ForEach(model.sessions) { session in
                 NowPlayingRow(
@@ -47,14 +58,11 @@ struct NowPlayingSection: View {
 
             Divider()
         }
-        .onAppear {
-            model.refresh()
-        }
     }
 
     private func toggleExpansion(of id: NowPlayingSessionState.ID) {
-        // The panel's shared expansion curve; the row's height follows it
-        // frame by frame in `PanelHeightMorph`.
+        // The panel's shared expansion curve; each row's height follows it
+        // frame by frame in `PanelHeightMorph`, all on the group's one clock.
         withAnimation(PanelExpansionTiming.animation) {
             expandedSessionID = expandedSessionID == id ? nil : id
         }
@@ -113,7 +121,7 @@ private struct NowPlayingRowContent: View {
 
     var body: some View {
         PanelHeightMorph(
-            isExpanded: isExpanded,
+            key: session.id,
             collapsedHeight: NowPlayingRowLayout.height(isExpanded: false, topContentInset: topContentInset),
             expandedHeight: NowPlayingRowLayout.height(isExpanded: true, topContentInset: topContentInset)
         ) {
@@ -231,7 +239,17 @@ private struct NowPlayingRowLayout: Layout {
     }
 
     static func height(isExpanded: Bool, topContentInset: CGFloat?) -> CGFloat {
-        isExpanded ? (topContentInset ?? 14) + 116 + 14 : (topContentInset ?? 18) + 38 + 18
+        isExpanded
+            ? topInset(isExpanded: true, topContentInset: topContentInset) + 116 + 14
+            : topInset(isExpanded: false, topContentInset: topContentInset) + 38 + 18
+    }
+
+    /// `topContentInset` is the compact row's; expanded, every row gives up
+    /// 4 pt of it, as far as it has any, so expanding any row grows the panel
+    /// by the same amount.
+    private static func topInset(isExpanded: Bool, topContentInset: CGFloat?) -> CGFloat {
+        let compact = topContentInset ?? 18
+        return isExpanded ? max(0, compact - 4) : compact
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
@@ -242,10 +260,12 @@ private struct NowPlayingRowLayout: Layout {
         let titleWidth = endpoint(compactTitleWidth, expandedWidth)
         let titleHeight = endpoint(cache.compactTitleHeight, cache.expandedTitleHeight)
         let textX = bounds.minX + endpoint(48, 128)
-        let contentTop = bounds.minY + (topContentInset ?? endpoint(18, 14))
+        let contentTop = bounds.minY + endpoint(
+            Self.topInset(isExpanded: false, topContentInset: topContentInset),
+            Self.topInset(isExpanded: true, topContentInset: topContentInset))
         // Keep detail-only controls anchored to the expanded top inset. The
         // compact row's extra 4 pt of padding must not move their fade-out.
-        let expandedContentTop = bounds.minY + (topContentInset ?? 14)
+        let expandedContentTop = bounds.minY + Self.topInset(isExpanded: true, topContentInset: topContentInset)
         let stackHeight = cache.expandedTitleHeight + Self.controlHeight + cache.progressHeight + Self.stackGap * 2
         let stackTop = (116 - stackHeight) * 0.5
         let titleY = contentTop + endpoint((38 - cache.compactTitleHeight) * 0.5, stackTop)

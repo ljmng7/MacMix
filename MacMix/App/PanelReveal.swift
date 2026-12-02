@@ -20,55 +20,83 @@ enum PanelExpansionTiming {
     }
 }
 
-/// One expansion or collapse in flight: where it started, where it goes and when.
-struct PanelExpansionTransition: Equatable {
-    let from: Double
-    let to: Double
+/// One expansion or collapse in flight: where each expansion started, which
+/// one ends open (at most one) and when it began. Every expansion it covers
+/// moves along the same curve from the same instant.
+struct PanelExpansionTransition<Key: Hashable>: Equatable {
+    let from: [Key: Double]
+    let to: Key?
     let start: Date
 
-    func progress(at date: Date) -> Double {
-        from + (to - from) * PanelExpansionTiming.progress(after: date.timeIntervalSince(start))
+    func progress(at date: Date) -> [Key: Double] {
+        progress(after: PanelExpansionTiming.progress(after: date.timeIntervalSince(start)))
+    }
+
+    /// The progress of every expansion that is not closed, `fraction` of the
+    /// way along the curve.
+    func progress(after fraction: Double) -> [Key: Double] {
+        guard fraction < 1 else { return to.map { [$0: 1] } ?? [:] }
+        var result: [Key: Double] = [:]
+        for key in Set(from.keys).union(to.map { [$0] } ?? []) {
+            let start = from[key] ?? 0
+            let value = start + ((key == to ? 1 : 0) - start) * fraction
+            if value > 0 { result[key] = value }
+        }
+        return result
     }
 }
 
-/// Drives a panel expansion frame by frame instead of through a SwiftUI
+/// Drives panel expansions frame by frame instead of through a SwiftUI
 /// animation. A SwiftUI animation would move the rows below with their own
 /// geometry animation on top of the changing height, so they would drift from
 /// the edge they should follow; here the height is the only thing that moves
 /// and everything below is laid out against it, as in a macOS menu.
-private struct PanelExpansionDriver<Content: View>: View {
-    let isExpanded: Bool
-    @ViewBuilder let content: (_ progress: Double) -> Content
+///
+/// Several expansions with at most one open, such as the Now Playing rows,
+/// share one driver: one closing while another opens then read the same clock
+/// in the same frame, so their heights always add up and the rows below stay
+/// still. Each with its own clock would sample on different frames and shake
+/// whatever sits below.
+private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
+    let expanded: Key?
+    /// Gets the progress of each expansion that is not closed.
+    @ViewBuilder let content: (_ progress: [Key: Double]) -> Content
 
     /// The state the last transition finished in. The first update after a
     /// toggle still draws this state, before the transition starts, so nothing
     /// jumps to the far end for a frame.
-    @State private var settledExpanded: Bool
-    @State private var transition: PanelExpansionTransition?
-    @State private var displayedProgress: Double
+    @State private var settled: Key?
+    @State private var transition: PanelExpansionTransition<Key>?
+    @State private var displayedProgress: [Key: Double]
 
-    init(isExpanded: Bool, @ViewBuilder content: @escaping (_ progress: Double) -> Content) {
-        self.isExpanded = isExpanded
+    init(expanded: Key?, @ViewBuilder content: @escaping (_ progress: [Key: Double]) -> Content) {
+        self.expanded = expanded
         self.content = content
-        _settledExpanded = State(initialValue: isExpanded)
-        _displayedProgress = State(initialValue: isExpanded ? 1 : 0)
+        _settled = State(initialValue: expanded)
+        _displayedProgress = State(initialValue: expanded.map { [$0: 1] } ?? [:])
     }
 
     var body: some View {
         if #available(macOS 26.0, *) {
             timeline
         } else {
-            let target = isExpanded ? 1.0 : 0.0
+            let target = expanded
+            let from = displayedProgress
             content(displayedProgress)
                 .background {
-                    if displayedProgress != target {
-                        PanelDisplayLink(from: displayedProgress, to: target) { value in
-                            var transaction = Transaction(animation: nil)
-                            transaction.disablesAnimations = true
-                            withTransaction(transaction) { displayedProgress = value }
+                    if displayedProgress != (target.map { [$0: 1] } ?? [:]) {
+                        // The link keeps the first closure it gets, so `from`
+                        // is the progress when this transition began.
+                        PanelDisplayLink { fraction in
+                            let transition = PanelExpansionTransition(from: from, to: target, start: .distantPast)
+                            var noAnimation = Transaction(animation: nil)
+                            noAnimation.disablesAnimations = true
+                            withTransaction(noAnimation) {
+                                displayedProgress = transition.progress(after: fraction)
+                            }
                         }
-                        // A reversal starts a new link at the last delivered height.
-                        .id(isExpanded)
+                        // A change of target starts a new link at the last delivered progress.
+                        .id(target)
                         .frame(width: 0, height: 0)
                     }
                 }
@@ -79,14 +107,14 @@ private struct PanelExpansionDriver<Content: View>: View {
         TimelineView(.animation(paused: transition == nil)) { context in
             content(progress(at: context.date))
         }
-        .onChange(of: isExpanded) { _, expanded in
+        .onChange(of: expanded) { _, expanded in
             let now = Date()
-            // Reversing mid-way starts from where the edge is now.
-            let from = transition?.progress(at: now) ?? (expanded ? 0 : 1)
+            // Reversing mid-way starts from where each edge is now.
+            let from = progress(at: now)
             var noAnimation = Transaction()
             noAnimation.disablesAnimations = true
             withTransaction(noAnimation) {
-                transition = PanelExpansionTransition(from: from, to: expanded ? 1 : 0, start: now)
+                transition = PanelExpansionTransition(from: from, to: expanded, start: now)
             }
         }
         .task(id: transition) {
@@ -96,24 +124,23 @@ private struct PanelExpansionDriver<Content: View>: View {
             var noAnimation = Transaction()
             noAnimation.disablesAnimations = true
             withTransaction(noAnimation) {
-                settledExpanded = transition.to == 1
+                settled = transition.to
                 self.transition = nil
             }
         }
     }
 
-    private func progress(at date: Date) -> Double {
+    private func progress(at date: Date) -> [Key: Double] {
         if let transition { return transition.progress(at: date) }
-        return settledExpanded ? 1 : 0
+        return settled.map { [$0: 1] } ?? [:]
     }
 }
 
 /// On older systems the hosting window resizes synchronously with each layout.
 /// Start timing on its display's first refresh, after the reveal has been mounted.
+/// Reports how far along `PanelExpansionTiming` the transition is.
 private struct PanelDisplayLink: NSViewRepresentable {
-    let from: Double
-    let to: Double
-    let update: (Double) -> Void
+    let update: (_ fraction: Double) -> Void
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
@@ -152,12 +179,8 @@ private struct PanelDisplayLink: NSViewRepresentable {
             let interval = min(frame - link.timestamp, 1.0 / 30)
             elapsed += max(0, min(frame - previousFrame, interval))
             let fraction = PanelExpansionTiming.progress(after: elapsed)
-            if fraction == 1 {
-                stop()
-                transition.update(transition.to)
-            } else {
-                transition.update(transition.from + (transition.to - transition.from) * fraction)
-            }
+            if fraction == 1 { stop() }
+            transition.update(fraction)
         }
 
         func stop() {
@@ -195,7 +218,8 @@ struct PanelReveal<Content: View, Background: View>: View {
     }
 
     var body: some View {
-        PanelExpansionDriver(isExpanded: isExpanded) { progress in
+        PanelExpansionDriver(expanded: isExpanded ? true : nil) { expansions in
+            let progress = expansions[true] ?? 0
             // One structure at rest and in flight, so the content keeps its
             // identity (and its AppKit controls) when an expansion settles.
             if progress > 0 || mountsBeforeFirstFrame {
@@ -320,24 +344,46 @@ struct VerticalClip: Shape {
     }
 }
 
-/// A view whose height changes between two known values with an expansion,
-/// following `PanelExpansionTiming` frame by frame so the rows below move with
-/// it and nothing else. Its content keeps its own size, pinned to the top and
-/// clipped to the animated height; animate the content's own changes with
-/// `PanelExpansionTiming.animation` so the two stay together.
-struct PanelHeightMorph<Content: View>: View {
-    let isExpanded: Bool
-    let collapsedHeight: CGFloat
-    let expandedHeight: CGFloat
+/// Expansions with at most one open at a time, driven by one clock so one
+/// closing while another opens moves nothing below them. Each expansion is a
+/// `PanelHeightMorph` inside `content` with its own `key`.
+struct PanelExpansionGroup<Key: Hashable, Content: View>: View {
+    let expanded: Key?
     @ViewBuilder let content: Content
 
     var body: some View {
-        PanelExpansionDriver(isExpanded: isExpanded) { progress in
-            MorphLayout(height: collapsedHeight + (expandedHeight - collapsedHeight) * progress) {
-                content
-            }
-            .clipShape(VerticalClip())
+        PanelExpansionDriver(expanded: expanded) { progress in
+            // Only the morphs read this, so the rows themselves are not
+            // rebuilt on every frame.
+            content.environment(\.panelExpansionProgress,
+                                Dictionary(uniqueKeysWithValues: progress.map { (AnyHashable($0.key), $0.value) }))
         }
+    }
+}
+
+private extension EnvironmentValues {
+    @Entry var panelExpansionProgress: [AnyHashable: Double] = [:]
+}
+
+/// A view whose height changes between two known values with its expansion in
+/// the enclosing `PanelExpansionGroup`, following `PanelExpansionTiming` frame
+/// by frame so the rows below move with it and nothing else. Its content keeps
+/// its own size, pinned to the top and clipped to the animated height; animate
+/// the content's own changes with `PanelExpansionTiming.animation` so the two
+/// stay together.
+struct PanelHeightMorph<Content: View>: View {
+    let key: AnyHashable
+    let collapsedHeight: CGFloat
+    let expandedHeight: CGFloat
+    @ViewBuilder let content: Content
+    @Environment(\.panelExpansionProgress) private var expansions
+
+    var body: some View {
+        let progress = expansions[key] ?? 0
+        MorphLayout(height: collapsedHeight + (expandedHeight - collapsedHeight) * progress) {
+            content
+        }
+        .clipShape(VerticalClip())
     }
 }
 

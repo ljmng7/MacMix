@@ -38,11 +38,15 @@ struct MacMixPanel: View {
         PanelScrollColumn(maximumHeight: maximumHeight) {
             VStack(spacing: 12) {
                 if showsSceneRow {
+                    // Under the scene row Now Playing keeps 4 pt of its own top
+                    // inset, which an expanded row gives up like every other row;
+                    // the row overlaps the scene row's empty bottom margin by
+                    // that much so a compact row sits where it did.
                     ScenePanelSelectionRow(audio: audioModel, trailingEdgeExtension: 14, compact: true)
-                        .padding(.bottom, -12)
+                        .padding(.bottom, showsNowPlayingSection ? -16 : -12)
                 }
                 if showsNowPlayingSection {
-                    NowPlayingSection(model: nowPlayingModel, topContentInset: showsSceneRow ? 0 : 16)
+                    NowPlayingSection(model: nowPlayingModel, topContentInset: showsSceneRow ? 4 : 16)
                 }
 
                 SystemVolumeSection(audioModel: audioModel)
