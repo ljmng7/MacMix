@@ -59,6 +59,8 @@ struct PanelExpansionTransition<Key: Hashable>: Equatable {
 /// whatever sits below.
 private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
     let expanded: Key?
+    /// Off to switch at once, for Reduce Motion.
+    var animates = true
     /// Gets the progress of each expansion that is not closed.
     @ViewBuilder let content: (_ progress: [Key: Double]) -> Content
 
@@ -69,15 +71,29 @@ private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
     @State private var transition: PanelExpansionTransition<Key>?
     @State private var displayedProgress: [Key: Double]
 
-    init(expanded: Key?, @ViewBuilder content: @escaping (_ progress: [Key: Double]) -> Content) {
+    init(expanded: Key?, animates: Bool = true,
+         @ViewBuilder content: @escaping (_ progress: [Key: Double]) -> Content) {
         self.expanded = expanded
+        self.animates = animates
         self.content = content
         _settled = State(initialValue: expanded)
         _displayedProgress = State(initialValue: expanded.map { [$0: 1] } ?? [:])
     }
 
     var body: some View {
-        if #available(macOS 26.0, *) {
+        if !animates {
+            content(expanded.map { [$0: 1] } ?? [:])
+                .onChange(of: expanded) { _, expanded in
+                    // Picked up from here if motion comes back.
+                    var noAnimation = Transaction()
+                    noAnimation.disablesAnimations = true
+                    withTransaction(noAnimation) {
+                        settled = expanded
+                        transition = nil
+                        displayedProgress = expanded.map { [$0: 1] } ?? [:]
+                    }
+                }
+        } else if #available(macOS 26.0, *) {
             timeline
         } else {
             let target = expanded
@@ -207,6 +223,7 @@ struct PanelReveal<Content: View, Background: View>: View {
     @ViewBuilder let content: Content
     @ViewBuilder let background: Background
     @Namespace private var revealSpace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(isExpanded: Bool, spacing: CGFloat = 0,
          @ViewBuilder content: () -> Content,
@@ -218,7 +235,9 @@ struct PanelReveal<Content: View, Background: View>: View {
     }
 
     var body: some View {
-        PanelExpansionDriver(expanded: isExpanded ? true : nil) { expansions in
+        // Reduce Motion opens and closes at once. The Now Playing rows
+        // (`PanelExpansionGroup`) keep their transition.
+        PanelExpansionDriver(expanded: isExpanded ? true : nil, animates: !reduceMotion) { expansions in
             let progress = expansions[true] ?? 0
             // One structure at rest and in flight, so the content keeps its
             // identity (and its AppKit controls) when an expansion settles.

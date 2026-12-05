@@ -60,7 +60,8 @@ final class MenuBarIconAnimator {
     }
 
     private let imageView = StatusSymbolView()
-    private let volumeView = VolumeGlyphView(glyphHeight: 13, isTemplateSource: true)
+    private static let volumeGlyphHeight: CGFloat = 13
+    private let volumeView = VolumeGlyphView(glyphHeight: volumeGlyphHeight, isTemplateSource: true)
     /// The symbol view's inset from the button's leading edge.
     private var leadingOffset: CGFloat = 0
     private var current: MenuBarIcon?
@@ -119,6 +120,18 @@ final class MenuBarIconAnimator {
             let animated = previous?.isVolume == true && !reduceMotion
             volumeView.update(level, animated: animated)
             moveSymbol(to: 0)
+            if reduceMotion {
+                // Each level's fixed still frame, with no transition between them.
+                stopCapturing()
+                let size = volumeView.bounds.size
+                let scale = volumeView.window?.backingScaleFactor ?? 2
+                if size.width > 0, size.height > 0, let image = VolumeGlyphView.stillImage(
+                    level, glyphHeight: Self.volumeGlyphHeight, size: size, scale: scale
+                ) {
+                    imageView.image = image
+                }
+                return
+            }
             captureVolume(from: volumeView, for: animated ? 1.2 : 0)
             return
         }

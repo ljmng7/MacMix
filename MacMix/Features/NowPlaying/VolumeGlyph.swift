@@ -375,9 +375,12 @@ final class VolumeGlyphView: NSView {
         applyTint()
     }
 
+    /// With Reduce Motion the glyph goes straight to the new level's still frame.
     func update(_ level: MediaVolumeLevel, animated: Bool) {
         guard level != shownLevel else { return }
-        glyph.setLevel(VolumeGlyphLayer.Level(level), animated: animated && shownLevel != nil)
+        let animated = animated && shownLevel != nil
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        glyph.setLevel(VolumeGlyphLayer.Level(level), animated: animated)
         shownLevel = level
     }
 
@@ -385,6 +388,39 @@ final class VolumeGlyphView: NSView {
     var isAnimating: Bool {
         glyph.isAnimating
     }
+
+    /// A level's still frame, as a template image of `size`: what Reduce Motion shows
+    /// in place of the transitions. Drawn once per level and size.
+    static func stillImage(
+        _ level: MediaVolumeLevel, glyphHeight: CGFloat, size: NSSize, scale: CGFloat
+    ) -> NSImage? {
+        let key = StillKey(level: level, glyphHeight: glyphHeight, size: size, scale: scale)
+        if let image = stillImages[key] { return image }
+        let view = VolumeGlyphView(glyphHeight: glyphHeight, isTemplateSource: true)
+        view.frame = NSRect(origin: .zero, size: size)
+        view.update(level, animated: false)
+        view.layout()
+        let image = view.templateSnapshot(scale: scale)
+        stillImages[key] = image
+        return image
+    }
+
+    private struct StillKey: Hashable {
+        let level: MediaVolumeLevel
+        let glyphHeight: CGFloat
+        let size: NSSize
+        let scale: CGFloat
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(level)
+            hasher.combine(glyphHeight)
+            hasher.combine(size.width)
+            hasher.combine(size.height)
+            hasher.combine(scale)
+        }
+    }
+
+    private static var stillImages: [StillKey: NSImage] = [:]
 
     /// The glyph as it is on screen right now, as a template image the size of the view.
     func templateSnapshot(scale: CGFloat) -> NSImage? {
@@ -397,12 +433,17 @@ final class VolumeGlyphView: NSView {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
         context.scaleBy(x: scale, y: scale)
+        // Mid-transition the frame on screen; otherwise the model, as the presentation
+        // layer still shows the previous level until the change is committed.
+        let source = glyph.isAnimating ? host.presentation() ?? host : host
         // The view may be hidden by opacity; capture the glyph, not that.
-        let source = host.presentation() ?? host
         let opacity = source.opacity
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         source.opacity = 1
         source.render(in: context)
         source.opacity = opacity
+        CATransaction.commit()
         guard let cgImage = context.makeImage() else { return nil }
         let image = NSImage(cgImage: cgImage, size: bounds.size)
         image.isTemplate = true

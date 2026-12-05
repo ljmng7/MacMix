@@ -2827,10 +2827,11 @@ struct CollapsibleHeader: View {
     /// Off where `PanelReveal` animates the content, which a SwiftUI animation
     /// of the toggle would move a second time.
     var animatesToggle = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button {
-            if animatesToggle {
+            if animatesToggle && !reduceMotion {
                 withAnimation(Self.expansionAnimation) { isExpanded.toggle() }
             } else {
                 isExpanded.toggle()

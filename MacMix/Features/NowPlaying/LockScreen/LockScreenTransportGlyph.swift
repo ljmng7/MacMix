@@ -72,6 +72,7 @@ struct LockScreenTransportGlyph: View {
     let fallbackFontSize: CGFloat
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if case .volume(let level) = kind {
@@ -83,7 +84,7 @@ struct LockScreenTransportGlyph: View {
         } else {
             Image(systemName: kind.fallbackSymbol)
                 .font(.system(size: fallbackFontSize, weight: .medium))
-                .contentTransition(.symbolEffect(.replace.downUp))
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp))
         }
     }
 }
@@ -275,7 +276,11 @@ final class SystemMediaGlyphView: NSView {
         applyTint()
     }
 
+    /// With Reduce Motion each state shows its still frame: play and pause switch at
+    /// once, and a skip, whose states differ only in motion, stays on its first.
     func update(_ kind: LockScreenTransportGlyph.Kind, animated: Bool) {
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animated = animated && !reduceMotion
         switch kind {
         case .playPause(let isPlaying):
             guard isPlaying != shownPlaying else { return }
@@ -296,7 +301,7 @@ final class SystemMediaGlyphView: NSView {
                 setState(package.stateNames[0], animated: false)
                 return
             }
-            guard presses != shownPresses else { return }
+            guard presses != shownPresses, !reduceMotion else { return }
             skipStateIndex = (skipStateIndex + 1) % package.stateNames.count
             setState(package.stateNames[skipStateIndex], animated: animated)
         }
