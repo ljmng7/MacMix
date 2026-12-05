@@ -392,10 +392,14 @@ struct MacMixControlPanel: View {
         .toolbarBackground(.hidden, for: .windowToolbar)
         .toolbar(removing: .sidebarToggle)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(verbatim: "")
-                    .frame(width: 0, height: 0)
-                    .accessibilityHidden(true)
+            // Before macOS 26 a centred item pulls the trailing page buttons in
+            // beside it now that the window title is hidden.
+            if #available(macOS 26.0, *) {
+                ToolbarItem(placement: .principal) {
+                    Text(verbatim: "")
+                        .frame(width: 0, height: 0)
+                        .accessibilityHidden(true)
+                }
             }
         }
         .frame(
@@ -405,6 +409,7 @@ struct MacMixControlPanel: View {
             maxHeight: .infinity
         )
         .modifier(MainInterfaceWindowBackgroundModifier())
+        .background(ControlPanelTransparentTitlebar())
         .environment(\.hasStudioAccess, hasStudioAccess)
         .onReceive(
             NotificationCenter.default.publisher(
@@ -413,6 +418,26 @@ struct MacMixControlPanel: View {
         ) { _ in
             systemVolumeTakeover.refreshAccessibilityPermission()
         }
+    }
+}
+
+/// Before macOS 26 the window keeps an opaque toolbar with a separator line even
+/// with its toolbar background hidden, so pages never scroll under it and the
+/// top edge fade has nothing to soften. The window's own titlebar settings clear
+/// both; macOS 26 already draws the toolbar this way.
+private struct ControlPanelTransparentTitlebar: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { TitlebarView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class TitlebarView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard #unavailable(macOS 26.0), let window else { return }
+            window.titlebarAppearsTransparent = true
+            window.titlebarSeparatorStyle = .none
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 
@@ -573,12 +598,124 @@ private struct ControlPanelSidebarSearch: ViewModifier {
         if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
             content.searchable(text: $text, placement: .sidebar)
         } else {
-            content.safeAreaInset(edge: .top, spacing: 0) {
-                ControlPanelSidebarSearchField(text: $text)
-                    .padding(.horizontal, ControlPanelSidebarMetrics.rowOuterInset)
-                    .padding(.top, ControlPanelSidebarMetrics.searchFieldTopInset)
-                    .padding(.bottom, ControlPanelSidebarMetrics.searchFieldBottomInset)
+            // Like the sidebar header in System Settings before macOS 26: the
+            // header covers rows scrolled under it with the sidebar's own
+            // material, and shows a shadow along its bottom edge only then.
+            content
+                .background(ControlPanelScrollOffsetProbe { isScrolledUnder = $0 })
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    ControlPanelSidebarSearchField(text: $text)
+                        .padding(.horizontal, ControlPanelSidebarMetrics.rowOuterInset)
+                        .padding(.top, ControlPanelSidebarMetrics.searchFieldTopInset)
+                        .padding(.bottom, ControlPanelSidebarMetrics.searchFieldBottomInset)
+                        .background {
+                            ControlPanelSidebarMaterial()
+                                .ignoresSafeArea(edges: .top)
+                        }
+                        .overlay(alignment: .bottom) {
+                            ControlPanelSidebarHeaderShadow()
+                                .opacity(isScrolledUnder ? 1 : 0)
+                                .animation(.easeOut(duration: 0.15), value: isScrolledUnder)
+                        }
+                }
+        }
+    }
+
+    @State private var isScrolledUnder = false
+}
+
+/// The sidebar's behind-window material, for the header before macOS 26.
+private struct ControlPanelSidebarMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+/// A hairline with a short soft shadow below it, hanging under the header.
+private struct ControlPanelSidebarHeaderShadow: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(height: 0.5)
+            LinearGradient(colors: [.black.opacity(0.06), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 3)
+        }
+        .frame(height: 0, alignment: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Reports whether the scroll view the sidebar shows is scrolled away from its top.
+/// It sits beside the scroll view, so it finds it by position in the window: the
+/// sidebar swaps between a scroll view and a list as the search text changes.
+private struct ControlPanelScrollOffsetProbe: NSViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> ProbeView { ProbeView() }
+
+    func updateNSView(_ view: ProbeView, context: Context) {
+        view.onChange = onChange
+        DispatchQueue.main.async { view.attach() }
+    }
+
+    final class ProbeView: NSView {
+        var onChange: ((Bool) -> Void)?
+        private weak var scrollView: NSScrollView?
+        private var observer: NSObjectProtocol?
+        private var isScrolled = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func layout() {
+            super.layout()
+            attach()
+        }
+
+        deinit {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+        }
+
+        func attach() {
+            guard let window, let found = Self.scrollView(in: window.contentView, at: convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil)) else { return }
+            if found !== scrollView {
+                if let observer { NotificationCenter.default.removeObserver(observer) }
+                scrollView = found
+                found.contentView.postsBoundsChangedNotifications = true
+                observer = NotificationCenter.default.addObserver(
+                    forName: NSView.boundsDidChangeNotification, object: found.contentView, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.update() }
+                }
             }
+            update()
+        }
+
+        private func update() {
+            guard let scrollView else { return }
+            // SwiftUI's scroll views report the header as a top content inset
+            // but rest at zero instead of at minus the inset, as AppKit does.
+            let scrolled = scrollView.contentView.bounds.minY > 0.5
+            guard scrolled != isScrolled else { return }
+            isScrolled = scrolled
+            onChange?(scrolled)
+        }
+
+        /// The innermost scroll view under `point`, in window coordinates.
+        private static func scrollView(in view: NSView?, at point: NSPoint) -> NSScrollView? {
+            guard let view, !view.isHidden,
+                  view.convert(view.bounds, to: nil).contains(point) else { return nil }
+            for subview in view.subviews.reversed() {
+                if let found = scrollView(in: subview, at: point) { return found }
+            }
+            return view as? NSScrollView
         }
     }
 }
@@ -898,6 +1035,11 @@ private struct ControlPanelDetail: View {
             } else {
                 ToolbarItem(placement: .navigation) {
                     ControlPanelToolbarTitle(page: selection)
+                }
+                // Without the system title earlier toolbars have no flexible
+                // space, so the page's buttons would follow the title.
+                ToolbarItem(placement: .navigation) {
+                    Spacer()
                 }
             }
         }
