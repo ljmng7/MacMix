@@ -466,6 +466,9 @@ private struct ControlPanelSidebar: View {
     @Binding var searchText: String
     let audioModel: AudioModel
     let hasStudioAccess: Bool
+    // The list takes the window's first focus, so opening the window does not
+    // put the cursor in the search field.
+    @FocusState private var isListFocused: Bool
 
     private struct Item: Identifiable {
         let id: ControlPanelPage
@@ -523,6 +526,7 @@ private struct ControlPanelSidebar: View {
                     .animation(.spring(response: 0.35, dampingFraction: 0.78), value: selection)
                 }
                 .focusable()
+                .focused($isListFocused)
                 .focusEffectDisabled()
                 .onKeyPress(.upArrow) { moveSelection(by: -1) }
                 .onKeyPress(.downArrow) { moveSelection(by: 1) }
@@ -536,6 +540,12 @@ private struct ControlPanelSidebar: View {
             }
         }
         .modifier(ControlPanelSidebarSearch(text: $searchText))
+        .defaultFocus($isListFocused, true)
+        // AppKit hands a new window's first focus to its first text field after
+        // SwiftUI applies the default, so take it back once the window is up.
+        .onAppear {
+            DispatchQueue.main.async { isListFocused = true }
+        }
         .listStyle(.sidebar)
         .toolbar(removing: .sidebarToggle)
         .navigationSplitViewColumnWidth(ControlPanelLayout.sidebarWidth)
