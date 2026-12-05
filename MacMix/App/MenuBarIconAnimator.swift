@@ -27,8 +27,8 @@ enum MenuBarIcon: Equatable {
         return symbol?.withSymbolConfiguration(MenuBarIconMetrics.symbolConfiguration)
     }
 
-    /// Drawn from the volume package when it is available, not from a symbol.
-    fileprivate var isPackageVolume: Bool {
+    /// Drawn by the volume glyph, not from a symbol.
+    fileprivate var isVolume: Bool {
         if case .volume = self { return true }
         return false
     }
@@ -42,11 +42,10 @@ enum MenuBarIcon: Equatable {
 /// MenuBarExtra snapshots its label. Host the animated artwork inside the actual
 /// status button so it can animate while the menu bar keeps its fixed width.
 ///
-/// The volume glyph is the system's Core Animation package, but the status item
-/// shows it as template images captured from that package frame by frame. Menu
-/// bars on inactive displays are snapshots that restyle template images only,
-/// so drawing the layers directly would stay bright there while every other
-/// item dims.
+/// The volume glyph is a layer tree (`VolumeGlyphView`), but the status item shows
+/// it as template images captured from it frame by frame. Menu bars on inactive
+/// displays are snapshots that restyle template images only, so drawing the
+/// layers directly would stay bright there while every other item dims.
 @MainActor
 final class MenuBarIconAnimator {
     /// When and how fast the symbol re-centres during a mute change, measured
@@ -61,15 +60,12 @@ final class MenuBarIconAnimator {
     }
 
     private let imageView = StatusSymbolView()
-    private lazy var volumeView: SystemMediaGlyphView? = {
-        if #available(macOS 26, *) { return SystemMediaGlyphView.menuBarVolumeView(glyphHeight: 13) }
-        return nil
-    }()
+    private let volumeView = VolumeGlyphView(glyphHeight: 13, isTemplateSource: true)
     /// The symbol view's inset from the button's leading edge.
     private var leadingOffset: CGFloat = 0
     private var current: MenuBarIcon?
     private var recentringTask: Task<Void, Never>?
-    /// Captures the volume package while it animates.
+    /// Captures the volume glyph while it animates.
     private var captureTimer: Timer?
     private var captureDeadline: TimeInterval = 0
 
@@ -94,15 +90,13 @@ final class MenuBarIconAnimator {
         // As wide and tall as the button, shifted by the leading offset.
         imageView.frame = button.bounds.offsetBy(dx: leadingOffset, dy: 0)
         button.addSubview(imageView)
-        if let volumeView {
-            volumeView.removeFromSuperview()
-            volumeView.frame = button.bounds
-            volumeView.autoresizingMask = [.width, .height]
-            volumeView.setAccessibilityElement(false)
-            // Kept in the button so its animations run, but only seen through the captures.
-            volumeView.alphaValue = 0
-            button.addSubview(volumeView, positioned: .below, relativeTo: imageView)
-        }
+        volumeView.removeFromSuperview()
+        volumeView.frame = button.bounds
+        volumeView.autoresizingMask = [.width, .height]
+        volumeView.setAccessibilityElement(false)
+        // Kept in the button so its animations run, but only seen through the captures.
+        volumeView.alphaValue = 0
+        button.addSubview(volumeView, positioned: .below, relativeTo: imageView)
         if let current { display(current, previous: nil) }
     }
 
@@ -121,9 +115,9 @@ final class MenuBarIconAnimator {
     private func display(_ icon: MenuBarIcon, previous: MenuBarIcon?) {
         recentringTask?.cancel()
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if case .volume(let level) = icon, let volumeView {
-            let animated = previous?.isPackageVolume == true && !reduceMotion
-            volumeView.update(.volume(level), animated: animated)
+        if case .volume(let level) = icon {
+            let animated = previous?.isVolume == true && !reduceMotion
+            volumeView.update(level, animated: animated)
             moveSymbol(to: 0)
             captureVolume(from: volumeView, for: animated ? 1.2 : 0)
             return
@@ -133,10 +127,10 @@ final class MenuBarIconAnimator {
         guard let image = icon.image else { return }
         let offset = centringOffset(for: image)
 
-        // Only a symbol change animates; level changes just redraw the waves.
-        // Before macOS 26 the menu bar icon does not animate at all.
+        // Only a change between symbols animates; leaving the volume glyph
+        // switches at once. Before macOS 26 symbol changes do not animate.
         guard #available(macOS 26.0, *), let previous, previous.symbolName != icon.symbolName,
-              !previous.isPackageVolume || volumeView == nil, !reduceMotion else {
+              !previous.isVolume, !reduceMotion else {
             imageView.image = image
             moveSymbol(to: offset)
             return
@@ -160,9 +154,9 @@ final class MenuBarIconAnimator {
         }
     }
 
-    /// Shows the package's current frame, then keeps capturing until its
+    /// Shows the glyph's current frame, then keeps capturing until its
     /// transition ends or `duration` passes.
-    private func captureVolume(from view: SystemMediaGlyphView, for duration: TimeInterval) {
+    private func captureVolume(from view: VolumeGlyphView, for duration: TimeInterval) {
         captureDeadline = CACurrentMediaTime() + duration
         captureFrame(from: view)
         guard duration > 0, captureTimer == nil else { return }
@@ -181,7 +175,7 @@ final class MenuBarIconAnimator {
         captureTimer = timer
     }
 
-    private func captureFrame(from view: SystemMediaGlyphView) {
+    private func captureFrame(from view: VolumeGlyphView) {
         let scale = view.window?.backingScaleFactor ?? 2
         if let image = view.templateSnapshot(scale: scale) {
             imageView.image = image
