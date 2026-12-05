@@ -446,9 +446,8 @@ enum ControlPanelLayout {
     static var detailMinWidth: CGFloat { windowWidth - sidebarWidth - sidebarInset }
     static var detailIdealWidth: CGFloat { detailMinWidth }
     static let mixSliderMinimumWidth: CGFloat = 240
-    /// Pulls the window title closer to the page icon in front of it on macOS 26,
-    /// whose toolbar leaves a wider gap; earlier toolbars already sit close.
-    static let pageIconTitleSpacingAdjustment: CGFloat = -14
+    /// Gap between the page icon and the page title in the toolbar.
+    static let pageTitleSpacing: CGFloat = 8
     // The top edge fade follows the soft scroll edge effect of macOS 26.
     /// How far below the toolbar the top edge fade reaches.
     static let topEdgeFadeExtent: CGFloat = 28
@@ -886,20 +885,50 @@ private struct ControlPanelDetail: View {
             ControlPanelTopEdgeFade()
         }
         .toolbar {
-            // Leading toolbar items sit just before the window title, so the
-            // page's sidebar icon appears to the left of its title.
+            // The page title is drawn with its icon as one item: the system
+            // title is laid out apart from toolbar items, and with labels shown
+            // under the items it stays centred while the icon rises with them.
             if #available(macOS 26.0, *) {
                 ToolbarItem(placement: .navigation) {
-                    ControlPanelSidebarIcon(page: selection)
-                        .padding(.trailing, ControlPanelLayout.pageIconTitleSpacingAdjustment)
+                    // Keeps the icon where the system placed it beside its own title.
+                    ControlPanelToolbarTitle(page: selection)
+                        .padding(.leading, 7)
                 }
                 .sharedBackgroundVisibility(.hidden)
             } else {
                 ToolbarItem(placement: .navigation) {
-                    ControlPanelSidebarIcon(page: selection)
+                    ControlPanelToolbarTitle(page: selection)
                 }
             }
         }
+    }
+}
+
+/// The page's sidebar icon and title, in the system title's font. The window
+/// keeps the page title for the Window menu and Mission Control.
+private struct ControlPanelToolbarTitle: View {
+    let page: ControlPanelPage
+
+    private var title: LocalizedStringKey {
+        switch page {
+        case .panel: "Panel"
+        case .settings: "Settings"
+        case .scenes: "Scene Presets"
+        case .blacklist: "Blacklist"
+        case .about: "About"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: ControlPanelLayout.pageTitleSpacing) {
+            ControlPanelSidebarIcon(page: page)
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -1328,7 +1357,7 @@ private struct ControlPanelBlacklistPage: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 if isEditing {
                     Button(action: addSelectedAppsToBlacklist) {
-                        Label("Add Selected to Blacklist", systemImage: "plus")
+                        Label("Add", systemImage: "plus")
                     }
                     .labelStyle(.iconOnly)
                     .tint(.red)
@@ -1336,7 +1365,7 @@ private struct ControlPanelBlacklistPage: View {
                     .help("Add Selected to Blacklist")
 
                     Button(action: removeSelectedAppsFromBlacklist) {
-                        Label("Remove Selected from Blacklist", systemImage: "minus")
+                        Label("Remove", systemImage: "minus")
                     }
                     .labelStyle(.iconOnly)
                     .tint(.green)

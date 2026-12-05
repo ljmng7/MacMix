@@ -118,7 +118,7 @@ struct MacMixApp: App {
         }
         .defaultSize(width: ControlPanelLayout.windowWidth, height: 700)
         .windowResizability(.contentSize)
-        .windowToolbarStyle(.unified(showsTitle: true))
+        .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             CommandGroup(replacing: .sidebar) {}
 
