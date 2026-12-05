@@ -1223,16 +1223,8 @@ private struct ControlPanelPanelPage: View {
         )
         .navigationTitle("Panel")
         .toolbar {
-            ToolbarItem(id: "quit", placement: .primaryAction) {
-                Button {
-                    NSApplication.shared.terminate(nil)
-                } label: {
-                    Label("Quit MacMix", systemImage: "power")
-                }
-                .labelStyle(.iconOnly)
-                .help("Quit MacMix")
-                .tint(nil)
-                .foregroundStyle(.primary)
+            ToolbarItem(id: "notification-sound", placement: .primaryAction) {
+                NotificationSoundMuteButton(controller: audioModel.notificationSound, inToolbar: true)
             }
         }
     }
@@ -2436,22 +2428,43 @@ private struct SystemVolumeSection: View {
     }
 }
 
+/// Mutes and unmutes notification sounds; the bell swings like the iOS silent mode
+/// toggle's.
 private struct NotificationSoundMuteButton: View {
     let controller: NotificationSoundController
+    /// The toolbar draws its own button around the bell.
+    var inToolbar = false
 
     var body: some View {
         let label = controller.isMuted
             ? String(localized: "Unmute Notification Sounds")
             : String(localized: "Mute Notification Sounds")
-        Button(action: controller.toggleMute) {
-            DrawSwapSymbol(name: controller.isMuted ? "bell.slash.fill" : "bell.fill") {
-                SliderSymbol(name: $0, isMuted: controller.isMuted)
+        // While ringing, the colours of what it replaced: the panel's secondary
+        // symbols, the toolbar's quit button.
+        let bell = BellGlyph(isSilent: controller.isMuted, glyphHeight: inToolbar ? 16 : 15)
+            .foregroundStyle(inToolbar ? .primary : .secondary)
+        if inToolbar {
+            // A label, so the toolbar has the text for its overflow menu,
+            // customisation and icon-and-text display.
+            // Named for the current state, like iOS Control Center's toggle.
+            Button(action: controller.toggleMute) {
+                Label {
+                    Text(controller.isMuted ? "Silent" : "Ring")
+                } icon: {
+                    bell.frame(width: 24, height: 24)
+                }
             }
-            .contentShape(Rectangle())
+            .help(label)
+        } else {
+            Button(action: controller.toggleMute) {
+                bell
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(TouchTargetButtonStyle())
+            .help(label)
+            .accessibilityLabel(Text(label))
         }
-        .buttonStyle(TouchTargetButtonStyle())
-        .help(label)
-        .accessibilityLabel(Text(label))
     }
 }
 
