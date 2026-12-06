@@ -59,6 +59,8 @@ nonisolated struct DiscoveredAirPlayReceiver: Identifiable, Equatable, Sendable 
     // Member names of a group, empty for a single receiver.
     var memberNames: [String] = []
     var memberModelIDs: [String] = []
+    // Bonjour device ids of the receiver or every group member.
+    var deviceIDs: [String] = []
 
     var isGroup: Bool { !memberNames.isEmpty }
 
@@ -97,24 +99,66 @@ nonisolated struct DiscoveredAirPlayReceiver: Identifiable, Equatable, Sendable 
         }
         var groups: [String: [AirPlayReceiverAdvertisement]] = [:]
         var singles: [Self] = []
+        var links = GroupLinks()
+        // A stereo pair can drop gcgl while it connects; two receivers sharing a
+        // tsid are still one pair.
+        let tsidCounts = Dictionary(members.compactMap { nonEmpty($0.txt["tsid"]).map { ($0, 1) } }, uniquingKeysWith: +)
         for member in members {
-            if let groupID = groupID(member.txt) {
-                groups[groupID, default: []].append(member)
+            if let key = groupKeys(member.txt, tsidCounts: tsidCounts) {
+                groups[key.id, default: []].append(member)
+                if let gid = key.gid { links.join(key.id, "gid:\(gid)") }
             } else {
                 singles.append(Self(id: member.txt["deviceid"] ?? member.name, name: member.name,
-                                    modelID: member.txt["model"]))
+                                    modelID: member.txt["model"], deviceIDs: member.txt["deviceid"].map { [$0] } ?? []))
             }
         }
+        // Members that share a gid belong together even when only some report a tsid.
+        var merged: [String: [AirPlayReceiverAdvertisement]] = [:]
+        for (id, members) in groups { merged[links.root(of: id), default: []] += members }
         // A group keeps its id while its members arrive in separate batches.
-        let grouped = groups.map { groupID, members in group(id: groupID, members: members) }
+        // Groups known by gid keep the ids they had before tsid was read.
+        let grouped = merged.map { key, members in
+            group(id: key.hasPrefix("gid:") ? String(key.dropFirst(4)) : key, members: members)
+        }
         return (singles + grouped).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    // Members share "gid"; "gcgl" marks a group with a leader. A receiver on its
-    // own also reports a gid, its own, with gcgl=0.
-    private static func groupID(_ txt: [String: String]) -> String? {
-        guard txt["gcgl"] == "1", let gid = txt["gid"], !gid.isEmpty else { return nil }
-        return gid
+    // "gcgl" marks a group with a leader; a receiver on its own reports gcgl=0
+    // and its own gid. Members of a Home Theater share "gid", but the two
+    // HomePods of a stereo pair keep separate gids and share only "tsid", so
+    // the tsid identifies the group when present. Only a led member's gid
+    // links groups; a pair seen with gcgl=0 is grouped by its shared tsid alone.
+    private static func groupKeys(_ txt: [String: String], tsidCounts: [String: Int]) -> (id: String, gid: String?)? {
+        let led = txt["gcgl"] == "1"
+        let tsid = nonEmpty(txt["tsid"])
+        guard led || tsid.map({ tsidCounts[$0, default: 0] > 1 }) == true else { return nil }
+        let gid = led ? nonEmpty(txt["gid"]) : nil
+        if let tsid { return ("tsid:\(tsid)", gid) }
+        return gid.map { ("gid:\($0)", $0) }
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        value.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    // Union-find over group keys; a tsid key wins as the root so a group's id
+    // does not depend on which members a batch contains.
+    private struct GroupLinks {
+        private var parent: [String: String] = [:]
+
+        mutating func root(of key: String) -> String {
+            guard let next = parent[key], next != key else { return key }
+            let top = root(of: next)
+            parent[key] = top
+            return top
+        }
+
+        mutating func join(_ a: String, _ b: String) {
+            let ra = root(of: a), rb = root(of: b)
+            guard ra != rb else { return }
+            let aWins = ra.hasPrefix("tsid:") != rb.hasPrefix("tsid:") ? ra.hasPrefix("tsid:") : ra < rb
+            if aWins { parent[rb] = ra } else { parent[ra] = rb }
+        }
     }
 
     private static func group(id groupID: String, members: [AirPlayReceiverAdvertisement]) -> Self {
@@ -125,7 +169,8 @@ nonisolated struct DiscoveredAirPlayReceiver: Identifiable, Equatable, Sendable 
         let leader = sorted.first { $0.txt["igl"] == "1" } ?? sorted[0]
         return Self(id: "group:\(groupID)", name: groupName(sorted, leader: leader),
                     modelID: leader.txt["model"], memberNames: sorted.map(\.name),
-                    memberModelIDs: sorted.compactMap { $0.txt["model"] })
+                    memberModelIDs: sorted.compactMap { $0.txt["model"] },
+                    deviceIDs: sorted.compactMap { $0.txt["deviceid"] })
     }
 
     // Members can carry the group name in different languages; the system's
@@ -149,9 +194,12 @@ nonisolated struct DiscoveredAirPlayReceiver: Identifiable, Equatable, Sendable 
     }
 
     // Everything found now, plus previous receivers not yet confirmed gone.
+    // A previous row whose names now belong to a current one (a pair that
+    // formed or split) is replaced at once rather than shown twice.
     static func retaining(_ previous: [Self], in current: [Self]) -> [Self] {
         let found = Set(current.map(\.id))
-        return (current + previous.filter { !found.contains($0.id) })
+        let names = Set(current.flatMap(\.listedNames))
+        return (current + previous.filter { !found.contains($0.id) && names.isDisjoint(with: $0.listedNames) })
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 

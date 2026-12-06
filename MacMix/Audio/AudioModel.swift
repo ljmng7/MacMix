@@ -98,6 +98,74 @@ final class OutputAudioState {
         return receivers.filter { listed.isDisjoint(with: $0.listedNames) }
     }
 
+    struct AirPlayReceiverTap: Equatable {
+        let receiverID: String
+        let date: Date
+        // AirPlay outputs that already existed, so only a new one is attributed.
+        let knownOutputUIDs: Set<String>
+    }
+
+    struct AirPlayOutputLink: Equatable {
+        enum Source: String { case kept, deviceID = "device_id", tap, learned }
+        let receiver: DiscoveredAirPlayReceiver
+        let source: Source
+    }
+
+    static let airPlayTapAttributionWindow: TimeInterval = 60
+
+    // A receiver connected as its own HAL device can carry a generic name such
+    // as "AirPlay" (a HomePod stereo pair on macOS 27, issue #14), so it matches
+    // no Bonjour name: its row stays "not connected" and the output shows the
+    // generic name. Link such an output to a receiver only on evidence: the
+    // receiver's device id in the output's identifiers, a connection started
+    // from MacMix, or the output name such a connection taught before.
+    static func airPlayOutputLinks(devices: [AudioDevice], receivers: [DiscoveredAirPlayReceiver],
+                                   previous: [String: String], tap: AirPlayReceiverTap?,
+                                   learnedNames: [String: String], now: Date) -> [String: AirPlayOutputLink] {
+        let names = Set(receivers.flatMap(\.listedNames))
+        let unnamed = devices.filter {
+            $0.transportType == kAudioDeviceTransportTypeAirPlay && $0.selectedDataSourceIDs == nil
+                && !names.contains($0.name) && !$0.name.components(separatedBy: ", ").contains(where: names.contains)
+        }
+        guard !unnamed.isEmpty, !receivers.isEmpty else { return [:] }
+        let byID = Dictionary(receivers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var links: [String: AirPlayOutputLink] = [:]
+        var used = Set<String>()
+        func link(_ device: AudioDevice, _ receiver: DiscoveredAirPlayReceiver?, _ source: AirPlayOutputLink.Source) {
+            guard links[device.uid] == nil, let receiver, used.insert(receiver.id).inserted else { return }
+            links[device.uid] = AirPlayOutputLink(receiver: receiver, source: source)
+        }
+        func hex(_ text: String) -> String {
+            text.uppercased().filter { $0 != ":" && $0 != "-" }
+        }
+        for device in unnamed { link(device, previous[device.uid].flatMap { byID[$0] }, .kept) }
+        for device in unnamed {
+            let identifiers = hex([device.uid, device.modelUID ?? ""].joined(separator: " "))
+            link(device, receivers.first { receiver in
+                receiver.deviceIDs.contains { let id = hex($0); return id.count >= 6 && identifiers.contains(id) }
+            }, .deviceID)
+        }
+        if let tap, now.timeIntervalSince(tap.date) <= airPlayTapAttributionWindow {
+            let new = unnamed.filter { links[$0.uid] == nil && !tap.knownOutputUIDs.contains($0.uid) }
+            if new.count == 1 { link(new[0], byID[tap.receiverID], .tap) }
+        }
+        for device in unnamed { link(device, learnedNames[device.name].flatMap { byID[$0] }, .learned) }
+        return links
+    }
+
+    // The linked output takes its receiver's name and icon, as in the Sound menu.
+    static func applying(_ links: [String: AirPlayOutputLink], to devices: [AudioDevice]) -> [AudioDevice] {
+        devices.map { device in
+            guard let receiver = links[device.uid]?.receiver else { return device }
+            var linked = AudioDevice(id: device.id, uid: device.uid, name: receiver.name, manufacturer: device.manufacturer,
+                modelUID: device.modelUID, iconName: receiver.symbolName, systemIconURL: nil, systemIcon: nil,
+                transportType: device.transportType, isCurrent: device.isCurrent, volume: device.volume)
+            linked.dataSourceID = device.dataSourceID
+            linked.selectedDataSourceIDs = device.selectedDataSourceIDs
+            return linked
+        }
+    }
+
     var selectionDevices: [AudioDevice] {
         let destinations = Dictionary(grouping: airPlayDestinations, by: \.uid)
         return devices.flatMap { device in
@@ -423,6 +491,9 @@ final class AudioModel: NSObject {
     /// system output, or returns nil when the system picker should open instead.
     /// The task's value is false when the picker should open after all.
     func startAirPlayConnectionThroughControlCenter(_ receiver: DiscoveredAirPlayReceiver) -> Task<Bool, Never>? {
+        // Either path may connect the receiver under a generic output name.
+        airPlayReceiverTap = OutputAudioState.AirPlayReceiverTap(receiverID: receiver.id, date: Date(),
+            knownOutputUIDs: Set(outputState.devices.filter { $0.transportType == kAudioDeviceTransportTypeAirPlay }.map(\.uid)))
         guard connectsThroughControlCenter else { return nil }
         return Task { @MainActor [weak self] in
             await self?.connectAirPlayReceiverThroughControlCenter(receiver) ?? false
@@ -431,7 +502,8 @@ final class AudioModel: NSObject {
 
     private func connectAirPlayReceiverThroughControlCenter(_ receiver: DiscoveredAirPlayReceiver) async -> Bool {
         DiagnosticLog.shared.record("route", "airplay_control_center_requested", fields: [
-            "device": DiagnosticLog.shared.anonymous(receiver.id)])
+            "device": DiagnosticLog.shared.anonymous(receiver.id), "name": DiagnosticLog.shared.anonymous(receiver.name),
+            "members": String(receiver.memberNames.count)])
         let started = Date()
         let result = await ControlCenterAudioOutputSwitcher.selectOutput(named: receiver.name, route: .airPlay)
         switch result {
@@ -611,12 +683,17 @@ final class AudioModel: NSObject {
     private let bluetoothBatteryReader = BluetoothBatteryReader()
     private let nearbyAccessoryScanner = NearbyAudioAccessoryScanner()
     private let airPlayReceiverBrowser = AirPlayReceiverBrowser()
+    private var loggedAirPlayReceiverRows = ""
     private struct PendingAirPlayRoute {
         let receiverNames: [String]
         let app: AudioAppState
         let expiry: Date
     }
     private var pendingAirPlayRoute: PendingAirPlayRoute?
+    private var airPlayReceiverTap: OutputAudioState.AirPlayReceiverTap?
+    private var airPlayOutputLinkIDs: [String: String] = [:]
+    // Generic AirPlay output names mapped to the receiver a connection from MacMix revealed.
+    private static let airPlayOutputNamesKey = "MacMix.AirPlayOutputReceiverIDs"
     private var nearbyConnectionApp: AudioAppState?
     private var nearbyConnectionRestoreOutput: AudioDevice?
     private var controlCenterConnectionAccess = false
@@ -699,7 +776,11 @@ final class AudioModel: NSObject {
         }
         restoreCachedSystemAudioPermissionRequirementState()
         nearbyAccessoryScanner.onChange = { [weak self] in self?.refreshNearbyAccessories() }
-        airPlayReceiverBrowser.onChange = { [weak self] in self?.refreshDiscoveredAirPlayReceivers() }
+        airPlayReceiverBrowser.onChange = { [weak self] in
+            // Receivers can name an AirPlay output that Core Audio leaves generic.
+            self?.refreshOutputState()
+            self?.refreshDiscoveredAirPlayReceivers()
+        }
 
         deviceObserver = CoreAudioDeviceObserver(
             onOutputVolumeChange: { [weak self] in self?.handleOutputVolumeChange() },
@@ -764,9 +845,10 @@ final class AudioModel: NSObject {
         let previousAirPlaySelection = outputState.airPlayDestinations.filter(\.isCurrent).map(\.selectionID).sorted()
         let previousDeviceUIDs = outputState.devices.map(\.uid)
         let previousRoutingSources = outputState.devices.map(\.selectedDataSourceIDs)
-        guard let devices = hardware.devices(for: .output) else {
+        guard let hardwareDevices = hardware.devices(for: .output) else {
             return
         }
+        let devices = linkingAirPlayOutputs(hardwareDevices)
         setOutputDevicesIfChanged(devices)
         let airPlayDestinations = hardware.airPlayDestinations(in: devices)
         if outputState.airPlayDestinations != airPlayDestinations {
@@ -2583,11 +2665,52 @@ final class AudioModel: NSObject {
         applyPendingAirPlayRoute()
     }
 
+    private func linkingAirPlayOutputs(_ devices: [AudioDevice]) -> [AudioDevice] {
+        let learned = defaults.dictionary(forKey: Self.airPlayOutputNamesKey) as? [String: String] ?? [:]
+        let links = OutputAudioState.airPlayOutputLinks(devices: devices, receivers: airPlayReceiverBrowser.receivers,
+            previous: airPlayOutputLinkIDs, tap: airPlayReceiverTap, learnedNames: learned, now: Date())
+        let log = DiagnosticLog.shared
+        for (uid, link) in links where airPlayOutputLinkIDs[uid] != link.receiver.id {
+            log.record("route", "airplay_output_linked", fields: [
+                "device": log.anonymous(uid), "receiver": log.anonymous(link.receiver.id), "source": link.source.rawValue,
+                "outputName": log.anonymous(devices.first { $0.uid == uid }?.name ?? "")])
+        }
+        airPlayOutputLinkIDs = links.mapValues(\.receiver.id)
+        if links.values.contains(where: { $0.source == .tap }) { airPlayReceiverTap = nil }
+        var updated = learned
+        for device in devices {
+            guard let link = links[device.uid], link.source == .tap || link.source == .deviceID else { continue }
+            updated[device.name] = link.receiver.id
+        }
+        if updated != learned { defaults.set(updated, forKey: Self.airPlayOutputNamesKey) }
+        return OutputAudioState.applying(links, to: devices)
+    }
+
     private func refreshDiscoveredAirPlayReceivers() {
         let receivers = outputState.unlistedAirPlayReceivers(airPlayReceiverBrowser.receivers)
+        logAirPlayReceiverRows(receivers)
         guard outputState.discoveredAirPlayReceivers != receivers else { return }
         outputState.discoveredAirPlayReceivers = receivers
         outputState.recordRowOrder()
+    }
+
+    // Rows hide only when a Core Audio output carries a receiver's name, so
+    // record the AirPlay output names they were compared with whenever either side changes.
+    private func logAirPlayReceiverRows(_ shown: [DiscoveredAirPlayReceiver]) {
+        let all = airPlayReceiverBrowser.receivers
+        guard !all.isEmpty || !loggedAirPlayReceiverRows.isEmpty else { return }
+        let log = DiagnosticLog.shared
+        let outputs = (outputState.devices + outputState.airPlayDestinations)
+            .filter { $0.transportType == kAudioDeviceTransportTypeAirPlay }
+            .map { "\(log.anonymous($0.name))\($0.dataSourceID == nil ? "" : ":source")\($0.isCurrent ? ":current" : "")" }
+            .joined(separator: ", ")
+        let fields = ["shown": AirPlayReceiverBrowser.summary(shown),
+                      "hidden": AirPlayReceiverBrowser.summary(all.filter { !shown.contains($0) }),
+                      "airPlayOutputs": outputs]
+        let key = fields.sorted { $0.key < $1.key }.map(\.value).joined(separator: "|")
+        guard key != loggedAirPlayReceiverRows else { return }
+        loggedAirPlayReceiverRows = key
+        log.record("route", "airplay_receiver_rows_changed", fields: fields)
     }
 
     // MARK: Nearby Bluetooth headphones

@@ -67,6 +67,7 @@ struct AirPlayRoutePicker: NSViewRepresentable {
 
         func routePickerViewWillBeginPresentingRoutes(_ routePickerView: AVRoutePickerView) {
             controller.isOpen = true
+            DiagnosticLog.shared.record("route", "airplay_picker_presented")
             onPresent()
             NotificationCenter.default.post(name: .airPlayRoutePickerPresentationChanged, object: true)
         }
@@ -74,6 +75,7 @@ struct AirPlayRoutePicker: NSViewRepresentable {
         func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) {
             controller.isOpen = false
             controller.closedAt = Date()
+            DiagnosticLog.shared.record("route", "airplay_picker_closed")
             NotificationCenter.default.post(name: .airPlayRoutePickerPresentationChanged, object: false)
         }
     }

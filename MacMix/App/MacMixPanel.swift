@@ -2421,7 +2421,11 @@ struct AirPlayReceiverRow: View {
 
     private func connect() {
         guard !isConnecting else { return }
-        guard let connection = startControlCenterConnection(receiver) else {
+        let connection = startControlCenterConnection(receiver)
+        DiagnosticLog.shared.record("route", "airplay_receiver_tapped", fields: [
+            "device": DiagnosticLog.shared.anonymous(receiver.id), "members": String(receiver.memberNames.count),
+            "path": connection == nil ? "picker" : "control_center"])
+        guard let connection else {
             picker.toggle()
             return
         }

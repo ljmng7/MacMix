@@ -331,6 +331,93 @@ nonisolated func MacMixAudioIOContextSetDestinationMask(_ context: Int, _ index:
             member("Right", id: "2", model: "AudioAccessory1,1", gid: "P", igl: "0", pgmid: "2", gpn: nil),
         ], excludingName: nil)
         precondition(pair.map(\.name) == ["Left"] && pair[0].symbolName == "homepod.2", "Without a group name, the leader names the pair")
+
+        // issue #14: a HomePod mini stereo pair keeps one gid per speaker and shares only tsid.
+        func paired(_ name: String, id: String, gid: String, tsid: String?, igl: String) -> AirPlayReceiverAdvertisement {
+            let base = member(name, id: id, model: "AudioAccessory5,1", gid: gid, igl: igl, pgmid: nil, gpn: "Bedroom")
+            return AirPlayReceiverAdvertisement(name: name, txt: base.txt.merging(["tsid": tsid].compactMapValues { $0 }) { $1 })
+        }
+        let pairLeft = paired("Bedroom", id: "A1", gid: "G-A1", tsid: "T7", igl: "1")
+        let pairRight = paired("Bedroom (2)", id: "B2", gid: "G-B2", tsid: "T7", igl: "0")
+        let stereo = DiscoveredAirPlayReceiver.receivers(from: [pairLeft, pairRight, pairRight, mini], excludingName: nil)
+        precondition(stereo.map(\.name) == ["Bedroom", "Mac mini"], "A stereo pair with separate gids forms one entry")
+        precondition(stereo[0].id == "group:tsid:T7" && stereo[0].memberNames.sorted() == ["Bedroom", "Bedroom (2)"]
+            && stereo[0].symbolName == "homepod.mini.2")
+        let halfPair = DiscoveredAirPlayReceiver.receivers(from: [pairRight], excludingName: nil)
+        precondition(halfPair.map(\.id) == ["group:tsid:T7"], "One speaker of the pair already carries the pair's id")
+        let mixed = DiscoveredAirPlayReceiver.receivers(from: [
+            paired("Den", id: "C3", gid: "G-C", tsid: "T9", igl: "1"),
+            paired("Den (2)", id: "D4", gid: "G-C", tsid: nil, igl: "0"),
+        ], excludingName: nil)
+        precondition(mixed.map(\.id) == ["group:tsid:T9"] && mixed[0].memberNames.count == 2,
+            "A member without tsid joins its group through the shared gid")
+        let solo = DiscoveredAirPlayReceiver.receivers(from: [
+            paired("Hall", id: "E5", gid: "G-E", tsid: "T1", igl: "0"),
+        ].map { AirPlayReceiverAdvertisement(name: $0.name, txt: $0.txt.merging(["gcgl": "0"]) { $1 }) }, excludingName: nil)
+        precondition(solo.map(\.id) == ["E5"], "A receiver outside any group stays on its own despite a tsid")
+        let unled = DiscoveredAirPlayReceiver.receivers(from: [pairLeft, pairRight].map {
+            AirPlayReceiverAdvertisement(name: $0.name, txt: $0.txt.merging(["gcgl": "0"]) { $1 })
+        }, excludingName: nil)
+        precondition(unled.map(\.id) == ["group:tsid:T7"] && unled[0].memberNames.count == 2,
+            "A connecting pair that drops gcgl still shares its tsid")
+        let split = DiscoveredAirPlayReceiver.receivers(from: [pairLeft, pairRight].map {
+            AirPlayReceiverAdvertisement(name: $0.name, txt: $0.txt.filter { $0.key != "tsid" && $0.key != "gcgl" })
+        }, excludingName: nil)
+        precondition(split.count == 2, "Members without any shared key are listed on their own")
+        precondition(DiscoveredAirPlayReceiver.retaining(split, in: stereo).map(\.name) == ["Bedroom", "Mac mini"],
+            "Rows of members that formed a pair are replaced at once")
+        precondition(DiscoveredAirPlayReceiver.retaining(stereo, in: split).map(\.name) == ["Bedroom", "Bedroom (2)", "Mac mini"],
+            "A pair that split is replaced by its members, keeping unrelated receivers until confirmed gone")
+        precondition(stereo[0].deviceIDs.sorted() == ["A1", "B2"] && solo[0].deviceIDs == ["E5"])
+
+        // issue #14: macOS 27 publishes a connected stereo pair as one HAL output named "AirPlay".
+        var generic = device(name: "AirPlay", current: true)
+        let now = Date()
+        func links(_ devices: [AudioDevice], previous: [String: String] = [:],
+                   tap: OutputAudioState.AirPlayReceiverTap? = nil, learned: [String: String] = [:],
+                   at date: Date = now) -> [String: OutputAudioState.AirPlayOutputLink] {
+            OutputAudioState.airPlayOutputLinks(devices: devices, receivers: stereo, previous: previous,
+                tap: tap, learnedNames: learned, now: date)
+        }
+        precondition(links([generic]).isEmpty, "Without evidence a generic output stays unlinked")
+        let tap = OutputAudioState.AirPlayReceiverTap(receiverID: "group:tsid:T7", date: now, knownOutputUIDs: [])
+        precondition(links([generic], tap: tap)["airplay-hal"] == .init(receiver: stereo[0], source: .tap),
+            "An output that appears after a tap in MacMix belongs to the tapped receiver")
+        precondition(links([generic], tap: tap, at: now.addingTimeInterval(61)).isEmpty, "An old tap explains nothing")
+        let staleTap = OutputAudioState.AirPlayReceiverTap(receiverID: "group:tsid:T7", date: now, knownOutputUIDs: ["airplay-hal"])
+        precondition(links([generic], tap: staleTap).isEmpty, "An output that existed before the tap is not attributed to it")
+        precondition(links([generic], learned: ["AirPlay": "group:tsid:T7"])["airplay-hal"]?.source == .learned,
+            "A learned generic name links later connections made elsewhere")
+        precondition(links([generic], learned: ["AirPlay": "group:tsid:GONE"]).isEmpty, "A learned receiver must be present")
+        precondition(links([generic], previous: ["airplay-hal": "group:tsid:T7"])["airplay-hal"]?.source == .kept)
+        let byID = AudioDevice(id: 100, uid: "AirPlay:b2-1234", name: "AirPlay", manufacturer: nil, modelUID: nil,
+            iconName: "airplayaudio", systemIconURL: nil, systemIcon: nil,
+            transportType: kAudioDeviceTransportTypeAirPlay, isCurrent: true, volume: 0.5)
+        precondition(links([byID]).isEmpty, "Device ids shorter than a MAC fragment are ignored")
+        let macPair = DiscoveredAirPlayReceiver.receivers(from: [
+            paired("Bedroom", id: "AA:BB:CC:DD:EE:01", gid: "G1", tsid: "T8", igl: "1"),
+            paired("Bedroom (2)", id: "AA:BB:CC:DD:EE:02", gid: "G2", tsid: "T8", igl: "0"),
+        ], excludingName: nil)
+        let macOutput = AudioDevice(id: 100, uid: "aabbccddee02-airplay", name: "AirPlay", manufacturer: nil, modelUID: nil,
+            iconName: "airplayaudio", systemIconURL: nil, systemIcon: nil,
+            transportType: kAudioDeviceTransportTypeAirPlay, isCurrent: true, volume: 0.5)
+        precondition(OutputAudioState.airPlayOutputLinks(devices: [macOutput], receivers: macPair, previous: [:], tap: nil,
+            learnedNames: [:], now: now)["aabbccddee02-airplay"]?.source == .deviceID, "A member's device id in the UID links the output")
+        let named = device(name: "Bedroom", current: true)
+        precondition(links([named], tap: tap).isEmpty, "An output already named after a receiver needs no link")
+        generic.selectedDataSourceIDs = []
+        precondition(links([generic], tap: tap).isEmpty, "A data-source AirPlay output is not a receiver's own device")
+        generic.selectedDataSourceIDs = nil
+        let speakers = AudioDevice(id: 101, uid: "speakers", name: "Speakers", manufacturer: nil, modelUID: nil,
+            iconName: "hifispeaker", systemIconURL: nil, systemIcon: nil, transportType: nil, isCurrent: false, volume: 0.5)
+        let renamed = OutputAudioState.applying(links([generic, speakers], tap: tap), to: [generic, speakers])
+        precondition(renamed.map(\.name) == ["Bedroom", "Speakers"] && renamed[0].iconName == "homepod.mini.2"
+            && renamed[0].uid == "airplay-hal" && renamed[0].isCurrent, "The linked output shows the receiver's name and icon")
+        let linkedState = OutputAudioState()
+        linkedState.devices = renamed
+        precondition(linkedState.unlistedAirPlayReceivers(stereo).map(\.name) == ["Mac mini"],
+            "The linked receiver's row is no longer offered as not connected")
+
         let theaterState = OutputAudioState()
         theaterState.devices = [device(name: "HomePod-L", current: true)]
         precondition(theaterState.unlistedAirPlayReceivers(theater).map(\.name) == ["Mac mini"],

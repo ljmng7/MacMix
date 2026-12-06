@@ -19,6 +19,7 @@ final class AirPlayReceiverBrowser {
     private var browser: NWBrowser?
     private var latestReceivers: [DiscoveredAirPlayReceiver] = []
     private var removalTask: Task<Void, Never>?
+    private var loggedAdvertisements = ""
     // A new browser's first batch can omit services that follow milliseconds later.
     private let removalDelay: Duration = .seconds(5)
 
@@ -52,6 +53,7 @@ final class AirPlayReceiverBrowser {
     private func update(_ advertisements: [AirPlayReceiverAdvertisement]) {
         let computerName = SCDynamicStoreCopyComputerName(nil, nil) as String?
         latestReceivers = DiscoveredAirPlayReceiver.receivers(from: advertisements, excludingName: computerName)
+        logAdvertisements(advertisements)
         let retained = DiscoveredAirPlayReceiver.retaining(receivers, in: latestReceivers)
         publish(retained)
         removalTask?.cancel()
@@ -67,7 +69,36 @@ final class AirPlayReceiverBrowser {
     private func publish(_ receivers: [DiscoveredAirPlayReceiver]) {
         guard receivers != self.receivers else { return }
         self.receivers = receivers
+        DiagnosticLog.shared.record("route", "airplay_receivers_published", fields: [
+            "receivers": Self.summary(receivers)])
         onChange?()
+    }
+
+    // Grouping keys change while a group connects; record them so a split or a
+    // duplicate row can be traced. Names and ids are anonymous per launch.
+    private func logAdvertisements(_ advertisements: [AirPlayReceiverAdvertisement]) {
+        let log = DiagnosticLog.shared
+        let lines = Set(advertisements.map { ad -> String in
+            let txt = ad.txt
+            func anon(_ key: String) -> String { txt[key].map { log.anonymous($0) } ?? "-" }
+            return "\(log.anonymous(ad.name)) dev=\(anon("deviceid")) model=\(txt["model"] ?? "-")"
+                + " gcgl=\(txt["gcgl"] ?? "-") igl=\(txt["igl"] ?? "-") pgmid=\(txt["pgmid"] ?? "-")"
+                + " gid=\(anon("gid")) tsid=\(anon("tsid")) gpn=\(anon("gpn"))"
+                + " flags=\(txt["flags"] ?? "-")"
+        }).sorted().joined(separator: "; ")
+        guard lines != loggedAdvertisements else { return }
+        loggedAdvertisements = lines
+        log.record("route", "airplay_advertisements_changed", fields: [
+            "count": String(advertisements.count), "advertisements": lines,
+            "receivers": Self.summary(latestReceivers)])
+    }
+
+    static func summary(_ receivers: [DiscoveredAirPlayReceiver]) -> String {
+        let log = DiagnosticLog.shared
+        return receivers.map { receiver in
+            let names = receiver.listedNames.map { log.anonymous($0) }.joined(separator: "+")
+            return "\(log.anonymous(receiver.id))[\(names)]"
+        }.joined(separator: ", ")
     }
 
     private nonisolated static func advertisement(_ result: NWBrowser.Result) -> AirPlayReceiverAdvertisement? {
