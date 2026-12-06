@@ -18,9 +18,15 @@ struct NowPlayingMarqueeText: View {
     private static let pointsPerSecond: CGFloat = 30
     private static let pause: Duration = .milliseconds(2500)
 
+    /// Brief ramps at both ends, as in the live activity, around a steady glide.
+    private static let glideCurve = UnitCurve.bezier(
+        startControlPoint: UnitPoint(x: 0.12, y: 0), endControlPoint: UnitPoint(x: 0.88, y: 1)
+    )
+
     @State private var textWidth: CGFloat = 0
     @State private var availableWidth: CGFloat = 0
-    @State private var offset: CGFloat = 0
+    /// When the current glide began; nil while the line rests at its start.
+    @State private var glideStart: Date?
 
     let text: String
     let font: Font
@@ -38,20 +44,29 @@ struct NowPlayingMarqueeText: View {
         scrolls && textWidth > availableWidth + 0.5
     }
 
+    /// The travel depends only on the text, so the line keeps gliding while the space
+    /// around it changes, as when the Now Playing card expands or collapses.
     private var scrollKey: [CGFloat] {
-        [isScrolling ? 1 : 0, textWidth, availableWidth, isExplicit ? 1 : 0]
+        [isScrolling ? 1 : 0, textWidth, isExplicit ? 1 : 0]
     }
 
+    private var distance: CGFloat { textWidth + Self.gap }
+    private var glideDuration: Double { Double(distance / Self.pointsPerSecond) }
+
     var body: some View {
-        NowPlayingMarqueeTrack(
-            offset: offset,
-            text: text,
-            font: font,
-            isExplicit: isExplicit,
-            showsSecondCopy: isScrolling,
-            onTextWidth: { textWidth = $0 },
-            onAvailableWidth: { availableWidth = $0 }
-        )
+        // The offset is worked out from the clock rather than animated, so restarting
+        // never leaves an earlier glide running on top of the new one.
+        TimelineView(.animation(paused: glideStart == nil)) { context in
+            NowPlayingMarqueeTrack(
+                offset: offset(at: context.date),
+                text: text,
+                font: font,
+                isExplicit: isExplicit,
+                showsSecondCopy: isScrolling,
+                onTextWidth: { textWidth = $0 },
+                onAvailableWidth: { availableWidth = $0 }
+            )
+        }
         .task(id: scrollKey) {
             await scroll()
         }
@@ -59,35 +74,32 @@ struct NowPlayingMarqueeText: View {
         .accessibilityLabel(Text(verbatim: text))
     }
 
+    private func offset(at date: Date) -> CGFloat {
+        guard isScrolling, let glideStart else { return 0 }
+        let progress = min(max(date.timeIntervalSince(glideStart) / glideDuration, 0), 1)
+        return -distance * Self.glideCurve.value(at: progress)
+    }
+
     private func scroll() async {
-        withTransaction(Transaction(animation: nil)) {
-            offset = 0
-        }
+        glideStart = nil
         guard isScrolling else { return }
-        let distance = textWidth + Self.gap
-        let duration = Double(distance / Self.pointsPerSecond)
         while !Task.isCancelled {
             try? await Task.sleep(for: Self.pause)
             guard !Task.isCancelled else { return }
-            // Brief ramps at both ends, as in the live activity, around a steady glide.
-            withAnimation(.timingCurve(0.12, 0, 0.88, 1, duration: duration)) {
-                offset = -distance
-            }
-            try? await Task.sleep(for: .seconds(duration))
+            glideStart = Date()
+            try? await Task.sleep(for: .seconds(glideDuration))
             guard !Task.isCancelled else { return }
             // The second copy now sits where the first began, so the jump back is invisible.
-            withTransaction(Transaction(animation: nil)) {
-                offset = 0
-            }
+            glideStart = nil
         }
     }
 }
 
-/// The moving part of `NowPlayingMarqueeText`, redrawn on every animation frame so the
+/// The moving part of `NowPlayingMarqueeText`, redrawn on every frame of a glide so the
 /// leading fade can follow the scroll: it grows over the first `fadeWidth` of travel and
 /// shrinks over the last, while only the gap between the copies passes under it. At
 /// rest the text's first letter is never faded.
-private struct NowPlayingMarqueeTrack: View, Animatable {
+private struct NowPlayingMarqueeTrack: View {
     var offset: CGFloat
     let text: String
     let font: Font
@@ -97,11 +109,6 @@ private struct NowPlayingMarqueeTrack: View, Animatable {
     let onAvailableWidth: (CGFloat) -> Void
 
     @State private var textWidth: CGFloat = 0
-
-    var animatableData: CGFloat {
-        get { offset }
-        set { offset = newValue }
-    }
 
     private var leadingFadeWidth: CGFloat {
         guard showsSecondCopy else { return 0 }
