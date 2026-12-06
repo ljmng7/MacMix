@@ -246,7 +246,7 @@ final class VolumeGlyphLayer: CALayer {
 
     private func apply(_ level: Level, from previous: Level?, animated: Bool) {
         let values = Self.values(for: level)
-        let previousValues = previous.map(Self.values(for:)) ?? [:]
+        let previousValues = previous.map { Self.values(for: $0) } ?? [:]
         // Like the package's controller, run both the transition out of the old state and
         // the one into the new; the latter wins where both name a property.
         let timings = (previous.map { Self.timings(from: $0) } ?? [:])
