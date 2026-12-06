@@ -26,11 +26,6 @@ enum PanelExpansionTiming {
 struct PanelExpansionTransition<Key: Hashable>: Equatable {
     let from: [Key: Double]
     let to: Key?
-    let start: Date
-
-    func progress(at date: Date) -> [Key: Double] {
-        progress(after: PanelExpansionTiming.progress(after: date.timeIntervalSince(start)))
-    }
 
     /// The progress of every expansion that is not closed, `fraction` of the
     /// way along the curve.
@@ -64,11 +59,8 @@ private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
     /// Gets the progress of each expansion that is not closed.
     @ViewBuilder let content: (_ progress: [Key: Double]) -> Content
 
-    /// The state the last transition finished in. The first update after a
-    /// toggle still draws this state, before the transition starts, so nothing
-    /// jumps to the far end for a frame.
-    @State private var settled: Key?
-    @State private var transition: PanelExpansionTransition<Key>?
+    /// The progress currently drawn. Without motion it still follows `expanded`,
+    /// so a transition after Reduce Motion is turned off starts from the right place.
     @State private var displayedProgress: [Key: Double]
 
     init(expanded: Key?, animates: Bool = true,
@@ -76,7 +68,6 @@ private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
         self.expanded = expanded
         self.animates = animates
         self.content = content
-        _settled = State(initialValue: expanded)
         _displayedProgress = State(initialValue: expanded.map { [$0: 1] } ?? [:])
     }
 
@@ -88,13 +79,9 @@ private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
                     var noAnimation = Transaction()
                     noAnimation.disablesAnimations = true
                     withTransaction(noAnimation) {
-                        settled = expanded
-                        transition = nil
                         displayedProgress = expanded.map { [$0: 1] } ?? [:]
                     }
                 }
-        } else if #available(macOS 26.0, *) {
-            timeline
         } else {
             let target = expanded
             let from = displayedProgress
@@ -104,7 +91,7 @@ private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
                         // The link keeps the first closure it gets, so `from`
                         // is the progress when this transition began.
                         PanelDisplayLink { fraction in
-                            let transition = PanelExpansionTransition(from: from, to: target, start: .distantPast)
+                            let transition = PanelExpansionTransition(from: from, to: target)
                             var noAnimation = Transaction(animation: nil)
                             noAnimation.disablesAnimations = true
                             withTransaction(noAnimation) {
@@ -118,90 +105,80 @@ private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
                 }
         }
     }
-
-    private var timeline: some View {
-        TimelineView(.animation(paused: transition == nil)) { context in
-            content(progress(at: context.date))
-        }
-        .onChange(of: expanded) { _, expanded in
-            let now = Date()
-            // Reversing mid-way starts from where each edge is now.
-            let from = progress(at: now)
-            var noAnimation = Transaction()
-            noAnimation.disablesAnimations = true
-            withTransaction(noAnimation) {
-                transition = PanelExpansionTransition(from: from, to: expanded, start: now)
-            }
-        }
-        .task(id: transition) {
-            guard let transition else { return }
-            try? await Task.sleep(for: .seconds(PanelExpansionTiming.settleDuration))
-            guard !Task.isCancelled, self.transition == transition else { return }
-            var noAnimation = Transaction()
-            noAnimation.disablesAnimations = true
-            withTransaction(noAnimation) {
-                settled = transition.to
-                self.transition = nil
-            }
-        }
-    }
-
-    private func progress(at date: Date) -> [Key: Double] {
-        if let transition { return transition.progress(at: date) }
-        return settled.map { [$0: 1] } ?? [:]
-    }
 }
 
-/// On older systems the hosting window resizes synchronously with each layout.
-/// Start timing on its display's first refresh, after the reveal has been mounted.
-/// Reports how far along `PanelExpansionTiming` the transition is.
+/// Drives the transition on the hosting window's display link so every step
+/// aligns with the screen's native refresh rate (including 120 Hz ProMotion)
+/// and cold layout work cannot steal time from the opening frames.
 private struct PanelDisplayLink: NSViewRepresentable {
     let update: (_ fraction: Double) -> Void
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        context.coordinator.start(in: view)
+    func makeNSView(context: Context) -> HostView {
+        let view = HostView()
+        let coordinator = context.coordinator
+        view.onMoveToWindow = { [weak coordinator] windowView in
+            coordinator?.attach(to: windowView)
+        }
         return view
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
-    func updateNSView(_ view: NSView, context: Context) {}
+    func updateNSView(_ view: HostView, context: Context) {}
 
-    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+    static func dismantleNSView(_ view: HostView, coordinator: Coordinator) {
+        view.onMoveToWindow = nil
         coordinator.stop()
+    }
+
+    final class HostView: NSView {
+        var onMoveToWindow: ((NSView) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            onMoveToWindow?(self)
+        }
     }
 
     @MainActor
     final class Coordinator: NSObject {
         let transition: PanelDisplayLink
         private var link: CADisplayLink?
+        private weak var attachedWindow: NSWindow?
         private var previousFrame: CFTimeInterval?
         private var elapsed: CFTimeInterval = 0
+        private var isStopped = false
 
         init(_ transition: PanelDisplayLink) { self.transition = transition }
 
-        func start(in view: NSView) {
+        func attach(to view: NSView) {
+            guard !isStopped, let window = view.window else { return }
+            guard attachedWindow !== window || link == nil else { return }
+            link?.invalidate()
+            attachedWindow = window
             let link = view.displayLink(target: self, selector: #selector(tick(_:)))
             self.link = link
             link.add(to: .main, forMode: .common)
         }
 
         @objc private func tick(_ link: CADisplayLink) {
+            guard !isStopped else { return }
             let frame = link.targetTimestamp
-            defer { previousFrame = frame }
-            guard let previousFrame else { return }
+            let stepLimit: CFTimeInterval = 1.0 / 30
             // A cold EQ layout can occupy several refreshes. Counting that stall
             // as motion skips the opening rows on the first frame that is drawn.
-            let interval = min(frame - link.timestamp, 1.0 / 30)
-            elapsed += max(0, min(frame - previousFrame, interval))
+            let step = previousFrame.map { frame - $0 } ?? (frame - link.timestamp)
+            elapsed += max(0, min(step, stepLimit))
+            previousFrame = frame
             let fraction = PanelExpansionTiming.progress(after: elapsed)
             if fraction == 1 { stop() }
             transition.update(fraction)
         }
 
         func stop() {
+            isStopped = true
             link?.invalidate()
             link = nil
+            attachedWindow = nil
         }
     }
 }
@@ -260,8 +237,7 @@ struct PanelReveal<Content: View, Background: View>: View {
     }
 
     private var mountsBeforeFirstFrame: Bool {
-        if #available(macOS 26.0, *) { return false }
-        return isExpanded
+        isExpanded
     }
 }
 

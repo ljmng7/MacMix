@@ -149,12 +149,11 @@ final class MenuBarPanelCoordinator {
     /// MenuBarExtra applies a new panel height to the window from a run loop
     /// observer that runs after SwiftUI has committed the content for it, so a
     /// screen refresh can land between the two and show the content a frame
-    /// ahead of the window: before macOS 26 the panel twitches as its height
-    /// animates. Resizing the window here, while SwiftUI is still laying out that
-    /// content, puts both in the same commit and leaves MenuBarExtra nothing to
-    /// change.
+    /// ahead of the window, making the panel twitch (and its glass/shadow trail
+    /// on collapse) as its height animates. Resizing the window here, while
+    /// SwiftUI is laying out that content, puts both in the same commit and
+    /// leaves MenuBarExtra nothing to change.
     func panelHeightDidChange(_ height: CGFloat) {
-        if #available(macOS 26.0, *) { return }
         guard let window = panelWindow, window.isVisible, height > 0 else { return }
         let content = window.contentRect(forFrameRect: window.frame)
         guard abs(content.height - height) >= 0.5 else { return }
@@ -229,7 +228,10 @@ final class MenuBarPanelCoordinator {
     private func observeGeometry(of window: NSWindow, trigger: String) -> [NSObjectProtocol] {
         [NSWindow.didMoveNotification, NSWindow.didResizeNotification].map { name in
             NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.alignPanelToStatusItem(trigger: trigger) }
+                MainActor.assumeIsolated {
+                    guard let self, !self.isApplyingPanelHeight else { return }
+                    self.alignPanelToStatusItem(trigger: trigger)
+                }
             }
         }
     }
