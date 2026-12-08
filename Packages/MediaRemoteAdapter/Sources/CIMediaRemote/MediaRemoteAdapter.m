@@ -22,6 +22,14 @@ typedef void (^ObjectCompletion)(id value);
 typedef void (^PlaybackStateCompletion)(unsigned int state);
 typedef void (^IsPlayingCompletion)(BOOL isPlaying);
 
+@interface NSObject (MacMixMediaRemotePrivate)
+- (instancetype)initWithPlayerPath:(id)playerPath;
+- (instancetype)initWithData:(NSData *)data;
+- (instancetype)initWithOrigin:(id)origin
+              bundleIdentifier:(NSString *)bundleIdentifier
+                        player:(id)player;
+@end
+
 static dispatch_queue_t gQueue;
 static CFRunLoopRef gRunLoop;
 static dispatch_source_t gParentMonitor;
@@ -36,7 +44,9 @@ static NSMutableDictionary<NSString *, NSNumber *> *gLatestUpdateSequences;
 static NSMutableDictionary<NSString *, NSNumber *> *gMissingInfoCounts;
 static NSMutableDictionary<NSString *, NSString *> *gArtworkSignatures;
 static NSMutableDictionary<NSString *, NSString *> *gDesiredArtworkSignatures;
+static NSMutableDictionary<NSString *, NSDictionary *> *gLastEmittedPayloads;
 static NSMutableSet<NSString *> *gArtworkRequestsInFlight;
+static BOOL gRefreshPaused;
 static pid_t gParentPID;
 
 static id sendObject0(id receiver, NSString *selectorName) {
@@ -44,22 +54,6 @@ static id sendObject0(id receiver, NSString *selectorName) {
     SEL selector = NSSelectorFromString(selectorName);
     if (![receiver respondsToSelector:selector]) return nil;
     return ((id (*)(id, SEL))objc_msgSend)(receiver, selector);
-}
-
-static id sendObject1(id receiver, NSString *selectorName, id argument) {
-    if (receiver == nil) return nil;
-    SEL selector = NSSelectorFromString(selectorName);
-    if (![receiver respondsToSelector:selector]) return nil;
-    return ((id (*)(id, SEL, id))objc_msgSend)(receiver, selector, argument);
-}
-
-static id sendObject3(id receiver, NSString *selectorName, id first, id second,
-                      id third) {
-    if (receiver == nil) return nil;
-    SEL selector = NSSelectorFromString(selectorName);
-    if (![receiver respondsToSelector:selector]) return nil;
-    return ((id (*)(id, SEL, id, id, id))objc_msgSend)(receiver, selector,
-                                                       first, second, third);
 }
 
 static int sendInt0(id receiver, NSString *selectorName) {
@@ -192,16 +186,22 @@ static BOOL pathIsCurrent(id path) {
 
 static id requestForPath(id path) {
     Class requestClass = NSClassFromString(@"MRNowPlayingRequest");
-    id allocated = sendObject0(requestClass, @"alloc");
-    return sendObject1(allocated, @"initWithPlayerPath:", path);
+    id allocated = [requestClass alloc];
+    if (![allocated respondsToSelector:@selector(initWithPlayerPath:)]) {
+        return nil;
+    }
+    return [allocated initWithPlayerPath:path];
 }
 
 static id playerPathFromDataString(NSString *encoded) {
     NSData *data = [[NSData alloc] initWithBase64EncodedString:encoded options:0];
     if (data.length == 0) return nil;
     Class pathClass = NSClassFromString(@"MRPlayerPath");
-    id allocated = sendObject0(pathClass, @"alloc");
-    return sendObject1(allocated, @"initWithData:", data);
+    id allocated = [pathClass alloc];
+    if (![allocated respondsToSelector:@selector(initWithData:)]) {
+        return nil;
+    }
+    return [allocated initWithData:data];
 }
 
 static NSString *stringFromBase64(NSString *encoded) {
@@ -210,7 +210,8 @@ static NSString *stringFromBase64(NSString *encoded) {
     return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
 }
 
-static NSMutableDictionary *convertedInformation(NSDictionary *information) {
+static NSMutableDictionary *convertedInformation(NSDictionary *information,
+                                                 BOOL includeArtwork) {
     NSMutableDictionary *payload = [NSMutableDictionary dictionary];
     void (^copyValue)(NSString *, NSString *) =
         ^(NSString *targetKey, NSString *sourceKey) {
@@ -239,11 +240,13 @@ static NSMutableDictionary *convertedInformation(NSDictionary *information) {
             ? @YES
             : @NO;
 
-    NSData *artwork =
-        information[(__bridge NSString *)kMRMediaRemoteNowPlayingInfoArtworkData];
-    if ([artwork isKindOfClass:NSData.class] && artwork.length > 0) {
-        payload[kArtworkDataBase64] =
-            [artwork base64EncodedStringWithOptions:0];
+    if (includeArtwork) {
+        NSData *artwork =
+            information[(__bridge NSString *)kMRMediaRemoteNowPlayingInfoArtworkData];
+        if ([artwork isKindOfClass:NSData.class] && artwork.length > 0) {
+            payload[kArtworkDataBase64] =
+                [artwork base64EncodedStringWithOptions:0];
+        }
     }
 
     NSNumber *duration =
@@ -367,6 +370,7 @@ static void emitRemoval(NSString *identifier) {
     [gMissingInfoCounts removeObjectForKey:identifier];
     [gArtworkSignatures removeObjectForKey:identifier];
     [gDesiredArtworkSignatures removeObjectForKey:identifier];
+    [gLastEmittedPayloads removeObjectForKey:identifier];
 }
 
 static void emitRemovalIfPathIsCurrent(id path, NSString *identifier) {
@@ -407,7 +411,11 @@ static void emitPath(id path) {
       requestIsPlaying(request, ^(BOOL isPlaying) {
         if (gLatestUpdateSequences[identifier].unsignedIntegerValue !=
             updateSequence) return;
-        NSMutableDictionary *payload = convertedInformation(information);
+        NSString *signature = artworkSignature(information);
+        BOOL needsArtwork = signature.length > 0 &&
+            ![gArtworkSignatures[identifier] isEqualToString:signature];
+        NSMutableDictionary *payload =
+            convertedInformation(information, needsArtwork);
         payload[kSessionIdentifier] = identifier;
         payload[kPlayerPathDataBase64] =
             [pathData(path) base64EncodedStringWithOptions:0];
@@ -437,12 +445,22 @@ static void emitPath(id path) {
             payload[kApplicationName] = applicationName;
         }
 
-        NSString *signature = artworkSignature(information);
         gDesiredArtworkSignatures[identifier] = signature;
-        if ([gArtworkSignatures[identifier] isEqualToString:signature]) {
-            [payload removeObjectForKey:kArtworkDataBase64];
+        BOOL hasEmbeddedArtwork = payload[kArtworkDataBase64] != nil;
+        if (hasEmbeddedArtwork && signature.length > 0) {
+            gArtworkSignatures[identifier] = signature;
         }
-        printDictionary(payload);
+        NSDictionary *comparablePayload = payload;
+        if (hasEmbeddedArtwork) {
+            NSMutableDictionary *copy = payload.mutableCopy;
+            [copy removeObjectForKey:kArtworkDataBase64];
+            comparablePayload = copy;
+        }
+        if (hasEmbeddedArtwork ||
+            ![gLastEmittedPayloads[identifier] isEqualToDictionary:comparablePayload]) {
+            gLastEmittedPayloads[identifier] = comparablePayload;
+            printDictionary(payload);
+        }
         requestAndEmitArtwork(request, path, identifier, signature, payload);
       });
     });
@@ -465,9 +483,10 @@ static void discoverApplication(NSRunningApplication *application) {
     Class pathClass = NSClassFromString(@"MRPlayerPath");
     id origin = sendObject0(originClass, @"localOrigin");
     id player = sendObject0(playerClass, @"defaultPlayer");
-    id allocated = sendObject0(pathClass, @"alloc");
-    id candidate = sendObject3(allocated,
-        @"initWithOrigin:bundleIdentifier:player:", origin, bundle, player);
+    id allocated = [pathClass alloc];
+    id candidate = [allocated respondsToSelector:@selector(initWithOrigin:bundleIdentifier:player:)]
+        ? [allocated initWithOrigin:origin bundleIdentifier:bundle player:player]
+        : nil;
     resolveAndEmitPath(candidate);
 }
 
@@ -549,6 +568,17 @@ static NSArray<NSString *> *commandParts(NSString *line) {
     return parts;
 }
 
+static void setPeriodicRefreshPaused(BOOL paused) {
+    if (gRefreshTimer == nil || gRefreshPaused == paused) return;
+    gRefreshPaused = paused;
+    if (paused) {
+        dispatch_suspend(gRefreshTimer);
+    } else {
+        dispatch_resume(gRefreshTimer);
+        refreshCurrentAndKnownPaths();
+    }
+}
+
 static void executeInlineCommand(NSString *line) {
     NSArray<NSString *> *parts = commandParts(line);
     if (parts.count == 0) return;
@@ -581,8 +611,13 @@ static void executeInlineCommand(NSString *line) {
             printErr(@"Missing elapsed time for set_time");
         }
     } else if ([name isEqualToString:@"refresh_all"]) {
+        [gLastEmittedPayloads removeAllObjects];
         refreshKnownPaths();
         discoverRunningApplications();
+    } else if ([name isEqualToString:@"pause_refresh"]) {
+        setPeriodicRefreshPaused(YES);
+    } else if ([name isEqualToString:@"resume_refresh"]) {
+        setPeriodicRefreshPaused(NO);
     } else {
         printErr([NSString stringWithFormat:@"Unknown inline command: %@",
                                             name]);
@@ -652,13 +687,21 @@ static void setupPeriodicRefresh(void) {
     dispatch_source_set_event_handler(gRefreshTimer, ^{
       refreshCurrentAndKnownPaths();
     });
-    dispatch_resume(gRefreshTimer);
+    const char *startPaused = getenv("MEDIAREMOTE_START_PAUSED");
+    if (startPaused != NULL && strcmp(startPaused, "1") == 0) {
+        gRefreshPaused = YES;
+    } else {
+        gRefreshPaused = NO;
+        dispatch_resume(gRefreshTimer);
+    }
 }
 
 void bootstrap(void) {
     MediaRemoteInitialize();
-    gQueue = dispatch_queue_create("MacMix.MediaRemoteAdapter",
-                                   DISPATCH_QUEUE_SERIAL);
+    dispatch_queue_attr_t queueAttr =
+        dispatch_queue_attr_make_with_autorelease_frequency(
+            DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM);
+    gQueue = dispatch_queue_create("MacMix.MediaRemoteAdapter", queueAttr);
     gKnownPaths = [NSMutableDictionary dictionary];
     gKnownPIDs = [NSMutableDictionary dictionary];
     gKnownBundleIdentifiers = [NSMutableDictionary dictionary];
@@ -667,7 +710,9 @@ void bootstrap(void) {
     gMissingInfoCounts = [NSMutableDictionary dictionary];
     gArtworkSignatures = [NSMutableDictionary dictionary];
     gDesiredArtworkSignatures = [NSMutableDictionary dictionary];
+    gLastEmittedPayloads = [NSMutableDictionary dictionary];
     gArtworkRequestsInFlight = [NSMutableSet set];
+    gRefreshPaused = NO;
     setupProcessMonitoring();
 }
 
@@ -694,7 +739,6 @@ void loop(void) {
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC),
                      gQueue, ^{
         refreshCurrentAndKnownPaths();
-        discoverRunningApplications();
       });
     };
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;

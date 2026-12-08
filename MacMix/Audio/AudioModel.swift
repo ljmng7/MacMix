@@ -621,11 +621,15 @@ final class AudioModel: NSObject {
     private var interfaceVisibilityObservers: [NSObjectProtocol] = []
     private var audioInterfaceIsVisible = false
     private var lastAccessoryRefresh: TimeInterval = 0
+    private var lastOutputAppsRefresh: TimeInterval = 0
+    private var workspaceAppLaunchObserver: NSObjectProtocol?
 
     func observeAudioInterfaceWindow(_ window: NSWindow) {
         audioInterfaceWindows.add(window)
         updateAudioInterfaceVisibility()
     }
+
+    var interfaceVisibilityDidChange: ((Bool) -> Void)?
 
     private func updateAudioInterfaceVisibility() {
         let visible = audioInterfaceWindows.allObjects.contains {
@@ -636,10 +640,12 @@ final class AudioModel: NSObject {
         if visible {
             notificationSound.refresh()
             lastAccessoryRefresh = 0
+            lastOutputAppsRefresh = 0
             scheduleBluetoothBatteryRefresh(for: outputState.devices)
         }
         nearbyAccessoryScanner.setActive(visible)
         airPlayReceiverBrowser.setActive(visible)
+        interfaceVisibilityDidChange?(visible)
     }
 
     private let appAudioMixer = AppAudioMixer.shared
@@ -747,6 +753,16 @@ final class AudioModel: NSObject {
                 Task { @MainActor [weak self] in self?.updateAudioInterfaceVisibility() }
             })
         }
+        workspaceAppLaunchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                CoreAudioHardware.invalidateIgnoredOutputAppIdentities()
+                self?.lastOutputAppsRefresh = 0
+            }
+        }
         restoreCachedSystemAudioPermissionRequirementState()
         nearbyAccessoryScanner.onChange = { [weak self] in self?.refreshNearbyAccessories() }
         airPlayReceiverBrowser.onChange = { [weak self] in
@@ -782,6 +798,9 @@ final class AudioModel: NSObject {
 
     deinit {
         for observer in interfaceVisibilityObservers { NotificationCenter.default.removeObserver(observer) }
+        if let workspaceAppLaunchObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(workspaceAppLaunchObserver)
+        }
         outputVolumeTask?.cancel()
         deviceObserver?.stop()
         refreshTimer?.invalidate()
@@ -979,6 +998,7 @@ final class AudioModel: NSObject {
 
     func refreshOutputApps(stabilize: Bool = true) {
         DiagnosticCounters.shared.increment("process_refresh")
+        lastOutputAppsRefresh = ProcessInfo.processInfo.systemUptime
         guard !isOutputRouteTransitioning else {
             return
         }
@@ -1113,17 +1133,30 @@ final class AudioModel: NSObject {
         }
 
         if audioInterfaceIsVisible { scheduleBluetoothBatteryRefresh(for: outputState.devices) }
-        refreshOutputApps()
         let now = ProcessInfo.processInfo.systemUptime
+        let isRecoveringRoute = outputAppRouteRecoveryDeadline.map { Date() < $0 } ?? false
+        if audioInterfaceIsVisible || pendingOutputApps != nil || isRecoveringRoute
+            || now - lastOutputAppsRefresh >= 2 {
+            refreshOutputApps()
+        }
         if audioInterfaceIsVisible || pendingSceneControls != nil || !pendingSpatialAudioSelections.isEmpty
             || now - lastAccessoryRefresh >= 5 {
             lastAccessoryRefresh = now
             refreshOutputAccessoryControls()
         }
-        if !isMixerLifecycleBusy, Date().timeIntervalSince(lastRoutingValidation) >= routingValidationInterval {
+        let needsPeriodicValidation = isRecoveringRoute
+            || appAudioMixer.hasActiveMixerWork
+            || outputRoutingStore.applyFailed
+            || hasDesiredAppProcessing
+        if needsPeriodicValidation, !isMixerLifecycleBusy, Date().timeIntervalSince(lastRoutingValidation) >= routingValidationInterval {
             lastRoutingValidation = Date()
             scheduleMixerReconcile(requestAuthorizationIfDenied: false, validatesRouting: true)
         }
+    }
+
+    /// Whether any current app needs the mixer, by the same test the mixer applies.
+    private var hasDesiredAppProcessing: Bool {
+        outputAppsState.apps.contains { mixTarget($0.snapshot).requiresProcessing }
     }
 
     private func scheduleBluetoothBatteryRefresh(
@@ -1138,7 +1171,18 @@ final class AudioModel: NSObject {
             return
         }
 
-        guard BluetoothBatteryMatcher.shouldReadBattery(for: devices) else {
+        let targets = devices
+            .filter(BluetoothBatteryMatcher.isBatteryCandidate)
+            .map {
+                BluetoothBatteryTarget(
+                    uid: $0.uid,
+                    name: $0.name,
+                    expectsSplitBattery: AudioDeviceSFSymbols.usesEarbudsPresentation(
+                        deviceSymbolName: $0.iconName
+                    )
+                )
+            }
+        guard !targets.isEmpty else {
             outputState.updateBatteryByDeviceUID([:])
             return
         }
@@ -1157,7 +1201,7 @@ final class AudioModel: NSObject {
         lastBluetoothBatteryRefresh = now
         let reader = bluetoothBatteryReader
         bluetoothBatteryRefreshTask = Task { @MainActor [weak self] in
-            let records = await reader.read()
+            let records = await reader.read(for: targets)
             guard !Task.isCancelled, let self else {
                 return
             }
@@ -1187,7 +1231,13 @@ final class AudioModel: NSObject {
     }
 
     private func refreshOutputAccessoryControls() {
-        let activeProcessIDs = spatialAudioProcessIDs()
+        var cachedActiveProcessIDs: [pid_t]?
+        let activeProcessIDsForCurrentDevice: () -> [pid_t] = {
+            if let cachedActiveProcessIDs { return cachedActiveProcessIDs }
+            let resolved = self.spatialAudioProcessIDs()
+            cachedActiveProcessIDs = resolved
+            return resolved
+        }
         let currentDeviceUID = outputState.currentDevice?.uid
         pendingSpatialAudioSelections = pendingSpatialAudioSelections.filter {
             $0.key == currentDeviceUID
@@ -1195,10 +1245,9 @@ final class AudioModel: NSObject {
         var controlsByDeviceUID: [String: AudioAccessoryControlState] = [:]
 
         for device in outputState.devices {
-            let processIDs = device.isCurrent ? activeProcessIDs : []
             guard let controls = audioAccessoryController.state(
                 for: device.id,
-                activeProcessIDs: processIDs
+                activeProcessIDs: device.isCurrent ? activeProcessIDsForCurrentDevice() : []
             ) else {
                 continue
             }
@@ -2630,8 +2679,15 @@ final class AudioModel: NSObject {
             return
         }
 
-        recordDiagnosticDeviceChanges(from: outputState.devices, to: devices, direction: "output")
+        let topologyChanged = outputState.devices.count != devices.count
+            || zip(outputState.devices, devices).contains { !$0.hasSameTopology(as: $1) }
+        if topologyChanged {
+            recordDiagnosticDeviceChanges(from: outputState.devices, to: devices, direction: "output")
+        }
         outputState.devices = devices
+        guard topologyChanged else {
+            return
+        }
         selectConnectedNearbyAccessoryIfNeeded(in: devices)
         refreshNearbyAccessories()
         refreshDiscoveredAirPlayReceivers()
@@ -2833,7 +2889,11 @@ final class AudioModel: NSObject {
             return
         }
 
-        recordDiagnosticDeviceChanges(from: inputState.devices, to: devices, direction: "input")
+        let topologyChanged = inputState.devices.count != devices.count
+            || zip(inputState.devices, devices).contains { !$0.hasSameTopology(as: $1) }
+        if topologyChanged {
+            recordDiagnosticDeviceChanges(from: inputState.devices, to: devices, direction: "input")
+        }
         inputState.devices = devices
     }
 
@@ -2942,11 +3002,7 @@ final class AudioModel: NSObject {
         }
     }
 
-    private var activeOutputMixRequiresSystemAudioPermission: Bool {
-        outputAppsState.apps.contains {
-            mixTarget($0.snapshot).requiresProcessing
-        }
-    }
+    private var activeOutputMixRequiresSystemAudioPermission: Bool { hasDesiredAppProcessing }
 
     private func beginOutputAppRouteRecovery() {
         retainedOutputAppsDuringRoute = mergeOutputApps(

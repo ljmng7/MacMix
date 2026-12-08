@@ -53,34 +53,85 @@ nonisolated struct BluetoothBatteryRecord: Sendable, Equatable {
     }
 }
 
+nonisolated struct BluetoothBatteryTarget: Sendable {
+    let uid: String
+    let name: String
+    let expectsSplitBattery: Bool
+}
+
 nonisolated final class BluetoothBatteryReader: @unchecked Sendable {
+    private static let systemProfilerTimeoutSeconds: TimeInterval = 5
+    private static let caseFallbackCooldownSeconds: TimeInterval = 60
     private let queue = DispatchQueue(
         label: "MacMix.BluetoothBatteryReader",
         qos: .utility
     )
+    // Confined to `queue`.
+    private var lastCaseFallbackAt: TimeInterval = -.infinity
 
-    func read() async -> [BluetoothBatteryRecord]? {
+    func read(for targets: [BluetoothBatteryTarget] = []) async -> [BluetoothBatteryRecord]? {
         guard CBManager.authorization == .allowedAlways else {
             return nil
         }
 
         return await withCheckedContinuation { continuation in
-            queue.async {
-                continuation.resume(returning: Self.readSynchronously())
+            queue.async { [self] in
+                continuation.resume(returning: readSynchronously(targets: targets))
             }
         }
     }
 
-    private static func readSynchronously() -> [BluetoothBatteryRecord]? {
-        let profilerRecords = readSystemProfilerRecords()
-        let bluetoothRecords = readIOBluetoothRecords()
+    private func readSynchronously(
+        targets: [BluetoothBatteryTarget]
+    ) -> [BluetoothBatteryRecord]? {
+        let bluetoothRecords = Self.readIOBluetoothRecords()
+        let needsProfilerFallback = shouldFallbackToSystemProfiler(
+            targets: targets,
+            bluetoothRecords: bluetoothRecords
+        )
+        let profilerRecords = needsProfilerFallback ? Self.readSystemProfilerRecords() : nil
         guard profilerRecords != nil || bluetoothRecords != nil else {
             return nil
         }
 
-        // Put the richer system_profiler records first. Matching keeps those
+        // Put any richer system_profiler records first. Matching keeps those
         // left/right/case values and fills gaps from IOBluetooth afterward.
         return (profilerRecords ?? []) + (bluetoothRecords ?? [])
+    }
+
+    private func shouldFallbackToSystemProfiler(
+        targets: [BluetoothBatteryTarget],
+        bluetoothRecords: [BluetoothBatteryRecord]?
+    ) -> Bool {
+        guard let bluetoothRecords, !bluetoothRecords.isEmpty, !targets.isEmpty else {
+            return true
+        }
+        var missingCaseOnly = false
+        for target in targets {
+            guard let battery = BluetoothBatteryMatcher.mergedBattery(
+                deviceUID: target.uid,
+                deviceName: target.name,
+                records: bluetoothRecords
+            ), battery.deviceLevel != nil else {
+                return true
+            }
+            if target.expectsSplitBattery {
+                if battery.left == nil && battery.right == nil {
+                    return true
+                }
+                if battery.caseLevel == nil {
+                    missingCaseOnly = true
+                }
+            }
+        }
+        if missingCaseOnly {
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - lastCaseFallbackAt >= Self.caseFallbackCooldownSeconds {
+                lastCaseFallbackAt = now
+                return true
+            }
+        }
+        return false
     }
 
     private static func readSystemProfilerRecords() -> [BluetoothBatteryRecord]? {
@@ -91,14 +142,44 @@ nonisolated final class BluetoothBatteryReader: @unchecked Sendable {
         process.standardOutput = standardOutput
         process.standardError = FileHandle.nullDevice
 
+        let outputLock = NSLock()
+        var outputData = Data()
+        let readHandle = standardOutput.fileHandleForReading
+        readHandle.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
+            outputLock.lock()
+            outputData.append(chunk)
+            outputLock.unlock()
+        }
+
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
+
         do {
             try process.run()
         } catch {
+            readHandle.readabilityHandler = nil
             return nil
         }
 
-        let data = standardOutput.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        if finished.wait(timeout: .now() + systemProfilerTimeoutSeconds) == .timedOut {
+            readHandle.readabilityHandler = nil
+            process.terminate()
+            _ = finished.wait(timeout: .now() + 0.5)
+            return nil
+        }
+
+        readHandle.readabilityHandler = nil
+        let remainder = readHandle.readDataToEndOfFile()
+        outputLock.lock()
+        outputData.append(remainder)
+        let data = outputData
+        outputLock.unlock()
+
         guard process.terminationStatus == 0 else {
             return nil
         }
@@ -214,6 +295,21 @@ nonisolated final class BluetoothBatteryReader: @unchecked Sendable {
 }
 
 enum BluetoothBatteryMatcher {
+    nonisolated static func mergedBattery(
+        deviceUID: String,
+        deviceName: String,
+        records: [BluetoothBatteryRecord]
+    ) -> AudioDeviceBattery? {
+        let recordsByAddress = Dictionary(grouping: records) { $0.address }
+        let recordsByName = Dictionary(grouping: records, by: \.normalizedName)
+        return mergedBattery(
+            deviceUID: deviceUID,
+            deviceName: deviceName,
+            recordsByAddress: recordsByAddress,
+            recordsByName: recordsByName
+        )
+    }
+
     static func batteryByDeviceUID(
         devices: [AudioDevice],
         records: [BluetoothBatteryRecord]
@@ -223,29 +319,12 @@ enum BluetoothBatteryMatcher {
         var result: [String: AudioDeviceBattery] = [:]
 
         for device in devices {
-            let normalizedName = normalizedAudioAccessoryName(device.name)
-            var matchedRecords: [BluetoothBatteryRecord] = []
-
-            if let address = canonicalBluetoothAddress(device.uid) {
-                matchedRecords = recordsByAddress[address] ?? []
-            }
-
-            if matchedRecords.isEmpty {
-                let nameMatches = recordsByName[normalizedName] ?? []
-                let recordsWithDeviceLevel = nameMatches.filter(\.hasDeviceLevel)
-                if recordsWithDeviceLevel.count == 1 {
-                    matchedRecords = nameMatches
-                }
-            } else {
-                // Some AirPods expose a second BLE record containing only the case
-                // battery. It shares the display name but not the Core Audio address.
-                let caseOnlyRecords = (recordsByName[normalizedName] ?? []).filter {
-                    !$0.hasDeviceLevel && $0.battery.caseLevel != nil
-                }
-                matchedRecords.append(contentsOf: caseOnlyRecords)
-            }
-
-            guard let battery = mergedBattery(from: matchedRecords), battery.hasValue else {
+            guard let battery = mergedBattery(
+                deviceUID: device.uid,
+                deviceName: device.name,
+                recordsByAddress: recordsByAddress,
+                recordsByName: recordsByName
+            ), battery.hasValue else {
                 continue
             }
             result[device.uid] = battery
@@ -254,16 +333,49 @@ enum BluetoothBatteryMatcher {
         return result
     }
 
-    static func shouldReadBattery(for devices: [AudioDevice]) -> Bool {
-        devices.contains { device in
-            device.transportType == kAudioDeviceTransportTypeBluetooth
-                || device.transportType == kAudioDeviceTransportTypeBluetoothLE
-                || device.iconName.hasPrefix("airpods")
-                || device.iconName.hasPrefix("beats")
+    nonisolated private static func mergedBattery(
+        deviceUID: String,
+        deviceName: String,
+        recordsByAddress: [String?: [BluetoothBatteryRecord]],
+        recordsByName: [String: [BluetoothBatteryRecord]]
+    ) -> AudioDeviceBattery? {
+        let normalizedName = normalizedAudioAccessoryName(deviceName)
+        var matchedRecords: [BluetoothBatteryRecord] = []
+
+        if let address = canonicalBluetoothAddress(deviceUID) {
+            matchedRecords = recordsByAddress[address] ?? []
         }
+
+        if matchedRecords.isEmpty {
+            let nameMatches = recordsByName[normalizedName] ?? []
+            let recordsWithDeviceLevel = nameMatches.filter(\.hasDeviceLevel)
+            if recordsWithDeviceLevel.count == 1 {
+                matchedRecords = nameMatches
+            }
+        } else {
+            // Some AirPods expose a second BLE record containing only the case
+            // battery. It shares the display name but not the Core Audio address.
+            let caseOnlyRecords = (recordsByName[normalizedName] ?? []).filter {
+                !$0.hasDeviceLevel && $0.battery.caseLevel != nil
+            }
+            matchedRecords.append(contentsOf: caseOnlyRecords)
+        }
+
+        return mergedBattery(from: matchedRecords)
     }
 
-    private static func mergedBattery(
+    static func isBatteryCandidate(_ device: AudioDevice) -> Bool {
+        device.transportType == kAudioDeviceTransportTypeBluetooth
+            || device.transportType == kAudioDeviceTransportTypeBluetoothLE
+            || device.iconName.hasPrefix("airpods")
+            || device.iconName.hasPrefix("beats")
+    }
+
+    static func shouldReadBattery(for devices: [AudioDevice]) -> Bool {
+        devices.contains(where: isBatteryCandidate)
+    }
+
+    nonisolated private static func mergedBattery(
         from records: [BluetoothBatteryRecord]
     ) -> AudioDeviceBattery? {
         records.reduce(nil) { partialResult, record in

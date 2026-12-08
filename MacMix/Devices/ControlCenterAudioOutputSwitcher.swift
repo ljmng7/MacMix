@@ -254,19 +254,30 @@ nonisolated enum ControlCenterAudioOutputSwitcher {
         private func first(in roots: [AXUIElement], where match: (AXUIElement) -> Bool) -> AXUIElement? {
             var found: AXUIElement?
             visit(roots) { element in
-                if found == nil, match(element) { found = element }
+                if match(element) {
+                    found = element
+                    return false
+                }
+                return true
             }
             return found
         }
 
-        // Breadth-first, bounded so an unexpected tree cannot stall the switch.
         private func visit(_ roots: [AXUIElement], _ body: (AXUIElement) -> Void) {
+            visit(roots) { element in
+                body(element)
+                return true
+            }
+        }
+
+        // Breadth-first, bounded so an unexpected tree cannot stall the switch.
+        private func visit(_ roots: [AXUIElement], _ body: (AXUIElement) -> Bool) {
             var queue = roots
             var index = 0
             while index < queue.count, index < 600 {
                 let element = queue[index]
                 index += 1
-                body(element)
+                guard body(element) else { return }
                 queue.append(contentsOf: children(element))
             }
         }

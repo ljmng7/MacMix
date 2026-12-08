@@ -25,7 +25,22 @@ struct CoreAudioHardware {
         let name: String
         let icon: NSImage?
     }
-    @MainActor private static let outputAppIdentities = AudioProcessIdentityCache<OutputAppIdentity>()
+    private enum CachedOutputAppIdentity {
+        case app(OutputAppIdentity)
+        case ignored(retries: Int)
+    }
+    @MainActor private static let outputAppIdentities = AudioProcessIdentityCache<CachedOutputAppIdentity>()
+
+    @MainActor static func invalidateOutputAppIdentityCache() {
+        outputAppIdentities.removeAll()
+    }
+
+    @MainActor static func invalidateIgnoredOutputAppIdentities() {
+        outputAppIdentities.removeAll { entry in
+            if case .ignored = entry { return true }
+            return false
+        }
+    }
 
     nonisolated init() {}
     func devices(for direction: AudioDeviceDirection) -> [AudioDevice]? {
@@ -285,27 +300,51 @@ struct CoreAudioHardware {
         }
 
         let now = ProcessInfo.processInfo.systemUptime
+        let ownPID = ProcessInfo.processInfo.processIdentifier
         Self.outputAppIdentities.retain(objectIDs: Set(processIDs))
         for processID in processIDs {
             // Keep audio clients visible as soon as they register with HAL instead of
             // waiting until their first buffers are already playing. That also lets the
             // mixer prepare from the process object before a long unity-gain window.
-            guard let pid = pidProperty(processID),
-                  pid != ProcessInfo.processInfo.processIdentifier else {
-                continue
-            }
-
-            let audioBundleID = stringProperty(processID, selector: kAudioProcessPropertyBundleID)
+            let lookup = Self.outputAppIdentities.lookup(for: processID, now: now)
             let identity: OutputAppIdentity
-            if let cached = Self.outputAppIdentities.value(for: processID, pid: pid, bundleID: audioBundleID, now: now) {
-                identity = cached
+            if case .hit(let cached) = lookup {
+                guard case .app(let resolved) = cached else { continue }
+                identity = resolved
             } else {
-                guard let responsibleApp = responsibleApplication(for: pid, audioBundleID: audioBundleID) else { continue }
+                guard let pid = pidProperty(processID) else {
+                    continue
+                }
+                if pid == ownPID {
+                    Self.outputAppIdentities.insert(.ignored(retries: 2), for: processID, pid: pid, bundleID: nil, now: now, lifetime: 15)
+                    continue
+                }
+
+                let audioBundleID = stringProperty(processID, selector: kAudioProcessPropertyBundleID)
+                guard let responsibleApp = responsibleApplication(for: pid, audioBundleID: audioBundleID) else {
+                    let nextRetries: Int
+                    if case let .expired(oldPID, oldBundleID, .ignored(previousRetries)) = lookup,
+                       oldPID == pid, oldBundleID == audioBundleID {
+                        nextRetries = min(previousRetries + 1, 3)
+                    } else {
+                        nextRetries = 1
+                    }
+                    let negativeLifetime: TimeInterval = nextRetries >= 3 ? 15 : 2
+                    Self.outputAppIdentities.insert(
+                        .ignored(retries: nextRetries),
+                        for: processID,
+                        pid: pid,
+                        bundleID: audioBundleID,
+                        now: now,
+                        lifetime: negativeLifetime
+                    )
+                    continue
+                }
                 let bundleID = responsibleApp.bundleIdentifier ?? audioBundleID ?? "pid.\(responsibleApp.processIdentifier)"
                 identity = OutputAppIdentity(ownerPID: responsibleApp.processIdentifier,
                     bundleID: bundleID.isEmpty ? "pid.\(responsibleApp.processIdentifier)" : bundleID,
                     name: responsibleApp.localizedName ?? bundleID, icon: responsibleApp.icon)
-                Self.outputAppIdentities.insert(identity, for: processID, pid: pid, bundleID: audioBundleID, now: now)
+                Self.outputAppIdentities.insert(.app(identity), for: processID, pid: pid, bundleID: audioBundleID, now: now)
             }
             let groupingKey = identity.bundleID
             if groupedApps[groupingKey] == nil {
@@ -1294,6 +1333,7 @@ nonisolated final class CoreAudioDeviceObserver {
     private var defaultOutputDeviceListener: AudioObjectPropertyListenerBlock?
     private var defaultInputDeviceListener: AudioObjectPropertyListenerBlock?
     private var processListListener: AudioObjectPropertyListenerBlock?
+    private var serviceRestartedListener: AudioObjectPropertyListenerBlock?
     private var processOutputListeners: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
     private var outputVolumeListener: AudioObjectPropertyListenerBlock?
     private var inputVolumeListener: AudioObjectPropertyListenerBlock?
@@ -1371,10 +1411,30 @@ nonisolated final class CoreAudioDeviceObserver {
             self.processListListener = processListListener
         }
 
+        let serviceRestartedListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            self?.rebindAirPlayRouteListeners()
+            self?.rebindDevice(for: .output)
+            self?.rebindDevice(for: .input)
+            self?.rebindProcessOutputListeners()
+            Task { @MainActor [weak self] in
+                CoreAudioHardware.invalidateOutputAppIdentityCache()
+                self?.onOutputChange()
+                self?.onInputChange()
+                self?.onOutputAppsChange()
+            }
+        }
+        if addSystemListener(
+            selector: kAudioHardwarePropertyServiceRestarted,
+            listener: serviceRestartedListener
+        ) {
+            self.serviceRestartedListener = serviceRestartedListener
+        }
+
         isObservingSystem = self.deviceListListener != nil
             || self.defaultOutputDeviceListener != nil
             || self.defaultInputDeviceListener != nil
             || self.processListListener != nil
+            || self.serviceRestartedListener != nil
 
         rebindDevice(for: .output)
         rebindDevice(for: .input)
@@ -1396,10 +1456,15 @@ nonisolated final class CoreAudioDeviceObserver {
                 selector: kAudioHardwarePropertyProcessObjectList,
                 listener: processListListener
             )
+            removeSystemListener(
+                selector: kAudioHardwarePropertyServiceRestarted,
+                listener: serviceRestartedListener
+            )
             deviceListListener = nil
             defaultOutputDeviceListener = nil
             defaultInputDeviceListener = nil
             processListListener = nil
+            serviceRestartedListener = nil
             isObservingSystem = false
         }
 

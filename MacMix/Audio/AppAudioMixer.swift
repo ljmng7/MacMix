@@ -5,7 +5,6 @@
 //  Created by Jazmin on 2026/6/29.
 //
 
-import Accelerate
 import Atomics
 import AudioToolbox
 import CoreAudio
@@ -122,13 +121,25 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
     private let latestCommandRevision = ManagedAtomic<UInt64>(0)
     private let diagnosticSnapshotPending = ManagedAtomic<Bool>(false)
     private let routingGraphActive = ManagedAtomic<Bool>(false)
-    var requiresRoutingValidation: Bool { routingGraphActive.load(ordering: .acquiring) }
+    var hasActiveMixerWork: Bool { routingGraphActive.load(ordering: .acquiring) }
+
+    private func updateActiveMixerWorkFlag() {
+        routingGraphActive.store(
+            engine != nil
+                || pendingRetirements.contains { !$0.isComplete }
+                || !meterSubscriptions.isEmpty
+                || !memberOutputRecovery.isEmpty
+                || !admittedTargetIDs.isEmpty,
+            ordering: .releasing
+        )
+    }
     private var latestRouteCommand: AppMixerCommand?
     private var meterSubscriptions: [String: Set<UUID>] = [:]
     private var cachedSpectra: [String: (values: [Float], time: UInt64)] = [:]
 
     func setMetering(_ enabled: Bool, for targetID: String, subscription: UUID) {
         lifecycleQueue.async { [self] in
+            defer { updateActiveMixerWorkFlag() }
             let wasActive = meterSubscriptions[targetID]?.isEmpty == false
             if enabled { meterSubscriptions[targetID, default: []].insert(subscription) }
             else {
@@ -499,7 +510,16 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
 
     private func reconcileCurrentRoute(_ command: AppMixerCommand, targets requestedTargets: [AppMixTarget]) -> AppMixerResult {
         pendingRetirements.removeAll(where: \.isComplete)
-        defer { routingGraphActive.store(engine?.keepsRoutingPath == true, ordering: .releasing) }
+        defer {
+            routingGraphActive.store(
+                engine != nil
+                    || pendingRetirements.contains { !$0.isComplete }
+                    || !meterSubscriptions.isEmpty
+                    || !memberOutputRecovery.isEmpty
+                    || !admittedTargetIDs.isEmpty,
+                ordering: .releasing
+            )
+        }
         guard isCurrent(command) else { return .failed }
         var targets = requestedTargets.filter { !$0.audioObjectIDs.isEmpty }
         // Confirm again on the serialized lifecycle queue, not only in the UI
@@ -835,9 +855,9 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
     }
 
     private func stopAllNow() {
-        routingGraphActive.store(false, ordering: .releasing)
         latestRouteCommand = nil
         cleanupMemberRecovery(activeIDs: [])
+        admittedTargetIDs.removeAll()
         meterSubscriptions.removeAll()
         cachedSpectra.removeAll()
         releaseOutputSwitchMuteGuard()
@@ -848,6 +868,8 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
 
         engine = nil
         _ = waitForPendingAggregateRemoval()
+        pendingRetirements.removeAll(where: \.isComplete)
+        updateActiveMixerWorkFlag()
     }
 
     private func readOutputtingTargets(_ targets: [AppMixTarget]) -> Set<String> {
@@ -994,8 +1016,15 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
     private func enqueueRetirement(_ engine: any AppGainEngine) {
         DiagnosticLog.shared.record("mixer", "graph_retirement_queued", fields: [
             "aggregates": engine.aggregateDeviceIDs.map(String.init).joined(separator: ",")])
-        let retirement = AppGainEngineRetirement(engine: engine)
+        let retirement = AppGainEngineRetirement(engine: engine) { [weak self] in
+            guard let self else { return }
+            self.lifecycleQueue.async {
+                self.pendingRetirements.removeAll(where: \.isComplete)
+                self.updateActiveMixerWorkFlag()
+            }
+        }
         pendingRetirements.append(retirement)
+        updateActiveMixerWorkFlag()
         retirement.start(on: retirementQueue)
     }
 
@@ -1124,6 +1153,7 @@ nonisolated private final class AppGainEngineGroup: AppGainEngine {
 
 nonisolated private final class AppGainEngineRetirement: @unchecked Sendable {
     private static let maximumCoordinationWaitNanoseconds: UInt64 = 750_000_000
+    private static let maximumDeviceDisappearanceWaitNanoseconds: UInt64 = 5_000_000_000
     private let engine: any AppGainEngine
     private let teardownCompletedAt = ManagedAtomic<UInt64>(0)
     private let completed = ManagedAtomic<Bool>(false)
@@ -1173,13 +1203,20 @@ nonisolated private final class AppGainEngineRetirement: @unchecked Sendable {
             teardownCompletedAt.store(DispatchTime.now().uptimeNanoseconds, ordering: .releasing)
 
             if !retiredAggregateIDs.isEmpty {
-                while true {
+                let deadline = DispatchTime.now().uptimeNanoseconds &+ Self.maximumDeviceDisappearanceWaitNanoseconds
+                var disappeared = false
+                while DispatchTime.now().uptimeNanoseconds < deadline {
                     if let activeDeviceIDs = Self.activeAudioDeviceIDs(),
                        activeDeviceIDs.isDisjoint(with: retiredAggregateIDs) {
+                        disappeared = true
                         break
                     }
 
                     Thread.sleep(forTimeInterval: 0.02)
+                }
+                if !disappeared {
+                    DiagnosticLog.shared.record("mixer", "graph_retirement_wait_timed_out", level: "error", fields: [
+                        "aggregates": retiredAggregateIDs.sorted().map(String.init).joined(separator: ",")])
                 }
             }
 
@@ -1279,14 +1316,6 @@ nonisolated private final class GainState: @unchecked Sendable {
     private static func clamp(_ gain: Float) -> Float {
         max(0, min(AppAudioMixer.maximumGain, gain))
     }
-}
-
-// Kept as the reference representation for the format-specific mixing helpers below.
-// The realtime callback uses the equivalent C representation in MacMixAudioIOProc.c.
-nonisolated private struct GainRamp: Sendable {
-    let start: Float
-    let end: Float
-    let frameCount: UInt32
 }
 
 @available(macOS 14.4, *)
@@ -2662,422 +2691,5 @@ nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
 
         return status == noErr ? format : nil
     }
-
-    private static func mixScaledAudio(
-        from inputBuffer: AudioBuffer,
-        into outputBuffer: AudioBuffer,
-        gainRamp: GainRamp,
-        format: AudioStreamBasicDescription
-    ) -> Bool {
-        guard let source = inputBuffer.mData,
-              let destination = outputBuffer.mData,
-              inputBuffer.mNumberChannels == outputBuffer.mNumberChannels else {
-            return false
-        }
-
-        let byteCount = min(
-            Int(inputBuffer.mDataByteSize),
-            Int(outputBuffer.mDataByteSize)
-        )
-        guard byteCount > 0,
-              format.mFormatID == kAudioFormatLinearPCM else {
-            return false
-        }
-
-        let flags = format.mFormatFlags
-        let isFloat = flags & kAudioFormatFlagIsFloat != 0
-        let isSignedInteger = flags & kAudioFormatFlagIsSignedInteger != 0
-        let channelCount = max(1, Int(inputBuffer.mNumberChannels))
-
-        if isFloat {
-            switch format.mBitsPerChannel {
-            case 32:
-                mixScaledFloat32(
-                    from: source,
-                    into: destination,
-                    gainRamp: gainRamp,
-                    channelCount: channelCount,
-                    byteCount: byteCount
-                )
-            case 64:
-                mixScaledFloat64(
-                    from: source,
-                    into: destination,
-                    gainRamp: gainRamp,
-                    channelCount: channelCount,
-                    byteCount: byteCount
-                )
-            default:
-                return false
-            }
-        } else if isSignedInteger {
-            switch format.mBitsPerChannel {
-            case 16:
-                mixScaledInt16(
-                    from: source,
-                    into: destination,
-                    gainRamp: gainRamp,
-                    channelCount: channelCount,
-                    byteCount: byteCount
-                )
-            case 24:
-                return mixScaledInt24(
-                    from: source,
-                    into: destination,
-                    gainRamp: gainRamp,
-                    channelCount: channelCount,
-                    byteCount: byteCount,
-                    format: format
-                )
-            case 32:
-                mixScaledInt32(
-                    from: source,
-                    into: destination,
-                    gainRamp: gainRamp,
-                    channelCount: channelCount,
-                    byteCount: byteCount
-                )
-            default:
-                return false
-            }
-        } else {
-            return false
-        }
-
-        return true
-    }
-
-    private static func mixScaledFloat32(
-        from source: UnsafeMutableRawPointer,
-        into destination: UnsafeMutableRawPointer,
-        gainRamp: GainRamp,
-        channelCount: Int,
-        byteCount: Int
-    ) {
-        let sampleCount = byteCount / MemoryLayout<Float>.size
-        guard sampleCount > 0 else {
-            return
-        }
-
-        let source = source.assumingMemoryBound(to: Float.self)
-        let destination = destination.assumingMemoryBound(to: Float.self)
-        let channelCount = max(1, min(channelCount, sampleCount))
-        let frameCount = sampleCount / channelCount
-        let rampFrameCount = min(Int(gainRamp.frameCount), frameCount)
-        let rampSampleCount = rampFrameCount * channelCount
-        let gainStep = rampFrameCount > 0
-            ? (gainRamp.end - gainRamp.start) / Float(rampFrameCount)
-            : 0
-
-        for index in 0..<rampSampleCount {
-            let gain = gainRamp.start + Float(index / channelCount) * gainStep
-            destination[index] += source[index] * gain
-        }
-
-        mixRemainingSamples(
-            from: source,
-            into: destination,
-            startIndex: rampSampleCount,
-            sampleCount: sampleCount,
-            gain: gainRamp.end
-        )
-    }
-
-    private static func mixScaledFloat64(
-        from source: UnsafeMutableRawPointer,
-        into destination: UnsafeMutableRawPointer,
-        gainRamp: GainRamp,
-        channelCount: Int,
-        byteCount: Int
-    ) {
-        let sampleCount = byteCount / MemoryLayout<Double>.size
-        guard sampleCount > 0 else {
-            return
-        }
-
-        let source = source.assumingMemoryBound(to: Double.self)
-        let destination = destination.assumingMemoryBound(to: Double.self)
-        let channelCount = max(1, min(channelCount, sampleCount))
-        let frameCount = sampleCount / channelCount
-        let rampFrameCount = min(Int(gainRamp.frameCount), frameCount)
-        let rampSampleCount = rampFrameCount * channelCount
-        let startGain = Double(gainRamp.start)
-        let gainStep = rampFrameCount > 0
-            ? (Double(gainRamp.end) - startGain) / Double(rampFrameCount)
-            : 0
-
-        for index in 0..<rampSampleCount {
-            let gain = startGain + Double(index / channelCount) * gainStep
-            destination[index] += source[index] * gain
-        }
-
-        mixRemainingSamples(
-            from: source,
-            into: destination,
-            startIndex: rampSampleCount,
-            sampleCount: sampleCount,
-            gain: Double(gainRamp.end)
-        )
-    }
-
-    private static func mixRemainingSamples(
-        from source: UnsafePointer<Float>,
-        into destination: UnsafeMutablePointer<Float>,
-        startIndex: Int,
-        sampleCount: Int,
-        gain: Float
-    ) {
-        guard startIndex < sampleCount, gain != 0 else {
-            return
-        }
-
-        let count = vDSP_Length(sampleCount - startIndex)
-        let source = source.advanced(by: startIndex)
-        let destination = destination.advanced(by: startIndex)
-        if gain == 1 {
-            vDSP_vadd(source, 1, destination, 1, destination, 1, count)
-        } else {
-            var gain = gain
-            vDSP_vsma(source, 1, &gain, destination, 1, destination, 1, count)
-        }
-    }
-
-    private static func mixRemainingSamples(
-        from source: UnsafePointer<Double>,
-        into destination: UnsafeMutablePointer<Double>,
-        startIndex: Int,
-        sampleCount: Int,
-        gain: Double
-    ) {
-        guard startIndex < sampleCount, gain != 0 else {
-            return
-        }
-
-        let count = vDSP_Length(sampleCount - startIndex)
-        let source = source.advanced(by: startIndex)
-        let destination = destination.advanced(by: startIndex)
-        if gain == 1 {
-            vDSP_vaddD(source, 1, destination, 1, destination, 1, count)
-        } else {
-            var gain = gain
-            vDSP_vsmaD(source, 1, &gain, destination, 1, destination, 1, count)
-        }
-    }
-
-    private static func mixScaledInt16(
-        from source: UnsafeMutableRawPointer,
-        into destination: UnsafeMutableRawPointer,
-        gainRamp: GainRamp,
-        channelCount: Int,
-        byteCount: Int
-    ) {
-        let sampleCount = byteCount / MemoryLayout<Int16>.size
-        let source = source.assumingMemoryBound(to: Int16.self)
-        let destination = destination.assumingMemoryBound(to: Int16.self)
-        mixIntegerSamples(
-            sampleCount: sampleCount,
-            channelCount: channelCount,
-            gainRamp: gainRamp
-        ) { index, gain in
-            let mixed = Double(destination[index]) + Double(source[index]) * Double(gain)
-            destination[index] = Int16(clamping: Int(mixed.rounded()))
-        }
-    }
-
-    private static func mixScaledInt32(
-        from source: UnsafeMutableRawPointer,
-        into destination: UnsafeMutableRawPointer,
-        gainRamp: GainRamp,
-        channelCount: Int,
-        byteCount: Int
-    ) {
-        let sampleCount = byteCount / MemoryLayout<Int32>.size
-        let source = source.assumingMemoryBound(to: Int32.self)
-        let destination = destination.assumingMemoryBound(to: Int32.self)
-        mixIntegerSamples(
-            sampleCount: sampleCount,
-            channelCount: channelCount,
-            gainRamp: gainRamp
-        ) { index, gain in
-            let mixed = Double(destination[index]) + Double(source[index]) * Double(gain)
-            destination[index] = Int32(clamping: Int64(mixed.rounded()))
-        }
-    }
-
-    private static func mixIntegerSamples(
-        sampleCount: Int,
-        channelCount: Int,
-        gainRamp: GainRamp,
-        body: (Int, Float) -> Void
-    ) {
-        guard sampleCount > 0 else {
-            return
-        }
-
-        let channelCount = max(1, min(channelCount, sampleCount))
-        let frameCount = sampleCount / channelCount
-        let rampFrameCount = min(Int(gainRamp.frameCount), frameCount)
-        let gainStep = rampFrameCount > 0
-            ? (gainRamp.end - gainRamp.start) / Float(rampFrameCount)
-            : 0
-
-        for index in 0..<sampleCount {
-            let frame = min(index / channelCount, max(frameCount - 1, 0))
-            let gain = frame < rampFrameCount
-                ? gainRamp.start + Float(frame) * gainStep
-                : gainRamp.end
-            body(index, gain)
-        }
-    }
-
-    private static func mixScaledInt24(
-        from source: UnsafeMutableRawPointer,
-        into destination: UnsafeMutableRawPointer,
-        gainRamp: GainRamp,
-        channelCount: Int,
-        byteCount: Int,
-        format: AudioStreamBasicDescription
-    ) -> Bool {
-        let flags = format.mFormatFlags
-        let isBigEndian = flags & kAudioFormatFlagIsBigEndian != 0
-        let isAlignedHigh = flags & kAudioFormatFlagIsAlignedHigh != 0
-        let isNonInterleaved = flags & kAudioFormatFlagIsNonInterleaved != 0
-        let channelsPerFrame = max(1, Int(format.mChannelsPerFrame))
-        let bytesPerFrame = Int(format.mBytesPerFrame)
-        let bytesPerSample = bytesPerFrame > 0
-            ? (isNonInterleaved ? bytesPerFrame : max(1, bytesPerFrame / channelsPerFrame))
-            : 3
-
-        guard bytesPerSample == 3 || bytesPerSample == 4 else {
-            return false
-        }
-
-        let sampleCount = byteCount / bytesPerSample
-        let source = source.assumingMemoryBound(to: UInt8.self)
-        let destination = destination.assumingMemoryBound(to: UInt8.self)
-        mixIntegerSamples(
-            sampleCount: sampleCount,
-            channelCount: channelCount,
-            gainRamp: gainRamp
-        ) { index, gain in
-            let offset = index * bytesPerSample
-            let sourceSample = readSignedInt24(
-                from: source.advanced(by: offset),
-                bytesPerSample: bytesPerSample,
-                isBigEndian: isBigEndian,
-                isAlignedHigh: isAlignedHigh
-            )
-            let destinationSample = readSignedInt24(
-                from: destination.advanced(by: offset),
-                bytesPerSample: bytesPerSample,
-                isBigEndian: isBigEndian,
-                isAlignedHigh: isAlignedHigh
-            )
-            let mixed = Double(destinationSample) + Double(sourceSample) * Double(gain)
-            writeSignedInt24(
-                clampInt24(mixed.rounded()),
-                to: destination.advanced(by: offset),
-                bytesPerSample: bytesPerSample,
-                isBigEndian: isBigEndian,
-                isAlignedHigh: isAlignedHigh
-            )
-        }
-        return true
-    }
-
-    private static func readSignedInt24(
-        from source: UnsafePointer<UInt8>,
-        bytesPerSample: Int,
-        isBigEndian: Bool,
-        isAlignedHigh: Bool
-    ) -> Int32 {
-        if bytesPerSample == 4 {
-            let raw32 = readSignedInt32Bytes(from: source, isBigEndian: isBigEndian)
-            return isAlignedHigh ? raw32 >> 8 : signExtendInt24(raw32 & 0x00FF_FFFF)
-        }
-
-        let raw24: Int32
-        if isBigEndian {
-            raw24 = Int32(source[0]) << 16
-                | Int32(source[1]) << 8
-                | Int32(source[2])
-        } else {
-            raw24 = Int32(source[0])
-                | Int32(source[1]) << 8
-                | Int32(source[2]) << 16
-        }
-
-        return signExtendInt24(raw24)
-    }
-
-    private static func writeSignedInt24(
-        _ sample: Int32,
-        to destination: UnsafeMutablePointer<UInt8>,
-        bytesPerSample: Int,
-        isBigEndian: Bool,
-        isAlignedHigh: Bool
-    ) {
-        if bytesPerSample == 4 {
-            let raw32 = isAlignedHigh ? sample << 8 : sample & 0x00FF_FFFF
-            writeSignedInt32Bytes(raw32, to: destination, isBigEndian: isBigEndian)
-            return
-        }
-
-        let raw24 = sample & 0x00FF_FFFF
-        if isBigEndian {
-            destination[0] = UInt8((raw24 >> 16) & 0xFF)
-            destination[1] = UInt8((raw24 >> 8) & 0xFF)
-            destination[2] = UInt8(raw24 & 0xFF)
-        } else {
-            destination[0] = UInt8(raw24 & 0xFF)
-            destination[1] = UInt8((raw24 >> 8) & 0xFF)
-            destination[2] = UInt8((raw24 >> 16) & 0xFF)
-        }
-    }
-
-    private static func readSignedInt32Bytes(from source: UnsafePointer<UInt8>, isBigEndian: Bool) -> Int32 {
-        let raw: UInt32
-        if isBigEndian {
-            raw = UInt32(source[0]) << 24
-                | UInt32(source[1]) << 16
-                | UInt32(source[2]) << 8
-                | UInt32(source[3])
-        } else {
-            raw = UInt32(source[0])
-                | UInt32(source[1]) << 8
-                | UInt32(source[2]) << 16
-                | UInt32(source[3]) << 24
-        }
-
-        return Int32(bitPattern: raw)
-    }
-
-    private static func writeSignedInt32Bytes(
-        _ sample: Int32,
-        to destination: UnsafeMutablePointer<UInt8>,
-        isBigEndian: Bool
-    ) {
-        let raw = UInt32(bitPattern: sample)
-        if isBigEndian {
-            destination[0] = UInt8((raw >> 24) & 0xFF)
-            destination[1] = UInt8((raw >> 16) & 0xFF)
-            destination[2] = UInt8((raw >> 8) & 0xFF)
-            destination[3] = UInt8(raw & 0xFF)
-        } else {
-            destination[0] = UInt8(raw & 0xFF)
-            destination[1] = UInt8((raw >> 8) & 0xFF)
-            destination[2] = UInt8((raw >> 16) & 0xFF)
-            destination[3] = UInt8((raw >> 24) & 0xFF)
-        }
-    }
-
-    private static func signExtendInt24(_ value: Int32) -> Int32 {
-        value & 0x0080_0000 != 0 ? value | ~0x00FF_FFFF : value
-    }
-
-    private static func clampInt24(_ value: Double) -> Int32 {
-        Int32(max(-8_388_608, min(8_388_607, value)))
-    }
-
 }
 

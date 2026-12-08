@@ -267,6 +267,7 @@ private final class MacMixRuntime {
         audioModel.updateEqualizerAccess(enabled)
         audioModel.updateOutputRoutingAccess(enabled)
         audioModel.updateControlCenterConnectionAccess(enabled)
+        nowPlayingModel.updateStudioAccess(enabled)
         inputDeviceLock.updateProAccess(enabled)
         systemVolumeTakeover.updateStudioAccess(enabled)
         lockScreenNowPlaying.updateStudioAccess(enabled)
@@ -278,7 +279,11 @@ private final class MacMixRuntime {
         // Launch authorization, when a build needs it, has already resolved the entitlement.
         // Restore EQ now, rather than waiting for a menu-bar or window view to appear.
         audioModel.updateEqualizerAccess(entitlements.hasStudioAccess)
-        let nowPlayingModel = NowPlayingModel()
+        let nowPlayingModel = NowPlayingModel(startsListening: false, defaults: defaults)
+        nowPlayingModel.updateStudioAccess(entitlements.hasStudioAccess)
+        audioModel.interfaceVisibilityDidChange = { [weak nowPlayingModel] visible in
+            nowPlayingModel?.setPanelVisible(visible)
+        }
         let systemAudioPermissionStatus = SystemAudioPermissionStatusModel()
         let inputDeviceLock = InputDeviceLockController(
             defaults: defaults,

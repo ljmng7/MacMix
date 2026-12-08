@@ -15,9 +15,9 @@ public class MediaController {
     private var dataBuffer = Data()
     private var dataBufferSearchStart = 0
     private var lastTrackInfoBySession: [String: TrackInfo] = [:]
-    private var eventCount = 0
+    private var isPeriodicRefreshPaused = false
+    private var hasReceivedEvent = false
     private let bufferLock = NSLock()
-    private let restartThreshold = 1_000
     private let commandQueue = DispatchQueue(label: "mediaremote-adapter.commands")
     private static let sigpipeIgnored: Void = {
         signal(SIGPIPE, SIG_IGN)
@@ -175,8 +175,21 @@ public class MediaController {
             return
         }
 
-        eventCount = 0
         startListeningInternal()
+    }
+
+    public func setPeriodicRefreshPaused(_ paused: Bool) {
+        guard paused != isPeriodicRefreshPaused else {
+            return
+        }
+        isPeriodicRefreshPaused = paused
+        guard listeningProcess != nil else {
+            return
+        }
+        sendCommand(
+            [paused ? "pause_refresh" : "resume_refresh"],
+            allowsProcessFallback: false
+        )
     }
 
     private func startListeningInternal() {
@@ -187,17 +200,22 @@ public class MediaController {
             return
         }
 
-        listeningProcess = Process()
-        listeningProcess?.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-
-        listeningProcess?.arguments = [scriptPath, libraryPath, "loop"]
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        process.arguments = [scriptPath, libraryPath, "loop"]
+        var environment = ProcessInfo.processInfo.environment
+        environment["MEDIAREMOTE_START_PAUSED"] = isPeriodicRefreshPaused ? "1" : "0"
+        process.environment = environment
 
         let inputPipe = Pipe()
-        listeningProcess?.standardInput = inputPipe
-        self.listeningInputPipe = inputPipe
+        process.standardInput = inputPipe
 
         let outputPipe = Pipe()
-        listeningProcess?.standardOutput = outputPipe
+        process.standardOutput = outputPipe
+
+        listeningProcess = process
+        listeningInputPipe = inputPipe
+        hasReceivedEvent = false
 
         outputPipe.fileHandleForReading.readabilityHandler = { [weak self] fileHandle in
             guard let self = self else { return }
@@ -207,24 +225,31 @@ public class MediaController {
                 fileHandle.readabilityHandler = nil
                 return
             }
-            
-            self.bufferLock.lock()
-            defer { self.bufferLock.unlock() }
 
-            self.dataBuffer.append(incomingData)
+            let lines: [Data] = {
+                self.bufferLock.lock()
+                defer { self.bufferLock.unlock() }
 
-            guard let newlineData = "\n".data(using: .utf8) else { return }
-            while let range = self.dataBuffer.firstRange(of: newlineData, in: self.dataBufferSearchStart..<self.dataBuffer.count) {
-                guard range.lowerBound <= self.dataBuffer.count else {
-                    break
+                self.dataBuffer.append(incomingData)
+
+                guard let newlineData = "\n".data(using: .utf8) else { return [] }
+                var extracted: [Data] = []
+                while let range = self.dataBuffer.firstRange(of: newlineData, in: self.dataBufferSearchStart..<self.dataBuffer.count) {
+                    guard range.lowerBound <= self.dataBuffer.count else {
+                        break
+                    }
+
+                    extracted.append(self.dataBuffer.subdata(in: 0..<range.lowerBound))
+                    self.dataBuffer.removeSubrange(0..<range.upperBound)
+                    self.dataBufferSearchStart = 0
                 }
+                self.dataBufferSearchStart = self.dataBuffer.count
+                return extracted
+            }()
 
-                let lineData = self.dataBuffer.subdata(in: 0..<range.lowerBound)
-
-                self.dataBuffer.removeSubrange(0..<range.upperBound)
-                self.dataBufferSearchStart = 0
-
-                if lineData == "NIL".data(using: .utf8) {
+            let nilData = Data("NIL".utf8)
+            for lineData in lines {
+                if lineData == nilData {
                     DispatchQueue.main.async {
                         self.onTrackInfoReceived?(nil)
                     }
@@ -232,11 +257,10 @@ public class MediaController {
                 }
 
                 if !lineData.isEmpty {
-                    self.eventCount += 1
-
                     do {
                         let trackInfo = try JSONDecoder().decode(TrackInfo.self, from: lineData)
                         DispatchQueue.main.async {
+                            self.hasReceivedEvent = true
                             let emitted = self.preservingArtworkIfDowngrade(trackInfo)
                             if let identifier = emitted.payload.sessionIdentifier {
                                 if emitted.payload.removed == true {
@@ -246,10 +270,6 @@ public class MediaController {
                                 }
                             }
                             self.onTrackInfoReceived?(emitted)
-
-                            if self.eventCount >= self.restartThreshold {
-                                self.restartListeningProcess()
-                            }
                         }
                     } catch {
                         DispatchQueue.main.async {
@@ -258,33 +278,37 @@ public class MediaController {
                     }
                 }
             }
-
-            self.dataBufferSearchStart = self.dataBuffer.count
         }
 
-        listeningProcess?.terminationHandler = { [weak self] process in
+        process.terminationHandler = { [weak self] terminatedProcess in
             DispatchQueue.main.async {
-                self?.listeningProcess = nil
-                self?.listeningInputPipe = nil
-                if self?.eventCount != 0 {
-                    self?.onListenerTerminated?()
+                guard let self, self.listeningProcess === terminatedProcess else {
+                    return
+                }
+                self.listeningProcess = nil
+                self.listeningInputPipe = nil
+                if self.hasReceivedEvent {
+                    self.onListenerTerminated?()
                 }
             }
         }
 
         do {
-            try listeningProcess?.run()
+            try process.run()
         } catch {
             print("Failed to start listening process: \(error)")
             listeningProcess = nil
+            listeningInputPipe = nil
         }
     }
 
     public func stopListening() {
-        (listeningProcess?.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
-        listeningProcess?.terminate()
+        let process = listeningProcess
         listeningProcess = nil
         listeningInputPipe = nil
+        (process?.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+        process?.terminate()
+        lastTrackInfoBySession.removeAll()
         
         bufferLock.lock()
         defer { bufferLock.unlock() }
@@ -292,7 +316,7 @@ public class MediaController {
         dataBufferSearchStart = 0
     }
 
-    private func sendCommand(_ arguments: [String]) {
+    private func sendCommand(_ arguments: [String], allowsProcessFallback: Bool = true) {
         guard !arguments.isEmpty else { return }
         let line = arguments.joined(separator: " ") + "\n"
         guard let data = line.data(using: .utf8) else { return }
@@ -304,16 +328,13 @@ public class MediaController {
                let pipe = self.listeningInputPipe {
                 let handle = pipe.fileHandleForWriting
                 do {
-                    if #available(macOS 10.15.4, *) {
-                        try handle.write(contentsOf: data)
-                    } else {
-                        handle.write(data)
-                    }
+                    try handle.write(contentsOf: data)
                     return
                 } catch {
-                    // Pipe closed under us; fall through to spawn.
+                    // Pipe closed under us; fall through if allowed.
                 }
             }
+            guard allowsProcessFallback else { return }
             _ = self.runPerlCommand(arguments: arguments)
         }
     }
@@ -416,7 +437,7 @@ public class MediaController {
         )
     }
 
-    public func refreshAll() { sendCommand(["refresh_all"]) }
+    public func refreshAll() { sendCommand(["refresh_all"], allowsProcessFallback: false) }
 
     public func stop() { sendCommand(["stop"]) }
 
@@ -513,22 +534,5 @@ public class MediaController {
             artwork: previous.payload.artwork
         )
         return TrackInfo(payload: merged)
-    }
-
-    private func restartListeningProcess() {
-        (listeningProcess?.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
-        listeningProcess?.terminate()
-        listeningProcess = nil
-        listeningInputPipe = nil
-        
-        bufferLock.lock()
-        defer { bufferLock.unlock() }
-        dataBuffer.removeAll()
-        dataBufferSearchStart = 0
-        eventCount = 0
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            self?.startListeningInternal()
-        }
     }
 }

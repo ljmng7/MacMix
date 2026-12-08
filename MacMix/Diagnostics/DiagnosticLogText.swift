@@ -5,15 +5,36 @@ import Foundation
 /// from becoming extra records. The event envelope remains recoverable for support.
 nonisolated enum DiagnosticLogText {
     static func encode(_ event: DiagnosticEvent) -> String {
-        let encoder = JSONEncoder()
         var columns = [timestamp(event.timestamp),
             "[\(event.level.uppercased())]", "\(event.category)/\(event.event)",
             "session=\(event.session)", "uptime_ns=\(event.uptimeNanoseconds)", "schema=\(event.schema)"]
         columns += event.fields.sorted { $0.key < $1.key }.map { key, value in
-            let quoted = (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
-            return "\(key)=\(quoted)"
+            "\(key)=\(jsonQuoted(value))"
         }
         return columns.joined(separator: "\t") + "\n"
+    }
+
+    private static func jsonQuoted(_ value: String) -> String {
+        var result = "\""
+        result.reserveCapacity(value.count + 2)
+        for scalar in value.unicodeScalars {
+            switch scalar.value {
+            case 0x22: result += "\\\""
+            case 0x5C: result += "\\\\"
+            case 0x08: result += "\\b"
+            case 0x0C: result += "\\f"
+            case 0x0A: result += "\\n"
+            case 0x0D: result += "\\r"
+            case 0x09: result += "\\t"
+            case 0x00..<0x20:
+                let hex = String(scalar.value, radix: 16, uppercase: false)
+                result += "\\u" + String(repeating: "0", count: max(0, 4 - hex.count)) + hex
+            default:
+                result.unicodeScalars.append(scalar)
+            }
+        }
+        result.append("\"")
+        return result
     }
 
     static func decode(_ data: Data) -> DiagnosticEvent? {
@@ -47,12 +68,10 @@ nonisolated enum DiagnosticLogText {
     }
 
     static func day(_ date: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
     static let recordingPrefix = "MacMix-Diagnostic-"
@@ -70,12 +89,14 @@ nonisolated enum DiagnosticLogText {
     }
 
     static func recordingFileName(_ date: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
-        return recordingPrefix + formatter.string(from: date) + ".log"
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let stamp = String(
+            format: "%04d-%02d-%02d-%02d%02d%02d",
+            c.year ?? 0, c.month ?? 0, c.day ?? 0, c.hour ?? 0, c.minute ?? 0, c.second ?? 0
+        )
+        return recordingPrefix + stamp + ".log"
     }
 
     static func fileName(day: String, part: Int) -> String {

@@ -288,12 +288,33 @@ final class NowPlayingModel {
 
     @ObservationIgnored private let controller = MediaController()
     @ObservationIgnored private var sessionsByID: [String: NowPlayingSessionState] = [:]
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
+    @ObservationIgnored private var hasStudioAccess = false
+    @ObservationIgnored private var isPanelVisible = false
+    @ObservationIgnored private var isLockScreenActive = false
+    @ObservationIgnored private var isListening = false
+    @ObservationIgnored private var consecutiveRestarts = 0
+    @ObservationIgnored private var restartTask: Task<Void, Never>?
     @ObservationIgnored private let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "jazmin.MacMix",
         category: "NowPlaying"
     )
 
-    init(startsListening: Bool = true) {
+    // Matches PanelVisibilityPreference.showsNowPlaying (private in MacMixPanel.swift).
+    private static let panelEnabledKey = "MacMix.ShowsNowPlayingInPanel"
+    private static let lockScreenEnabledKey = "MacMix.LockScreenNowPlaying.Enabled"
+    private static let maximumConsecutiveRestarts = 5
+
+    private var shouldListen: Bool {
+        guard hasStudioAccess else { return false }
+        let showsInPanel = defaults.object(forKey: Self.panelEnabledKey) as? Bool ?? true
+        let showsOnLockScreen = defaults.object(forKey: Self.lockScreenEnabledKey) as? Bool ?? false
+        return showsInPanel || showsOnLockScreen
+    }
+
+    init(startsListening: Bool = true, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         controller.onTrackInfoReceived = { [weak self] trackInfo in
             guard let trackInfo else {
                 return
@@ -309,18 +330,81 @@ final class NowPlayingModel {
             guard let self else {
                 return
             }
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(1))
+            self.isListening = false
+            self.restartTask?.cancel()
+            guard self.shouldListen,
+                  self.consecutiveRestarts < Self.maximumConsecutiveRestarts else {
+                return
+            }
+            let delaySeconds = 1 << self.consecutiveRestarts
+            self.consecutiveRestarts += 1
+            self.restartTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(delaySeconds))
+                guard !Task.isCancelled, let self, self.shouldListen else { return }
                 DiagnosticLog.shared.record("media", "helper_restart_requested")
-                self.controller.startListening()
+                self.reconcileListeningState()
             }
         }
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: defaults,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reconcileListeningState() }
+        }
         if startsListening {
+            hasStudioAccess = true
+            isPanelVisible = true
+            reconcileListeningState()
+        }
+    }
+
+    deinit {
+        restartTask?.cancel()
+        if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
+    }
+
+    func updateStudioAccess(_ enabled: Bool) {
+        guard hasStudioAccess != enabled else { return }
+        hasStudioAccess = enabled
+        reconcileListeningState()
+    }
+
+    func setPanelVisible(_ visible: Bool) {
+        guard isPanelVisible != visible else { return }
+        isPanelVisible = visible
+        reconcileListeningState()
+    }
+
+    func setLockScreenActive(_ active: Bool) {
+        guard isLockScreenActive != active else { return }
+        isLockScreenActive = active
+        reconcileListeningState()
+    }
+
+    private func reconcileListeningState() {
+        let wantsListening = shouldListen
+        controller.setPeriodicRefreshPaused(!(isPanelVisible || isLockScreenActive))
+        if wantsListening {
+            guard !isListening else { return }
+            isListening = true
             controller.startListening()
+        } else {
+            restartTask?.cancel()
+            restartTask = nil
+            consecutiveRestarts = 0
+            guard isListening else { return }
+            isListening = false
+            controller.stopListening()
+            sessionsByID.removeAll()
+            if !sessions.isEmpty {
+                sessions = []
+            }
         }
     }
 
     func refresh() {
+        guard isListening else { return }
         controller.refreshAll()
     }
 
@@ -398,6 +482,7 @@ final class NowPlayingModel {
     }
 
     private func receive(_ payload: TrackInfo.Payload) {
+        consecutiveRestarts = 0
         guard let identifier = payload.sessionIdentifier else {
             return
         }

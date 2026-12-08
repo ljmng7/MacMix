@@ -84,13 +84,15 @@ struct AudioAccessoryController {
 
     func state(
         for deviceID: AudioObjectID,
-        activeProcessIDs: [pid_t]
+        activeProcessIDs: @autoclosure () -> [pid_t]
     ) -> AudioAccessoryControlState? {
         let supportedListeningModes = listeningModesSupported(by: deviceID)
-        let currentListeningMode = readUInt32(
-            from: deviceID,
-            selector: Property.listeningMode
-        ).flatMap(ListeningMode.init(rawValue:))
+        let currentListeningMode = supportedListeningModes.isEmpty
+            ? nil
+            : readUInt32(
+                from: deviceID,
+                selector: Property.listeningMode
+            ).flatMap(ListeningMode.init(rawValue:))
 
         let reportsSpatialSupport = isEnabled(
             on: deviceID,
@@ -98,10 +100,34 @@ struct AudioAccessoryController {
         )
         let supportsSpatialAudio = reportsSpatialSupport
             && hasSettableSpatialProperty(on: deviceID)
-        let spatialAudioContentKind = spatialAudioContentKind(for: deviceID)
-        let currentSpatialMode = supportsSpatialAudio
-            ? spatialAudioMode(for: deviceID)
-            : nil
+        let spatialAudioContentKind: SpatialAudioContentKind
+        let currentSpatialMode: SpatialAudioMode?
+        let canSetSpatialAudio: Bool
+        if supportsSpatialAudio {
+            let spatialState = readUInt32(
+                from: deviceID,
+                selector: Property.spatialControlCenterState
+            )
+            let stereoState = readUInt32(
+                from: deviceID,
+                selector: Property.spatializeStereoControlCenterState
+            )
+            spatialAudioContentKind = self.spatialAudioContentKind(
+                for: deviceID,
+                spatialState: spatialState,
+                stereoState: stereoState
+            )
+            currentSpatialMode = spatialAudioMode(
+                for: deviceID,
+                spatialState: spatialState,
+                stereoState: stereoState
+            )
+            canSetSpatialAudio = !activeProcessIDs().isEmpty
+        } else {
+            spatialAudioContentKind = .spatializeStereo
+            currentSpatialMode = nil
+            canSetSpatialAudio = false
+        }
 
         let state = AudioAccessoryControlState(
             supportedListeningModes: supportedListeningModes,
@@ -109,7 +135,7 @@ struct AudioAccessoryController {
             supportsSpatialAudio: supportsSpatialAudio,
             spatialAudioContentKind: spatialAudioContentKind,
             spatialAudioMode: currentSpatialMode,
-            canSetSpatialAudio: supportsSpatialAudio && !activeProcessIDs.isEmpty
+            canSetSpatialAudio: canSetSpatialAudio
         )
         return state.hasControls ? state : nil
     }
@@ -202,14 +228,12 @@ struct AudioAccessoryController {
             || isSettable(on: deviceID, selector: Property.spatialControlCenterState)
     }
 
-    private func spatialAudioMode(for deviceID: AudioObjectID) -> SpatialAudioMode? {
-        let controlCenterStates = [
-            readUInt32(from: deviceID, selector: Property.spatialControlCenterState),
-            readUInt32(
-                from: deviceID,
-                selector: Property.spatializeStereoControlCenterState
-            ),
-        ].compactMap { $0 }
+    private func spatialAudioMode(
+        for deviceID: AudioObjectID,
+        spatialState: UInt32?,
+        stereoState: UInt32?
+    ) -> SpatialAudioMode? {
+        let controlCenterStates = [spatialState, stereoState].compactMap { $0 }
 
         // These properties store the mode selected in Control Center. `spen`
         // describes the renderer's effective state and can become zero while a
@@ -245,14 +269,24 @@ struct AudioAccessoryController {
     private func spatialAudioContentKind(
         for deviceID: AudioObjectID
     ) -> SpatialAudioContentKind {
-        let spatialState = readUInt32(
-            from: deviceID,
-            selector: Property.spatialControlCenterState
+        spatialAudioContentKind(
+            for: deviceID,
+            spatialState: readUInt32(
+                from: deviceID,
+                selector: Property.spatialControlCenterState
+            ),
+            stereoState: readUInt32(
+                from: deviceID,
+                selector: Property.spatializeStereoControlCenterState
+            )
         )
-        let stereoState = readUInt32(
-            from: deviceID,
-            selector: Property.spatializeStereoControlCenterState
-        )
+    }
+
+    private func spatialAudioContentKind(
+        for deviceID: AudioObjectID,
+        spatialState: UInt32?,
+        stereoState: UInt32?
+    ) -> SpatialAudioContentKind {
 
         // Keep writing to the Control Center channel that is actually active.
         // `iass` can report a spatial session while BTAudioHALPlugin is exposing

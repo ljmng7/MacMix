@@ -69,19 +69,22 @@ struct AudioDevice: Identifiable, Hashable {
         return "\(uid)#airplay-source:\(dataSourceID)"
     }
 
+    func hasSameTopology(as other: AudioDevice) -> Bool {
+        id == other.id
+            && uid == other.uid
+            && name == other.name
+            && manufacturer == other.manufacturer
+            && modelUID == other.modelUID
+            && iconName == other.iconName
+            && systemIconURL == other.systemIconURL
+            && transportType == other.transportType
+            && isCurrent == other.isCurrent
+            && dataSourceID == other.dataSourceID
+            && selectedDataSourceIDs == other.selectedDataSourceIDs
+    }
+
     static func == (lhs: AudioDevice, rhs: AudioDevice) -> Bool {
-        lhs.id == rhs.id
-            && lhs.uid == rhs.uid
-            && lhs.name == rhs.name
-            && lhs.manufacturer == rhs.manufacturer
-            && lhs.modelUID == rhs.modelUID
-            && lhs.iconName == rhs.iconName
-            && lhs.systemIconURL == rhs.systemIconURL
-            && lhs.transportType == rhs.transportType
-            && lhs.isCurrent == rhs.isCurrent
-            && lhs.volume == rhs.volume
-            && lhs.dataSourceID == rhs.dataSourceID
-            && lhs.selectedDataSourceIDs == rhs.selectedDataSourceIDs
+        lhs.hasSameTopology(as: rhs) && lhs.volume == rhs.volume
     }
 
     func hash(into hasher: inout Hasher) {
