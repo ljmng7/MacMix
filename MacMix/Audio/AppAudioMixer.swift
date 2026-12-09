@@ -121,7 +121,41 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
     private let latestCommandRevision = ManagedAtomic<UInt64>(0)
     private let diagnosticSnapshotPending = ManagedAtomic<Bool>(false)
     private let routingGraphActive = ManagedAtomic<Bool>(false)
+    private let processOutputStateRevision = ManagedAtomic<UInt64>(0)
+    private let abandonedRetirementCounter = ManagedAtomic<Int>(0)
+    private let lifecycleWatchdog = MixerLifecycleWatchdog(
+        onStall: { event in
+            DiagnosticLog.shared.record("mixer", "lifecycle_stalled", level: "error", fields: [
+                "phase": event.phase,
+                "stage": event.stage,
+                "revision": String(event.revision),
+                "targetCount": String(event.targetCount),
+                "elapsedMs": String(event.elapsedMs),
+                "reportCount": String(event.reportCount),
+            ])
+        },
+        onRecover: { event in
+            DiagnosticLog.shared.record("mixer", "lifecycle_recovered", fields: [
+                "phase": event.phase,
+                "stage": event.stage,
+                "revision": String(event.revision),
+                "targetCount": String(event.targetCount),
+                "elapsedMs": String(event.elapsedMs),
+                "reportCount": String(event.reportCount),
+            ])
+        }
+    )
     var hasActiveMixerWork: Bool { routingGraphActive.load(ordering: .acquiring) }
+    var isLifecycleStalled: Bool { lifecycleWatchdog.isStalled }
+    var abandonedRetirementCount: Int { abandonedRetirementCounter.load(ordering: .acquiring) }
+
+    func checkLifecycleWatchdog() {
+        lifecycleWatchdog.poll()
+    }
+
+    func noteProcessOutputStateChanged() {
+        processOutputStateRevision.wrappingIncrement(ordering: .releasing)
+    }
 
     private func updateActiveMixerWorkFlag() {
         routingGraphActive.store(
@@ -136,6 +170,11 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
     private var latestRouteCommand: AppMixerCommand?
     private var meterSubscriptions: [String: Set<UUID>] = [:]
     private var cachedSpectra: [String: (values: [Float], time: UInt64)] = [:]
+    private var abandonedRetirements: [AppGainEngineRetirement] = []
+    private var cachedOutputtingRevision: UInt64 = .max
+    private var cachedOutputtingObjects: [String: [AudioObjectID]] = [:]
+    private var cachedOutputtingTargets: Set<String> = []
+    private var cachedOutputtingReadAt: TimeInterval = 0
 
     func setMetering(_ enabled: Bool, for targetID: String, subscription: UUID) {
         lifecycleQueue.async { [self] in
@@ -190,6 +229,7 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
             defer { diagnosticSnapshotPending.store(false, ordering: .releasing) }
             var fields = ["diagnostic": diagnosticID, "active": String(engine != nil),
                 "pendingRetirements": String(pendingRetirements.count),
+                "abandonedRetirements": String(abandonedRetirements.count),
                 "queueDelayMs": String((DispatchTime.now().uptimeNanoseconds - queuedAt) / 1_000_000)]
             if let group = engine as? AppGainEngineGroup {
                 fields["graphCount"] = String(group.members.count)
@@ -227,6 +267,13 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
         completion: @escaping @Sendable (AppMixerResult) -> Void
     ) {
         lifecycleQueue.async { [self] in
+            let token = lifecycleWatchdog.begin(
+                phase: "reconcile",
+                stage: "reconcile",
+                revision: command.revision,
+                targetCount: command.targets.count
+            )
+            defer { lifecycleWatchdog.end(token) }
             let began = DispatchTime.now().uptimeNanoseconds
             let result = reconcile(command)
             recordCommandResult(command, result: result, began: began, phase: "reconcile")
@@ -239,6 +286,13 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
         completion: @escaping @Sendable (AppMixerResult) -> Void
     ) {
         lifecycleQueue.async { [self] in
+            let token = lifecycleWatchdog.begin(
+                phase: "transition",
+                stage: "transition",
+                revision: command.revision,
+                targetCount: command.targets.count
+            )
+            defer { lifecycleWatchdog.end(token) }
             let began = DispatchTime.now().uptimeNanoseconds
             let result = transition(command)
             recordCommandResult(command, result: result, began: began, phase: "transition")
@@ -251,11 +305,19 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
         completion: @escaping @Sendable (AppMixerResult) -> Void
     ) {
         lifecycleQueue.async { [self] in
+            let token = lifecycleWatchdog.begin(
+                phase: "output_switch_transition",
+                stage: "transition",
+                revision: command.revision,
+                targetCount: command.targets.count
+            )
+            defer { lifecycleWatchdog.end(token) }
             let began = DispatchTime.now().uptimeNanoseconds
             let result = transition(command)
             recordCommandResult(command, result: result, began: began, phase: "output_switch_transition")
             // A rebuild waiting for the new output to settle keeps the guard;
             // the retry, or the hold's own deadline, releases it.
+            lifecycleWatchdog.updateStage("release_switch_guard", token: token)
             if !outputSwitchStabilityHold.isHolding { releaseOutputSwitchMuteGuard() }
             completion(result)
         }
@@ -266,6 +328,8 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
             guard isCurrent(revision: revision) else {
                 return
             }
+            let token = lifecycleWatchdog.begin(phase: "cancel_output_switch", stage: "release_switch_guard", revision: revision)
+            defer { lifecycleWatchdog.end(token) }
             releaseOutputSwitchMuteGuard()
         }
     }
@@ -283,9 +347,12 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
                   latestRouteCommand?.targets.contains(where: { $0.outputDeviceUIDs != nil }) != true else {
                 return
             }
+            let token = lifecycleWatchdog.begin(phase: "early_retirement", stage: "unity_handoff", revision: revision)
+            defer { lifecycleWatchdog.end(token) }
             DiagnosticLog.shared.record("mixer", "early_retirement", fields: ["revision": String(revision)])
             engine = nil
             prepareForUnityHandoff(old)
+            lifecycleWatchdog.updateStage("retire_wait", token: token)
             enqueueRetirement(old)
             _ = waitForPendingAggregateRemoval()
         }
@@ -309,6 +376,13 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
                 completion(.superseded)
                 return
             }
+            let token = lifecycleWatchdog.begin(
+                phase: "output_quiesce",
+                stage: "mute_guard",
+                revision: revision,
+                targetCount: intent.processedAudioObjectIDs.count
+            )
+            defer { lifecycleWatchdog.end(token) }
 
             // A switch made while the previous one is still settling hands its
             // guard over: the new guard mutes first, then the old one stops.
@@ -328,6 +402,7 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
             if let previousGuard { finishOutputSwitchGuardHandover(previousGuard) }
 
             if outputSwitchMuteGuard == nil {
+                lifecycleWatchdog.updateStage("unity_handoff", token: token)
                 prepareForUnityHandoff(engineToRetire)
             }
 
@@ -338,6 +413,7 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
 
             engine = nil
             if let engineToRetire {
+                lifecycleWatchdog.updateStage("enqueue_retirement", token: token)
                 enqueueRetirement(engineToRetire)
             }
 
@@ -351,9 +427,58 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
         }
     }
 
+    func handleAudioServiceRestarted(revision: UInt64) {
+        noteLatestCommand(revision: revision)
+        noteProcessOutputStateChanged()
+        lifecycleQueue.async { [self] in
+            let token = lifecycleWatchdog.begin(phase: "service_restarted", stage: "reset_state", revision: revision)
+            defer { lifecycleWatchdog.end(token) }
+            pruneCompletedRetirements()
+            let abandonedBefore = abandonedRetirements.count
+            abandonedRetirements.removeAll { $0.retryCleanupAfterServiceRestart() }
+            abandonedRetirementCounter.store(abandonedRetirements.count, ordering: .releasing)
+            DiagnosticLog.shared.record("mixer", "service_restarted_reset", fields: [
+                "revision": String(revision),
+                "hadEngine": String(engine != nil),
+                "pendingRetirements": String(pendingRetirements.count),
+                "abandonedCleaned": String(abandonedBefore - abandonedRetirements.count),
+                "abandonedRemaining": String(abandonedRetirements.count),
+            ])
+            latestRouteCommand = nil
+            cleanupMemberRecovery(activeIDs: [])
+            admittedTargetIDs.removeAll()
+            outputtingTargets.removeAll()
+            lastOutputAt.removeAll()
+            cachedSpectra.removeAll()
+            cachedOutputtingRevision = .max
+            cachedOutputtingObjects.removeAll()
+            cachedOutputtingTargets.removeAll()
+            cachedOutputtingReadAt = 0
+            outputSwitchStabilityHold.reset()
+            outputSwitchFadeInTargetIDs.removeAll()
+            if let guardTap = outputSwitchMuteGuard {
+                guardTap.stop()
+                outputSwitchMuteGuard = nil
+            }
+            if let guardTap = routingMuteGuard {
+                guardTap.stop()
+                routingMuteGuard = nil
+                routingGuardObjects = []
+            }
+            if let old = engine {
+                engine = nil
+                enqueueRetirement(old)
+            }
+            pruneCompletedRetirements()
+            updateActiveMixerWorkFlag()
+        }
+    }
+
     func stopAll() {
         latestCommandRevision.wrappingIncrement(ordering: .releasing)
         lifecycleQueue.async { [self] in
+            let token = lifecycleWatchdog.begin(phase: "stop_all", stage: "stop_all")
+            defer { lifecycleWatchdog.end(token) }
             stopAllNow()
         }
     }
@@ -361,6 +486,8 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
     private func probeSystemAudioPermissionOnLifecycleQueue() async -> Bool {
         await withCheckedContinuation { continuation in
             lifecycleQueue.async { [self] in
+                let token = lifecycleWatchdog.begin(phase: "permission_probe", stage: "create_tap")
+                defer { lifecycleWatchdog.end(token) }
                 continuation.resume(returning: probeSystemAudioPermission())
             }
         }
@@ -860,6 +987,10 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
         admittedTargetIDs.removeAll()
         meterSubscriptions.removeAll()
         cachedSpectra.removeAll()
+        cachedOutputtingRevision = .max
+        cachedOutputtingObjects.removeAll()
+        cachedOutputtingTargets.removeAll()
+        cachedOutputtingReadAt = 0
         releaseOutputSwitchMuteGuard()
         releaseRoutingMuteGuard()
         if let engine {
@@ -868,16 +999,36 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
 
         engine = nil
         _ = waitForPendingAggregateRemoval()
-        pendingRetirements.removeAll(where: \.isComplete)
+        pruneCompletedRetirements()
         updateActiveMixerWorkFlag()
     }
 
     private func readOutputtingTargets(_ targets: [AppMixTarget]) -> Set<String> {
-        Set(targets.filter { target in
-            target.audioObjectIDs.contains {
-                OutputRouteHealth.uintProperty($0, kAudioProcessPropertyIsRunningOutput) == 1
+        let revision = processOutputStateRevision.load(ordering: .acquiring)
+        let now = ProcessInfo.processInfo.systemUptime
+        let queriedObjects = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, $0.audioObjectIDs) })
+        if revision == cachedOutputtingRevision,
+           queriedObjects == cachedOutputtingObjects,
+           now - cachedOutputtingReadAt < 4.0 {
+            return cachedOutputtingTargets
+        }
+
+        var objectStatus: [AudioObjectID: Bool] = [:]
+        let active = Set(targets.filter { target in
+            target.audioObjectIDs.contains { objectID in
+                if let cached = objectStatus[objectID] {
+                    return cached
+                }
+                let running = OutputRouteHealth.uintProperty(objectID, kAudioProcessPropertyIsRunningOutput) == 1
+                objectStatus[objectID] = running
+                return running
             }
         }.map(\.id))
+        cachedOutputtingRevision = revision
+        cachedOutputtingObjects = queriedObjects
+        cachedOutputtingTargets = active
+        cachedOutputtingReadAt = now
+        return active
     }
 
     /// A rebuilt graph counts only after its real IO callback has rendered.
@@ -1013,13 +1164,40 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
         latestCommandRevision.load(ordering: .acquiring) == revision
     }
 
+    private func recordAbandonedRetirement(_ retirement: AppGainEngineRetirement) {
+        if !abandonedRetirements.contains(where: { $0 === retirement }) {
+            if abandonedRetirements.count >= 32 {
+                abandonedRetirements.removeFirst()
+            }
+            abandonedRetirements.append(retirement)
+        }
+        abandonedRetirementCounter.store(abandonedRetirements.count, ordering: .releasing)
+    }
+
+    fileprivate func recordAbandonedRetirementFromAnyQueue(_ retirement: AppGainEngineRetirement) {
+        lifecycleQueue.async { [self] in
+            recordAbandonedRetirement(retirement)
+        }
+    }
+
+    private func pruneCompletedRetirements() {
+        for retirement in pendingRetirements where retirement.isComplete && retirement.isAbandoned {
+            recordAbandonedRetirement(retirement)
+        }
+        pendingRetirements.removeAll(where: \.isComplete)
+        abandonedRetirementCounter.store(abandonedRetirements.count, ordering: .releasing)
+    }
+
     private func enqueueRetirement(_ engine: any AppGainEngine) {
         DiagnosticLog.shared.record("mixer", "graph_retirement_queued", fields: [
             "aggregates": engine.aggregateDeviceIDs.map(String.init).joined(separator: ",")])
-        let retirement = AppGainEngineRetirement(engine: engine) { [weak self] in
+        let retirement = AppGainEngineRetirement(engine: engine) { [weak self] finished in
             guard let self else { return }
             self.lifecycleQueue.async {
-                self.pendingRetirements.removeAll(where: \.isComplete)
+                if finished.isAbandoned {
+                    self.recordAbandonedRetirement(finished)
+                }
+                self.pruneCompletedRetirements()
                 self.updateActiveMixerWorkFlag()
             }
         }
@@ -1050,7 +1228,7 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
         deadline: UInt64,
         completion: @escaping @Sendable (AppMixerResult) -> Void
     ) {
-        pendingRetirements.removeAll(where: \.isComplete)
+        pruneCompletedRetirements()
 
         guard isCurrent(revision: revision) else {
             completion(.superseded)
@@ -1089,8 +1267,8 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
                 return false
             }
 
-            pendingRetirements.removeAll(where: \.shouldStopBlockingCommands)
-            if pendingRetirements.isEmpty {
+            pruneCompletedRetirements()
+            if !pendingRetirements.contains(where: { !$0.shouldStopBlockingCommands }) {
                 return true
             }
 
@@ -1153,13 +1331,18 @@ nonisolated private final class AppGainEngineGroup: AppGainEngine {
 
 nonisolated private final class AppGainEngineRetirement: @unchecked Sendable {
     private static let maximumCoordinationWaitNanoseconds: UInt64 = 750_000_000
+    private static let maximumTeardownFastRetryNanoseconds: UInt64 = 5_000_000_000
+    private static let maximumTeardownTotalRetryNanoseconds: UInt64 = 30_000_000_000
     private static let maximumDeviceDisappearanceWaitNanoseconds: UInt64 = 5_000_000_000
     private let engine: any AppGainEngine
     private let teardownCompletedAt = ManagedAtomic<UInt64>(0)
+    private let stoppedSuccessfully = ManagedAtomic<Bool>(false)
+    private let unblockedCommands = ManagedAtomic<Bool>(false)
+    private let abandonedFlag = ManagedAtomic<Bool>(false)
     private let completed = ManagedAtomic<Bool>(false)
-    private let completion: (@Sendable () -> Void)?
+    private let completion: (@Sendable (AppGainEngineRetirement) -> Void)?
 
-    init(engine: any AppGainEngine, completion: (@Sendable () -> Void)? = nil) {
+    init(engine: any AppGainEngine, completion: (@Sendable (AppGainEngineRetirement) -> Void)? = nil) {
         self.engine = engine
         self.completion = completion
     }
@@ -1168,12 +1351,17 @@ nonisolated private final class AppGainEngineRetirement: @unchecked Sendable {
         completed.load(ordering: .acquiring)
     }
 
+    var isAbandoned: Bool {
+        abandonedFlag.load(ordering: .acquiring)
+    }
+
     var hasReleasedRoute: Bool {
-        isComplete || teardownCompletedAt.load(ordering: .acquiring) > 0
+        stoppedSuccessfully.load(ordering: .acquiring)
+            || teardownCompletedAt.load(ordering: .acquiring) > 0
     }
 
     var shouldStopBlockingCommands: Bool {
-        if isComplete {
+        if isComplete || unblockedCommands.load(ordering: .acquiring) {
             return true
         }
 
@@ -1186,23 +1374,63 @@ nonisolated private final class AppGainEngineRetirement: @unchecked Sendable {
         return elapsed >= Self.maximumCoordinationWaitNanoseconds
     }
 
+    func retryCleanupAfterServiceRestart() -> Bool {
+        let aggregates = engine.aggregateDeviceIDs.sorted().map(String.init).joined(separator: ",")
+        if !engine.isStopped {
+            _ = engine.stop()
+        }
+        let stopped = engine.isStopped
+        DiagnosticLog.shared.record("mixer", "abandoned_retirement_cleaned", level: stopped ? "info" : "error", fields: [
+            "aggregates": aggregates,
+            "stopped": String(stopped),
+        ])
+        return stopped
+    }
+
     func start(on queue: DispatchQueue) {
         queue.async { [self] in
             var retiredAggregateIDs = Set(engine.aggregateDeviceIDs)
+            let teardownStartedAt = DispatchTime.now().uptimeNanoseconds
+            let fastRetryDeadline = teardownStartedAt &+ Self.maximumTeardownFastRetryNanoseconds
+            let totalRetryDeadline = teardownStartedAt &+ Self.maximumTeardownTotalRetryNanoseconds
+            var didLogTeardownTimeout = false
             while !engine.isStopped {
                 if let aggregateID = engine.stop() {
                     retiredAggregateIDs.insert(aggregateID)
                 }
 
                 if !engine.isStopped {
-                    Thread.sleep(forTimeInterval: 0.02)
+                    let now = DispatchTime.now().uptimeNanoseconds
+                    if now >= totalRetryDeadline {
+                        abandonedFlag.store(true, ordering: .releasing)
+                        unblockedCommands.store(true, ordering: .releasing)
+                        DiagnosticLog.shared.record("mixer", "graph_teardown_abandoned", level: "error", fields: [
+                            "aggregates": retiredAggregateIDs.sorted().map(String.init).joined(separator: ",")])
+                        break
+                    }
+                    if now >= fastRetryDeadline {
+                        if !didLogTeardownTimeout {
+                            didLogTeardownTimeout = true
+                            unblockedCommands.store(true, ordering: .releasing)
+                            DiagnosticLog.shared.record("mixer", "graph_teardown_timed_out", level: "error", fields: [
+                                "aggregates": retiredAggregateIDs.sorted().map(String.init).joined(separator: ",")])
+                        }
+                        Thread.sleep(forTimeInterval: 0.5)
+                    } else {
+                        Thread.sleep(forTimeInterval: 0.02)
+                    }
                 }
             }
+            let stopped = engine.isStopped
             DiagnosticLog.shared.record("mixer", "graph_teardown_finished", fields: [
-                "aggregates": retiredAggregateIDs.sorted().map(String.init).joined(separator: ",")])
-            teardownCompletedAt.store(DispatchTime.now().uptimeNanoseconds, ordering: .releasing)
+                "aggregates": retiredAggregateIDs.sorted().map(String.init).joined(separator: ","),
+                "stopped": String(stopped)])
+            if stopped {
+                stoppedSuccessfully.store(true, ordering: .releasing)
+                teardownCompletedAt.store(DispatchTime.now().uptimeNanoseconds, ordering: .releasing)
+            }
 
-            if !retiredAggregateIDs.isEmpty {
+            if stopped, !retiredAggregateIDs.isEmpty {
                 let deadline = DispatchTime.now().uptimeNanoseconds &+ Self.maximumDeviceDisappearanceWaitNanoseconds
                 var disappeared = false
                 while DispatchTime.now().uptimeNanoseconds < deadline {
@@ -1221,7 +1449,7 @@ nonisolated private final class AppGainEngineRetirement: @unchecked Sendable {
             }
 
             completed.store(true, ordering: .releasing)
-            completion?()
+            completion?(self)
         }
     }
 
@@ -2190,8 +2418,11 @@ nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
             // Keep ownership until HAL has actually stopped using the IO context.
             // The existing retirement worker retries teardown, never initialization.
             Self.pendingInitializationCleanup.wrappingIncrement(ordering: .relaxed)
-            AppGainEngineRetirement(engine: self, completion: {
+            AppGainEngineRetirement(engine: self, completion: { finished in
                 Self.pendingInitializationCleanup.wrappingDecrement(ordering: .relaxed)
+                if finished.isAbandoned {
+                    AppAudioMixer.shared.recordAbandonedRetirementFromAnyQueue(finished)
+                }
             }).start(on: Self.failedInitializationCleanupQueue)
         }
     }
@@ -2690,6 +2921,146 @@ nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
         let status = AudioObjectGetPropertyData(tapID, &address, 0, nil, &dataSize, &format)
 
         return status == noErr ? format : nil
+    }
+}
+
+/// Detects when `AppAudioMixer`'s serial lifecycle queue stalls inside blocking
+/// Core Audio calls (such as `AudioDeviceCreateIOProcID` or `AudioDeviceStart`).
+/// Polled from `AudioModel`'s existing timer so it adds zero threads or wakeups.
+nonisolated final class MixerLifecycleWatchdog: @unchecked Sendable {
+    struct Event: Sendable, Equatable {
+        let phase: String
+        let stage: String
+        let revision: UInt64
+        let targetCount: Int
+        let elapsedMs: UInt64
+        let reportCount: Int
+    }
+
+    private struct ActiveOperation {
+        let token: UInt64
+        let phase: String
+        var stage: String
+        let revision: UInt64
+        let targetCount: Int
+        let startedAt: UInt64
+        var nextReportAt: UInt64
+        var reportCount: Int = 0
+    }
+
+    private let stallThresholdNs: UInt64
+    private let repeatIntervalNs: UInt64
+    private let onStall: @Sendable (Event) -> Void
+    private let onRecover: @Sendable (Event) -> Void
+    private let lock = NSLock()
+    private var nextToken: UInt64 = 0
+    private var active: ActiveOperation?
+    private let stalledFlag = ManagedAtomic<Bool>(false)
+
+    var isStalled: Bool {
+        stalledFlag.load(ordering: .acquiring)
+    }
+
+    init(
+        stallThreshold: TimeInterval = 5.0,
+        repeatInterval: TimeInterval = 15.0,
+        onStall: @escaping @Sendable (Event) -> Void,
+        onRecover: @escaping @Sendable (Event) -> Void
+    ) {
+        self.stallThresholdNs = UInt64(max(1, stallThreshold * 1_000_000_000))
+        self.repeatIntervalNs = UInt64(max(1, repeatInterval * 1_000_000_000))
+        self.onStall = onStall
+        self.onRecover = onRecover
+    }
+
+    @discardableResult
+    func begin(
+        phase: String,
+        stage: String = "start",
+        revision: UInt64 = 0,
+        targetCount: Int = 0,
+        now: UInt64 = DispatchTime.now().uptimeNanoseconds
+    ) -> UInt64 {
+        lock.lock()
+        nextToken &+= 1
+        let token = nextToken
+        active = ActiveOperation(
+            token: token,
+            phase: phase,
+            stage: stage,
+            revision: revision,
+            targetCount: targetCount,
+            startedAt: now,
+            nextReportAt: now &+ stallThresholdNs
+        )
+        stalledFlag.store(false, ordering: .releasing)
+        lock.unlock()
+        return token
+    }
+
+    func updateStage(_ stage: String, token: UInt64) {
+        lock.lock()
+        if active?.token == token {
+            active?.stage = stage
+        }
+        lock.unlock()
+    }
+
+    func end(_ token: UInt64, now: UInt64 = DispatchTime.now().uptimeNanoseconds) {
+        let recoveryEvent: Event?
+        lock.lock()
+        guard let current = active, current.token == token else {
+            lock.unlock()
+            return
+        }
+        active = nil
+        stalledFlag.store(false, ordering: .releasing)
+        if current.reportCount > 0 {
+            let elapsedMs = (now >= current.startedAt ? now - current.startedAt : 0) / 1_000_000
+            recoveryEvent = Event(
+                phase: current.phase,
+                stage: current.stage,
+                revision: current.revision,
+                targetCount: current.targetCount,
+                elapsedMs: elapsedMs,
+                reportCount: current.reportCount
+            )
+        } else {
+            recoveryEvent = nil
+        }
+        lock.unlock()
+
+        if let recoveryEvent {
+            onRecover(recoveryEvent)
+        }
+    }
+
+    func poll(now: UInt64 = DispatchTime.now().uptimeNanoseconds) {
+        let stallEvent: Event?
+        lock.lock()
+        guard var current = active, now >= current.nextReportAt else {
+            lock.unlock()
+            return
+        }
+        current.reportCount += 1
+        let nextDelayNs = min(repeatIntervalNs &* 2, repeatIntervalNs &* UInt64(current.reportCount))
+        current.nextReportAt = now &+ nextDelayNs
+        active = current
+        stalledFlag.store(true, ordering: .releasing)
+        let elapsedMs = (now >= current.startedAt ? now - current.startedAt : 0) / 1_000_000
+        stallEvent = Event(
+            phase: current.phase,
+            stage: current.stage,
+            revision: current.revision,
+            targetCount: current.targetCount,
+            elapsedMs: elapsedMs,
+            reportCount: current.reportCount
+        )
+        lock.unlock()
+
+        if let stallEvent {
+            onStall(stallEvent)
+        }
     }
 }
 

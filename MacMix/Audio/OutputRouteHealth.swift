@@ -154,6 +154,7 @@ nonisolated struct OutputRouteHealth: Equatable {
             selector: kAudioHardwarePropertyDevices) else {
             return Self(signature: "devices-unreadable", ready: false, objects: [])
         }
+        let deviceSet = Set(devices)
         var parts: [String] = []
         var objects: [AudioObjectID] = []
         var deviceIDs: [AudioObjectID] = []
@@ -168,7 +169,8 @@ nonisolated struct OutputRouteHealth: Equatable {
                 deviceSignatures[uid] = parts[start...].joined(separator: "|")
                 objectsByDeviceUID[uid] = Array(objects[firstObject...])
             }
-            let device = devices.first { deviceUID($0) == uid }
+            let device = translateUIDToDevice(uid).flatMap { deviceSet.contains($0) ? $0 : nil }
+                ?? devices.first { deviceUID($0) == uid }
             guard let device else { parts.append("\(uid):missing"); ready = false; continue }
             objects.append(device)
             deviceIDs.append(device)
@@ -233,13 +235,26 @@ nonisolated struct OutputRouteHealth: Equatable {
         }
         return status == noErr ? value as String? : nil
     }
+
+    private static func translateUIDToDevice(_ uid: String) -> AudioObjectID? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
+            mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var deviceID = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        var cfUID = uid as CFString
+        let status = withUnsafeMutablePointer(to: &cfUID) { pointer in
+            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address,
+                UInt32(MemoryLayout<CFString>.size), pointer, &size, &deviceID)
+        }
+        return status == noErr && deviceID != kAudioObjectUnknown ? deviceID : nil
+    }
 }
 
 // Property notifications latch transient failures even when the next poll sees
 // exactly the same UID/format again. These are HAL listeners, never audio IO.
 nonisolated final class OutputRouteHealthMonitor {
+    private static let queue = DispatchQueue(label: "MacMix.OutputHealthNotifications")
     let revision = ManagedAtomic<UInt64>(0)
-    private let queue = DispatchQueue(label: "MacMix.OutputHealthNotifications")
     private var registrations: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
 
     init(objects: [AudioObjectID], selectors: [AudioObjectPropertySelector] = [
@@ -258,7 +273,7 @@ nonisolated final class OutputRouteHealthMonitor {
                 let listener: AudioObjectPropertyListenerBlock = { _, _ in
                     counter.wrappingIncrement(ordering: .relaxed)
                 }
-                if AudioObjectAddPropertyListenerBlock(object, &address, queue, listener) == noErr {
+                if AudioObjectAddPropertyListenerBlock(object, &address, Self.queue, listener) == noErr {
                     registrations.append((object, address, listener))
                 }
             }
@@ -266,7 +281,7 @@ nonisolated final class OutputRouteHealthMonitor {
     }
     deinit {
         for (object, var address, listener) in registrations {
-            AudioObjectRemovePropertyListenerBlock(object, &address, queue, listener)
+            AudioObjectRemovePropertyListenerBlock(object, &address, Self.queue, listener)
         }
     }
 }

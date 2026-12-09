@@ -29,10 +29,29 @@ struct CoreAudioHardware {
         case app(OutputAppIdentity)
         case ignored(retries: Int)
     }
+    private struct CachedDeviceMetadata {
+        let transportType: UInt32?
+        let manufacturer: String?
+        let modelUID: String?
+        let deviceUID: String?
+        let isHidden: Bool
+        let systemIconURL: URL?
+        /// Partial metadata (missing manufacturer/modelUID/icon) expires so devices
+        /// like Bluetooth headsets that populate late recover on a subsequent refresh.
+        let expiresAt: TimeInterval?
+    }
+    private static let partialDeviceMetadataLifetime: TimeInterval = 5.0
     @MainActor private static let outputAppIdentities = AudioProcessIdentityCache<CachedOutputAppIdentity>()
+    @MainActor private static var deviceMetadataCache: [AudioObjectID: CachedDeviceMetadata] = [:]
+    @MainActor private static var deviceIconCache: [URL: NSImage] = [:]
 
     @MainActor static func invalidateOutputAppIdentityCache() {
         outputAppIdentities.removeAll()
+    }
+
+    @MainActor static func invalidateDeviceMetadataCache() {
+        deviceMetadataCache.removeAll()
+        deviceIconCache.removeAll()
     }
 
     @MainActor static func invalidateIgnoredOutputAppIdentities() {
@@ -58,12 +77,50 @@ struct CoreAudioHardware {
             return nil
         }
 
+        let activeDeviceIDSet = Set(deviceIDs)
+        let now = ProcessInfo.processInfo.systemUptime
+        Self.deviceMetadataCache = Self.deviceMetadataCache.filter { key, entry in
+            activeDeviceIDSet.contains(key) && (entry.expiresAt.map { now < $0 } ?? true)
+        }
+
         return deviceIDs.filter {
             hasStreams(deviceID: $0, direction: direction)
                 && canBeDefaultDevice($0, direction: direction)
         }
         .compactMap { deviceID in
-            let transportType = uint32Property(deviceID, selector: kAudioDevicePropertyTransportType)
+            let metadata: CachedDeviceMetadata
+            if let cached = Self.deviceMetadataCache[deviceID] {
+                metadata = cached
+            } else {
+                let hidden = isHidden(deviceID)
+                let transportType = uint32Property(deviceID, selector: kAudioDevicePropertyTransportType)
+                let manufacturer = hidden ? nil : stringProperty(deviceID, selector: kAudioObjectPropertyManufacturer)
+                let modelUID = hidden ? nil : stringProperty(deviceID, selector: kAudioDevicePropertyModelUID)
+                let deviceUID = hidden ? nil : stringProperty(deviceID, selector: kAudioDevicePropertyDeviceUID)
+                let systemIconURL = hidden ? nil : urlProperty(deviceID, selector: kAudioDevicePropertyIcon)
+                let hasCompleteOptionalFields = hidden
+                    || (manufacturer != nil && modelUID != nil && systemIconURL != nil)
+                let loaded = CachedDeviceMetadata(
+                    transportType: transportType,
+                    manufacturer: manufacturer,
+                    modelUID: modelUID,
+                    deviceUID: deviceUID,
+                    isHidden: hidden,
+                    systemIconURL: systemIconURL,
+                    expiresAt: hasCompleteOptionalFields ? nil : now + Self.partialDeviceMetadataLifetime
+                )
+                // Only cache when critical identity fields succeeded; transient read failures retry next refresh.
+                if hidden || (deviceUID?.isEmpty == false && transportType != nil) {
+                    Self.deviceMetadataCache[deviceID] = loaded
+                }
+                metadata = loaded
+            }
+
+            guard !metadata.isHidden else {
+                return nil
+            }
+
+            let transportType = metadata.transportType
             let airPlaySources = direction == .output && transportType == kAudioDeviceTransportTypeAirPlay
                 && AirPlayDataSources.isSupported(deviceID: deviceID)
                 ? AirPlayDataSources.read(deviceID: deviceID) : nil
@@ -71,19 +128,35 @@ struct CoreAudioHardware {
                 ?? String(localized: "Unknown Device", comment: "Fallback audio device name when Core Audio does not provide one.")
             let identity = AudioDeviceIdentity(
                 name: name,
-                manufacturer: stringProperty(deviceID, selector: kAudioObjectPropertyManufacturer),
-                modelUID: stringProperty(deviceID, selector: kAudioDevicePropertyModelUID),
-                deviceUID: stringProperty(deviceID, selector: kAudioDevicePropertyDeviceUID),
+                manufacturer: metadata.manufacturer,
+                modelUID: metadata.modelUID,
+                deviceUID: metadata.deviceUID,
                 transportType: transportType
             )
 
-            guard !isHidden(deviceID), !identity.isMacMixInternalMixer else {
+            guard !identity.isMacMixInternalMixer else {
                 return nil
             }
 
             // A connected receiver's own icon replaces the shared AirPlay icon.
             let receiverSymbol = airPlaySources?.selectedName.flatMap(AirPlayReceiverIcon.symbolName)
-            let systemIconURL = receiverSymbol == nil ? urlProperty(deviceID, selector: kAudioDevicePropertyIcon) : nil
+            let systemIconURL = receiverSymbol == nil ? metadata.systemIconURL : nil
+            let systemIcon: NSImage?
+            if let systemIconURL {
+                if let cachedIcon = Self.deviceIconCache[systemIconURL] {
+                    systemIcon = cachedIcon
+                } else if let loadedIcon = NSImage(contentsOf: systemIconURL) {
+                    if Self.deviceIconCache.count >= 64 {
+                        Self.deviceIconCache.removeAll()
+                    }
+                    Self.deviceIconCache[systemIconURL] = loadedIcon
+                    systemIcon = loadedIcon
+                } else {
+                    systemIcon = nil
+                }
+            } else {
+                systemIcon = nil
+            }
 
             return AudioDevice(
                 id: deviceID,
@@ -93,7 +166,7 @@ struct CoreAudioHardware {
                 modelUID: identity.modelUID,
                 iconName: receiverSymbol ?? iconName(for: identity, direction: direction, connectedDisplayNames: displayNames),
                 systemIconURL: systemIconURL,
-                systemIcon: systemIconURL.flatMap(NSImage.init(contentsOf:)),
+                systemIcon: systemIcon,
                 transportType: identity.transportType,
                 isCurrent: deviceID == defaultID,
                 volume: volume(for: deviceID, direction: direction),
@@ -1323,7 +1396,13 @@ nonisolated final class CoreAudioDeviceObserver {
         subsystem: "jazmin.MacMix",
         category: "CoreAudioListeners"
     )
-    private let queue = DispatchQueue(label: "MacMix.CoreAudioDeviceObserver")
+    private static let burstCoalesceDelay: DispatchTimeInterval = .milliseconds(40)
+    private static let queueKey = DispatchSpecificKey<UInt8>()
+    private let queue: DispatchQueue = {
+        let q = DispatchQueue(label: "MacMix.CoreAudioDeviceObserver")
+        q.setSpecific(key: CoreAudioDeviceObserver.queueKey, value: 1)
+        return q
+    }()
     private var outputDeviceID: AudioObjectID?
     private var inputDeviceID: AudioObjectID?
     private var isObservingSystem = false
@@ -1340,21 +1419,33 @@ nonisolated final class CoreAudioDeviceObserver {
     private var airPlayRouteListeners: [AudioObjectID: (
         addresses: [AudioObjectPropertyAddress], listener: AudioObjectPropertyListenerBlock
     )] = [:]
+    private var knownDeviceTransportTypes: [AudioObjectID: UInt32] = [:]
+    private var pendingBurstWork: DispatchWorkItem?
+    private var pendingOutputBurst = false
+    private var pendingInputBurst = false
+    private var pendingOutputAppsBurst = false
+    private var pendingOutputVolumeWork: DispatchWorkItem?
     private let onOutputVolumeChange: @MainActor () -> Void
     private let onOutputChange: @MainActor () -> Void
     private let onInputChange: @MainActor () -> Void
     private let onOutputAppsChange: @MainActor () -> Void
+    private let onServiceRestarted: (@MainActor () -> Void)?
+    private let onProcessOutputStateChange: (@Sendable () -> Void)?
 
     init(
         onOutputVolumeChange: @escaping @MainActor () -> Void,
         onOutputChange: @escaping @MainActor () -> Void,
         onInputChange: @escaping @MainActor () -> Void,
-        onOutputAppsChange: @escaping @MainActor () -> Void
+        onOutputAppsChange: @escaping @MainActor () -> Void,
+        onServiceRestarted: (@MainActor () -> Void)? = nil,
+        onProcessOutputStateChange: (@Sendable () -> Void)? = nil
     ) {
         self.onOutputVolumeChange = onOutputVolumeChange
         self.onOutputChange = onOutputChange
         self.onInputChange = onInputChange
         self.onOutputAppsChange = onOutputAppsChange
+        self.onServiceRestarted = onServiceRestarted
+        self.onProcessOutputStateChange = onProcessOutputStateChange
     }
 
     deinit {
@@ -1370,8 +1461,8 @@ nonisolated final class CoreAudioDeviceObserver {
             self?.rebindAirPlayRouteListeners()
             self?.rebindDevice(for: .output)
             self?.rebindDevice(for: .input)
-            self?.notifyChange(for: .output)
-            self?.notifyChange(for: .input)
+            self?.scheduleCoalescedChange(for: .output)
+            self?.scheduleCoalescedChange(for: .input)
         }
         if addSystemListener(selector: kAudioHardwarePropertyDevices, listener: deviceListListener) {
             self.deviceListListener = deviceListListener
@@ -1401,8 +1492,9 @@ nonisolated final class CoreAudioDeviceObserver {
         }
 
         let processListListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            self?.onProcessOutputStateChange?()
             self?.rebindProcessOutputListeners()
-            self?.notifyOutputAppsChange()
+            self?.scheduleCoalescedOutputAppsChange()
         }
         if addSystemListener(
             selector: kAudioHardwarePropertyProcessObjectList,
@@ -1412,15 +1504,25 @@ nonisolated final class CoreAudioDeviceObserver {
         }
 
         let serviceRestartedListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            self?.rebindAirPlayRouteListeners()
-            self?.rebindDevice(for: .output)
-            self?.rebindDevice(for: .input)
-            self?.rebindProcessOutputListeners()
+            guard let self else { return }
+            self.onProcessOutputStateChange?()
+            self.cancelPendingNotifications()
+            self.resetListenersAfterServiceRestart()
+            self.rebindAirPlayRouteListeners()
+            self.rebindDevice(for: .output)
+            self.rebindDevice(for: .input)
+            self.rebindProcessOutputListeners()
             Task { @MainActor [weak self] in
                 CoreAudioHardware.invalidateOutputAppIdentityCache()
-                self?.onOutputChange()
-                self?.onInputChange()
-                self?.onOutputAppsChange()
+                CoreAudioHardware.invalidateDeviceMetadataCache()
+                guard let self else { return }
+                if let onServiceRestarted = self.onServiceRestarted {
+                    onServiceRestarted()
+                } else {
+                    self.onOutputChange()
+                    self.onInputChange()
+                    self.onOutputAppsChange()
+                }
             }
         }
         if addSystemListener(
@@ -1436,18 +1538,15 @@ nonisolated final class CoreAudioDeviceObserver {
             || self.processListListener != nil
             || self.serviceRestartedListener != nil
 
-        rebindDevice(for: .output)
-        rebindDevice(for: .input)
-        rebindAirPlayRouteListeners()
-        rebindProcessOutputListeners()
+        queue.async { [weak self] in
+            self?.rebindDevice(for: .output)
+            self?.rebindDevice(for: .input)
+            self?.rebindAirPlayRouteListeners()
+            self?.rebindProcessOutputListeners()
+        }
     }
 
     func stop() {
-        removeAirPlayRouteListeners()
-        removeDeviceListeners(for: .output)
-        removeDeviceListeners(for: .input)
-        removeProcessOutputListeners()
-
         if isObservingSystem {
             removeSystemListener(selector: kAudioHardwarePropertyDevices, listener: deviceListListener)
             removeSystemListener(selector: kAudioHardwarePropertyDefaultOutputDevice, listener: defaultOutputDeviceListener)
@@ -1468,6 +1567,19 @@ nonisolated final class CoreAudioDeviceObserver {
             isObservingSystem = false
         }
 
+        let cleanup = {
+            self.cancelPendingNotifications()
+            self.removeAirPlayRouteListeners()
+            self.knownDeviceTransportTypes.removeAll()
+            self.removeDeviceListeners(for: .output)
+            self.removeDeviceListeners(for: .input)
+            self.removeProcessOutputListeners()
+        }
+        if DispatchQueue.getSpecific(key: Self.queueKey) == 1 {
+            cleanup()
+        } else {
+            queue.sync(execute: cleanup)
+        }
     }
 
     private func rebindDevice(for direction: AudioDeviceDirection) {
@@ -1501,15 +1613,42 @@ nonisolated final class CoreAudioDeviceObserver {
 
     // Watch inactive AirPlay devices too: receivers can appear without a change
     // to the HAL device list or the default output device ID.
+    // Diff against already-watched devices so device churn only queries new IDs.
     private func rebindAirPlayRouteListeners() {
         guard let devices = systemAudioObjectIDs(selector: kAudioHardwarePropertyDevices) else { return }
-        removeAirPlayRouteListeners()
+        let deviceSet = Set(devices)
+        knownDeviceTransportTypes = knownDeviceTransportTypes.filter { deviceSet.contains($0.key) }
+
+        for deviceID in Array(airPlayRouteListeners.keys) where !deviceSet.contains(deviceID) {
+            if let registration = airPlayRouteListeners.removeValue(forKey: deviceID) {
+                for address in registration.addresses {
+                    var address = address
+                    let status = AudioObjectRemovePropertyListenerBlock(deviceID, &address, queue, registration.listener)
+                    if !Self.didRemoveListener(status) {
+                        Self.logger.error("Failed to remove AirPlay listener device=\(deviceID) selector=\(address.mSelector) status=\(status)")
+                    }
+                }
+            }
+        }
+
         for deviceID in devices {
-            var transportAddress = systemAddress(selector: kAudioDevicePropertyTransportType)
-            var transport: UInt32 = 0
-            var size = UInt32(MemoryLayout<UInt32>.size)
-            guard AudioObjectGetPropertyData(deviceID, &transportAddress, 0, nil, &size, &transport) == noErr,
-                  transport == kAudioDeviceTransportTypeAirPlay else { continue }
+            let transport: UInt32
+            if let cached = knownDeviceTransportTypes[deviceID] {
+                transport = cached
+            } else {
+                var transportAddress = systemAddress(selector: kAudioDevicePropertyTransportType)
+                var readTransport: UInt32 = 0
+                var size = UInt32(MemoryLayout<UInt32>.size)
+                guard AudioObjectGetPropertyData(deviceID, &transportAddress, 0, nil, &size, &readTransport) == noErr else {
+                    continue
+                }
+                knownDeviceTransportTypes[deviceID] = readTransport
+                transport = readTransport
+            }
+            guard transport == kAudioDeviceTransportTypeAirPlay,
+                  airPlayRouteListeners[deviceID] == nil else {
+                continue
+            }
             let candidates = [
                 AirPlayDataSources.address(kAudioDevicePropertyDataSource),
                 AirPlayDataSources.address(kAudioDevicePropertyDataSources),
@@ -1666,9 +1805,25 @@ nonisolated final class CoreAudioDeviceObserver {
             return
         }
 
-        removeProcessOutputListeners()
+        let processIDSet = Set(processIDs)
+        for processID in Array(processOutputListeners.keys) where !processIDSet.contains(processID) {
+            if let listener = processOutputListeners.removeValue(forKey: processID) {
+                var address = systemAddress(selector: kAudioProcessPropertyIsRunningOutput)
+                let status = AudioObjectRemovePropertyListenerBlock(
+                    processID,
+                    &address,
+                    queue,
+                    listener
+                )
+                if !Self.didRemoveListener(status) {
+                    Self.logger.error(
+                        "Failed to remove process listener process=\(processID) status=\(status)"
+                    )
+                }
+            }
+        }
 
-        for processID in processIDs {
+        for processID in processIDs where processOutputListeners[processID] == nil {
             var address = systemAddress(
                 selector: kAudioProcessPropertyIsRunningOutput
             )
@@ -1677,7 +1832,8 @@ nonisolated final class CoreAudioDeviceObserver {
             }
 
             let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-                self?.notifyOutputAppsChange()
+                self?.onProcessOutputStateChange?()
+                self?.scheduleCoalescedOutputAppsChange()
             }
             let status = AudioObjectAddPropertyListenerBlock(
                 processID,
@@ -1693,6 +1849,18 @@ nonisolated final class CoreAudioDeviceObserver {
                 )
             }
         }
+    }
+
+    private func resetListenersAfterServiceRestart() {
+        airPlayRouteListeners.removeAll()
+        knownDeviceTransportTypes.removeAll()
+        processOutputListeners.removeAll()
+        setVolumeAddresses([], for: .output)
+        setVolumeListener(nil, for: .output)
+        setDeviceID(nil, for: .output)
+        setVolumeAddresses([], for: .input)
+        setVolumeListener(nil, for: .input)
+        setDeviceID(nil, for: .input)
     }
 
     private func removeProcessOutputListeners() {
@@ -1807,25 +1975,77 @@ nonisolated final class CoreAudioDeviceObserver {
         }
     }
 
+    private func cancelPendingNotifications() {
+        pendingBurstWork?.cancel()
+        pendingBurstWork = nil
+        pendingOutputBurst = false
+        pendingInputBurst = false
+        pendingOutputAppsBurst = false
+        pendingOutputVolumeWork?.cancel()
+        pendingOutputVolumeWork = nil
+    }
+
     private func notifyOutputVolumeChange() {
-        Task { @MainActor in onOutputVolumeChange() }
+        guard pendingOutputVolumeWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingOutputVolumeWork = nil
+            Task { @MainActor [weak self] in self?.onOutputVolumeChange() }
+        }
+        pendingOutputVolumeWork = work
+        queue.async(execute: work)
+    }
+
+    private func scheduleBurstFlushIfNeeded() {
+        guard pendingBurstWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingBurstWork = nil
+            let flushOutput = self.pendingOutputBurst
+            let flushInput = self.pendingInputBurst
+            let flushOutputApps = self.pendingOutputAppsBurst
+            self.pendingOutputBurst = false
+            self.pendingInputBurst = false
+            self.pendingOutputAppsBurst = false
+            guard flushOutput || flushInput || flushOutputApps else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if flushOutput { self.onOutputChange() }
+                if flushInput { self.onInputChange() }
+                if flushOutputApps { self.onOutputAppsChange() }
+            }
+        }
+        pendingBurstWork = work
+        queue.asyncAfter(deadline: .now() + Self.burstCoalesceDelay, execute: work)
+    }
+
+    private func scheduleCoalescedChange(for direction: AudioDeviceDirection) {
+        switch direction {
+        case .output: pendingOutputBurst = true
+        case .input: pendingInputBurst = true
+        }
+        scheduleBurstFlushIfNeeded()
     }
 
     private func notifyChange(for direction: AudioDeviceDirection) {
-        Task { @MainActor in
+        switch direction {
+        case .output: pendingOutputBurst = false
+        case .input: pendingInputBurst = false
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
             switch direction {
             case .input:
-                onInputChange()
+                self.onInputChange()
             case .output:
-                onOutputChange()
+                self.onOutputChange()
             }
         }
     }
 
-    private func notifyOutputAppsChange() {
-        Task { @MainActor in
-            onOutputAppsChange()
-        }
+    private func scheduleCoalescedOutputAppsChange() {
+        pendingOutputAppsBurst = true
+        scheduleBurstFlushIfNeeded()
     }
 
     private func systemAddress(selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {

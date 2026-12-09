@@ -771,6 +771,7 @@ final class AudioModel: NSObject {
             self?.refreshDiscoveredAirPlayReceivers()
         }
 
+        let mixer = appAudioMixer
         deviceObserver = CoreAudioDeviceObserver(
             onOutputVolumeChange: { [weak self] in self?.handleOutputVolumeChange() },
             onOutputChange: { [weak self] in
@@ -781,6 +782,12 @@ final class AudioModel: NSObject {
             },
             onOutputAppsChange: { [weak self] in
                 self?.handleOutputAppsChange()
+            },
+            onServiceRestarted: { [weak self] in
+                self?.handleAudioServiceRestarted()
+            },
+            onProcessOutputStateChange: {
+                mixer.noteProcessOutputStateChanged()
             }
         )
 
@@ -996,7 +1003,7 @@ final class AudioModel: NSObject {
         closeSceneIfDeviceUnavailable()
     }
 
-    func refreshOutputApps(stabilize: Bool = true) {
+    func refreshOutputApps(stabilize: Bool = true, reconcilesMixer: Bool = true) {
         DiagnosticCounters.shared.increment("process_refresh")
         lastOutputAppsRefresh = ProcessInfo.processInfo.systemUptime
         guard !isOutputRouteTransitioning else {
@@ -1019,7 +1026,9 @@ final class AudioModel: NSObject {
 
         guard !audioAppsMatch(outputAppsState.snapshots, apps) else {
             pendingOutputApps = nil
-            reconcileOutputApps()
+            if reconcilesMixer {
+                reconcileOutputApps()
+            }
             return
         }
 
@@ -1033,7 +1042,9 @@ final class AudioModel: NSObject {
 
         pendingOutputApps = nil
         outputAppsState.replaceApps(with: apps)
-        reconcileOutputApps()
+        if reconcilesMixer {
+            reconcileOutputApps()
+        }
     }
 
     func addAppToBlacklist(_ app: AudioAppState) {
@@ -1128,7 +1139,24 @@ final class AudioModel: NSObject {
     }
 
     @objc private func refreshFromTimer() {
-        guard !isMixerLifecycleBusy, !isOutputRouteTransitioning else {
+        appAudioMixer.checkLifecycleWatchdog()
+        guard !isOutputRouteTransitioning else {
+            return
+        }
+        if isMixerLifecycleBusy {
+            // If the mixer lifecycle queue is stalled inside Core Audio, still let a visible
+            // panel refresh UI-only state without queueing more commands onto the stalled queue.
+            if appAudioMixer.isLifecycleStalled, audioInterfaceIsVisible {
+                let now = ProcessInfo.processInfo.systemUptime
+                scheduleBluetoothBatteryRefresh(for: outputState.devices)
+                if now - lastOutputAppsRefresh >= 2 {
+                    refreshOutputApps(stabilize: true, reconcilesMixer: false)
+                }
+                if now - lastAccessoryRefresh >= 5 {
+                    lastAccessoryRefresh = now
+                    refreshOutputAccessoryControls()
+                }
+            }
             return
         }
 
@@ -2621,6 +2649,31 @@ final class AudioModel: NSObject {
         refreshOutputApps(stabilize: false)
     }
 
+    private func handleAudioServiceRestarted() {
+        DiagnosticLog.shared.record("route", "audio_service_restarted", level: "error", fields: [
+            "mixerLifecycleBusy": String(isMixerLifecycleBusy),
+            "lifecycleStalled": String(appAudioMixer.isLifecycleStalled),
+            "routeTransitioning": String(isOutputRouteTransitioning),
+        ])
+        outputRouteRefreshTask?.cancel()
+        outputRouteRefreshTask = nil
+        isOutputRouteTransitioning = false
+        hasPendingOutputRouteTransition = false
+        pendingOutputRouteUID = nil
+        mixerLifecycleRevision = nil
+        isMixerLifecycleBusy = false
+        needsOutputHardwareRefresh = false
+        needsInputHardwareRefresh = false
+        lastSubmittedMixerSnapshot = nil
+        pendingOutputApps = nil
+        equalizerSampleRate = nil
+        outputRouteGeneration &+= 1
+        mixerCommandRevision &+= 1
+        appAudioMixer.handleAudioServiceRestarted(revision: mixerCommandRevision)
+        refresh()
+        scheduleMixerReconcile(requestAuthorizationIfDenied: false)
+    }
+
     private func recoverFromOutputDeviceSelectionFailure(revision: UInt64) {
         DiagnosticLog.shared.record("route", "output_recovery_started", level: "error", fields: ["revision": String(revision)])
         guard mixerCommandRevision == revision else {
@@ -3187,6 +3240,8 @@ extension AudioModel {
             "systemMuted": String(outputState.isSystemMuted),
             "permissionRequired": String(outputAppsState.needsSystemAudioPermission),
             "mixerLifecycleBusy": String(isMixerLifecycleBusy),
+            "mixerLifecycleStalled": String(appAudioMixer.isLifecycleStalled),
+            "abandonedRetirements": String(appAudioMixer.abandonedRetirementCount),
             "routeTransitioning": String(isOutputRouteTransitioning),
             "routeGeneration": String(outputRouteGeneration),
             "mixerRevision": String(mixerCommandRevision),
