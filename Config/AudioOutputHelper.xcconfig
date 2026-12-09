@@ -5,6 +5,7 @@
 // identity (see MacMix/Audio/MacMixRemoteOutputRing.h). It signs with the
 // same identity as the app.
 
+CODE_SIGN_STYLE = Automatic
 CODE_SIGN_IDENTITY = -
 
 // Present only in official builds.

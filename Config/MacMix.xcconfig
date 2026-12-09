@@ -3,6 +3,7 @@
 // Builds without a development team are signed to run locally. macOS may ask
 // for System Audio Recording permission again after each ad-hoc signed build;
 // set your own team in Config/Local.xcconfig to keep the permission.
+CODE_SIGN_STYLE = Automatic
 CODE_SIGN_IDENTITY = -
 INFOPLIST_FILE = Config/MacMix-Info.plist
 
