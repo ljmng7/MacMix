@@ -31,6 +31,7 @@ typedef struct {
     double (*processEffectSample)(void *, double, uint32_t);
     void (*destroyEffect)(void *);
     void (*processEffectFrame)(void *, double *, uint32_t);
+    void (*processEffectBlock)(void *, double *, uint32_t, size_t);
     bool (*meterIsActive)(void *);
     void (*observeSample)(void *, double, uint32_t);
     void (*endEffectBlock)(void *);
@@ -335,6 +336,12 @@ void MacMixAudioIOContextSetFrameEffect(MacMixAudioIOContextRef reference, size_
     void (*processFrame)(void *, double *, uint32_t)) {
     MacMixAudioIOContext *context = reference;
     if (context && index < context->tapCount) context->taps[index].processEffectFrame = processFrame;
+}
+
+void MacMixAudioIOContextSetBlockEffect(MacMixAudioIOContextRef reference, size_t index,
+    void (*processBlock)(void *, double *, uint32_t, size_t)) {
+    MacMixAudioIOContext *context = reference;
+    if (context && index < context->tapCount) context->taps[index].processEffectBlock = processBlock;
 }
 
 void MacMixAudioIOContextSetEffectShaping(MacMixAudioIOContextRef reference, size_t index,
@@ -778,12 +785,14 @@ static bool MacMixMixEffectFrames(MacMixAudioTapState *state, const AudioBufferL
     if (!MacMixEffectFormatSupported(state->format, bytes) || state->format.mChannelsPerFrame > 64) return false;
     uint32_t channels = 0;
     size_t frames = SIZE_MAX;
+    bool allSingleChannelBuffers = true;
     for (uint32_t b = 0; b < state->inputBufferCount; ++b) {
         uint32_t inIndex = state->inputBufferOffset + b, outIndex = state->outputBufferOffset + b;
         if (inIndex >= input->mNumberBuffers || outIndex >= output->mNumberBuffers) return false;
         const AudioBuffer *source = &input->mBuffers[inIndex], *destination = &output->mBuffers[outIndex];
         if (!source->mData || !destination->mData || !source->mNumberChannels
             || source->mNumberChannels != destination->mNumberChannels) return false;
+        if (source->mNumberChannels != 1) allSingleChannelBuffers = false;
         size_t stride = bytes * source->mNumberChannels;
         size_t count = source->mDataByteSize / stride;
         size_t capacity = destination->mDataByteSize / stride;
@@ -792,24 +801,101 @@ static bool MacMixMixEffectFrames(MacMixAudioTapState *state, const AudioBufferL
         channels += source->mNumberChannels;
     }
     if (channels != state->format.mChannelsPerFrame || channels == 0 || channels > 64 || frames == SIZE_MAX) return false;
-    double samples[64]; // Bounded stack storage, no callback allocation.
-    for (size_t frame = 0; frame < frames; ++frame) {
-        const double gain = frame < ramp.frameCount
-            ? ramp.start + (ramp.end - ramp.start) * (double)frame / ramp.frameCount : ramp.end;
-        uint32_t channel = 0;
-        for (uint32_t b = 0; b < state->inputBufferCount; ++b) {
-            const AudioBuffer *source = &input->mBuffers[state->inputBufferOffset + b];
-            for (uint32_t ch = 0; ch < source->mNumberChannels; ++ch)
-                samples[channel++] = MacMixReadNormalized(source, frame * source->mNumberChannels + ch, state->format, bytes) * gain;
+    enum { kBlockSampleCapacity = 512 };
+    double block[kBlockSampleCapacity]; // Bounded stack storage (4 KB), no callback allocation.
+    const size_t chunkMax = kBlockSampleCapacity / channels;
+    const bool isFloat32 = (state->format.mFormatFlags & kAudioFormatFlagIsFloat) && bytes == 4;
+    const bool isInterleavedFloat32 = isFloat32 && state->inputBufferCount == 1;
+    const bool isPlanarFloat32 = isFloat32 && state->inputBufferCount == channels && allSingleChannelBuffers;
+    const AudioBuffer *singleSource = isInterleavedFloat32 ? &input->mBuffers[state->inputBufferOffset] : NULL;
+    AudioBuffer *singleDestination = isInterleavedFloat32 ? &output->mBuffers[state->outputBufferOffset] : NULL;
+
+    for (size_t base = 0; base < frames; base += chunkMax) {
+        const size_t chunk = frames - base < chunkMax ? frames - base : chunkMax;
+        const size_t totalSamples = chunk * channels;
+        if (isInterleavedFloat32 && base >= ramp.frameCount) {
+            const float *src = (const float *)singleSource->mData + base * channels;
+            const double gain = ramp.end;
+            for (size_t i = 0; i < totalSamples; ++i) {
+                block[i] = (double)src[i] * gain;
+            }
+        } else if (isInterleavedFloat32) {
+            const float *src = (const float *)singleSource->mData + base * channels;
+            for (size_t f = 0; f < chunk; ++f) {
+                const size_t frame = base + f;
+                const double gain = frame < ramp.frameCount
+                    ? ramp.start + (ramp.end - ramp.start) * (double)frame / ramp.frameCount : ramp.end;
+                for (uint32_t ch = 0; ch < channels; ++ch) {
+                    block[f * channels + ch] = (double)src[f * channels + ch] * gain;
+                }
+            }
+        } else if (isPlanarFloat32 && base >= ramp.frameCount) {
+            const double gain = ramp.end;
+            for (uint32_t ch = 0; ch < channels; ++ch) {
+                const float *src = (const float *)input->mBuffers[state->inputBufferOffset + ch].mData + base;
+                for (size_t f = 0; f < chunk; ++f) {
+                    block[f * channels + ch] = (double)src[f] * gain;
+                }
+            }
+        } else {
+            for (size_t f = 0; f < chunk; ++f) {
+                const size_t frame = base + f;
+                const double gain = frame < ramp.frameCount
+                    ? ramp.start + (ramp.end - ramp.start) * (double)frame / ramp.frameCount : ramp.end;
+                uint32_t channel = 0;
+                for (uint32_t b = 0; b < state->inputBufferCount; ++b) {
+                    const AudioBuffer *source = &input->mBuffers[state->inputBufferOffset + b];
+                    for (uint32_t ch = 0; ch < source->mNumberChannels; ++ch) {
+                        block[f * channels + channel++] = MacMixReadNormalized(
+                            source, frame * source->mNumberChannels + ch, state->format, bytes) * gain;
+                    }
+                }
+            }
         }
-        if (state->processEffectFrame) state->processEffectFrame(state->effect, samples, channels);
-        MacMixPeakLimiterProcessFrame(&state->limiter, samples, channels, shaping);
-        channel = 0;
-        for (uint32_t b = 0; b < state->inputBufferCount; ++b) {
-            AudioBuffer *destination = &output->mBuffers[state->outputBufferOffset + b];
-            for (uint32_t ch = 0; ch < destination->mNumberChannels; ++ch) {
-                if (state->metersOutput) state->observeSample(state->effect, samples[channel], channel);
-                MacMixAddNormalized(destination, frame * destination->mNumberChannels + ch, samples[channel++], state->format, bytes);
+
+        if (state->processEffectBlock) {
+            state->processEffectBlock(state->effect, block, channels, chunk);
+        } else if (state->processEffectFrame) {
+            for (size_t f = 0; f < chunk; ++f) {
+                state->processEffectFrame(state->effect, block + f * channels, channels);
+            }
+        }
+
+        MacMixPeakLimiterProcessBlock(&state->limiter, block, channels, chunk, shaping);
+
+        if (state->metersOutput) {
+            for (size_t f = 0; f < chunk; ++f) {
+                const double *frameSamples = block + f * channels;
+                for (uint32_t ch = 0; ch < channels; ++ch) {
+                    state->observeSample(state->effect, frameSamples[ch], ch);
+                }
+            }
+        }
+
+        if (isInterleavedFloat32) {
+            float *dst = (float *)singleDestination->mData + base * channels;
+            for (size_t i = 0; i < totalSamples; ++i) {
+                dst[i] = (float)((double)dst[i] + block[i]);
+            }
+        } else if (isPlanarFloat32) {
+            for (uint32_t ch = 0; ch < channels; ++ch) {
+                float *dst = (float *)output->mBuffers[state->outputBufferOffset + ch].mData + base;
+                for (size_t f = 0; f < chunk; ++f) {
+                    dst[f] = (float)((double)dst[f] + block[f * channels + ch]);
+                }
+            }
+        } else {
+            for (size_t f = 0; f < chunk; ++f) {
+                const size_t frame = base + f;
+                uint32_t channel = 0;
+                for (uint32_t b = 0; b < state->inputBufferCount; ++b) {
+                    AudioBuffer *destination = &output->mBuffers[state->outputBufferOffset + b];
+                    for (uint32_t ch = 0; ch < destination->mNumberChannels; ++ch) {
+                        MacMixAddNormalized(
+                            destination, frame * destination->mNumberChannels + ch,
+                            block[f * channels + channel++], state->format, bytes);
+                    }
+                }
             }
         }
     }
@@ -919,42 +1005,92 @@ static bool MacMixRouteFrames(MacMixAudioTapState *state, const AudioBufferList 
     state->metersOutput = state->observeSample && state->meterIsActive && state->meterIsActive(state->effect);
     const bool shaping = MacMixTapIsShaping(state);
     const MacMixGainRamp ramp = MacMixNextRamp(state, (uint32_t)frames);
-    for (size_t frame = 0; frame < frames; ++frame) {
-        double samples[2];
-        uint32_t channel = 0;
-        double gain = frame < ramp.frameCount
-            ? ramp.start + (ramp.end - ramp.start) * (double)frame / ramp.frameCount : ramp.end;
-        for (uint32_t b = 0; b < state->inputBufferCount; ++b) {
-            const AudioBuffer *source = &input->mBuffers[state->inputBufferOffset + b];
-            for (uint32_t ch = 0; ch < source->mNumberChannels; ++ch) {
-                size_t sampleIndex = frame * source->mNumberChannels + ch;
-                double sample = (sourceFloat32 ? ((const float *)source->mData)[sampleIndex]
-                    : MacMixReadNormalized(source, sampleIndex, state->format, bytes)) * gain;
-                samples[channel] = state->processEffectSample && !state->processEffectFrame
-                    ? state->processEffectSample(state->effect, sample, channel) : sample;
-                ++channel;
+    const bool usesSampleEffect = state->processEffectSample && !state->processEffectFrame && !state->processEffectBlock;
+    const bool sourceInterleavedFloat32 = sourceFloat32 && state->inputBufferCount == 1 && !usesSampleEffect;
+    const bool steadyOutputEnvelope = !outputEnvelope.timed && outputEnvelope.ramp.frameCount == 0;
+    const double steadyOutputGain = outputEnvelope.ramp.end;
+    enum { kRouteChunkFrames = 256 };
+    double block[kRouteChunkFrames * 2];
+
+    for (size_t base = 0; base < frames; base += kRouteChunkFrames) {
+        const size_t chunk = frames - base < kRouteChunkFrames ? frames - base : kRouteChunkFrames;
+        if (sourceInterleavedFloat32 && base >= ramp.frameCount) {
+            const float *src = (const float *)input->mBuffers[state->inputBufferOffset].mData + base * 2;
+            const double gain = ramp.end;
+            for (size_t i = 0; i < chunk * 2; ++i) {
+                block[i] = (double)src[i] * gain;
+            }
+        } else {
+            for (size_t f = 0; f < chunk; ++f) {
+                const size_t frame = base + f;
+                uint32_t channel = 0;
+                const double gain = frame < ramp.frameCount
+                    ? ramp.start + (ramp.end - ramp.start) * (double)frame / ramp.frameCount : ramp.end;
+                for (uint32_t b = 0; b < state->inputBufferCount; ++b) {
+                    const AudioBuffer *source = &input->mBuffers[state->inputBufferOffset + b];
+                    for (uint32_t ch = 0; ch < source->mNumberChannels; ++ch) {
+                        size_t sampleIndex = frame * source->mNumberChannels + ch;
+                        double sample = (sourceFloat32 ? ((const float *)source->mData)[sampleIndex]
+                            : MacMixReadNormalized(source, sampleIndex, state->format, bytes)) * gain;
+                        block[f * 2 + channel] = usesSampleEffect
+                            ? state->processEffectSample(state->effect, sample, channel) : sample;
+                        ++channel;
+                    }
+                }
             }
         }
-        if (state->processEffectFrame) state->processEffectFrame(state->effect, samples, 2);
-        MacMixPeakLimiterProcessFrame(&state->limiter, samples, 2, shaping);
-        if (state->metersOutput) for (uint32_t ch = 0; ch < 2; ++ch) state->observeSample(state->effect, samples[ch], ch);
+
+        if (state->processEffectBlock) {
+            state->processEffectBlock(state->effect, block, 2, chunk);
+        } else if (state->processEffectFrame) {
+            for (size_t f = 0; f < chunk; ++f) {
+                state->processEffectFrame(state->effect, block + f * 2, 2);
+            }
+        }
+
+        MacMixPeakLimiterProcessBlock(&state->limiter, block, 2, chunk, shaping);
+
+        if (state->metersOutput) {
+            for (size_t f = 0; f < chunk; ++f) {
+                state->observeSample(state->effect, block[f * 2], 0);
+                state->observeSample(state->effect, block[f * 2 + 1], 1);
+            }
+        }
+
         // Fade after EQ/limiting so changing graph ownership cannot change the
         // processing curve or create a doubled limiter input on shared outputs.
-        double outputGain = MacMixOutputGainAtFrame(outputEnvelope, frame);
         for (size_t i = 0; i < destinationCount; ++i) {
             const struct PreparedDestination *prepared = &destinations[i];
-            if (frame >= prepared->frames) continue;
+            if (base >= prepared->frames) continue;
+            const size_t limit = prepared->frames - base < chunk ? prepared->frames - base : chunk;
             const MacMixAudioOutputChannel *route = prepared->route;
             AudioBuffer *destination = prepared->buffer;
-            size_t index = frame * destination->mNumberChannels + route->channelIndex;
-            double sample = route->sourceChannel == UINT32_MAX ? (samples[0] + samples[1]) * 0.5 : samples[route->sourceChannel];
-            MacMixGainRamp destinationRamp = prepared->ramp;
-            double destinationGain = frame < destinationRamp.frameCount
-                ? destinationRamp.start + (destinationRamp.end - destinationRamp.start) * (double)frame / destinationRamp.frameCount
-                : destinationRamp.end;
-            double value = sample * outputGain * destinationGain;
-            if (prepared->float32) ((float *)destination->mData)[index] += (float)value;
-            else MacMixAddNormalized(destination, index, value, route->format, prepared->bytes);
+            const uint32_t dstChannels = destination->mNumberChannels;
+            const MacMixGainRamp destinationRamp = prepared->ramp;
+            if (prepared->float32 && steadyOutputEnvelope && base >= destinationRamp.frameCount
+                && route->sourceChannel != UINT32_MAX) {
+                const double combinedGain = steadyOutputGain * (double)destinationRamp.end;
+                float *dst = (float *)destination->mData + base * dstChannels + route->channelIndex;
+                const double *src = block + route->sourceChannel;
+                for (size_t f = 0; f < limit; ++f) {
+                    dst[f * dstChannels] = (float)((double)dst[f * dstChannels] + src[f * 2] * combinedGain);
+                }
+            } else {
+                for (size_t f = 0; f < limit; ++f) {
+                    const size_t frame = base + f;
+                    const double outputGain = steadyOutputEnvelope
+                        ? steadyOutputGain : MacMixOutputGainAtFrame(outputEnvelope, frame);
+                    const double sample = route->sourceChannel == UINT32_MAX
+                        ? (block[f * 2] + block[f * 2 + 1]) * 0.5 : block[f * 2 + route->sourceChannel];
+                    const double destinationGain = frame < destinationRamp.frameCount
+                        ? destinationRamp.start + (destinationRamp.end - destinationRamp.start) * (double)frame / destinationRamp.frameCount
+                        : destinationRamp.end;
+                    const double value = sample * outputGain * destinationGain;
+                    const size_t index = frame * dstChannels + route->channelIndex;
+                    if (prepared->float32) ((float *)destination->mData)[index] = (float)((double)((float *)destination->mData)[index] + value);
+                    else MacMixAddNormalized(destination, index, value, route->format, prepared->bytes);
+                }
+            }
         }
     }
     if (state->metersOutput && state->endEffectBlock) state->endEffectBlock(state->effect);
@@ -1046,12 +1182,12 @@ OSStatus MacMixAudioDeviceIOProc(
         // chain's limiter always runs, with or without an effect installed.
         const bool usesFrames = state->format.mChannelsPerFrame <= 64
             && MacMixEffectFormatSupported(state->format, MacMixSampleBytes(state->format));
-        bool didMixAudio = usesFrames || state->processEffectFrame
+        bool didMixAudio = usesFrames || state->processEffectFrame || state->processEffectBlock
             ? MacMixMixEffectFrames(state, inputData, outputData, ramp, shaping) : false;
         if (didMixAudio) MacMixPublishLimiterState(state, shaping);
         // The frame path validates before writing, so falling back cannot mix twice.
         // Without an effect, layouts it rejects keep the plain per-buffer path.
-        const bool usesPlainPath = !didMixAudio && !state->processEffectFrame;
+        const bool usesPlainPath = !didMixAudio && !state->processEffectFrame && !state->processEffectBlock;
         for (uint32_t localIndex = 0; usesPlainPath && localIndex < state->inputBufferCount; ++localIndex) {
             const uint32_t inputIndex = state->inputBufferOffset + localIndex;
             const uint32_t outputIndex = state->outputBufferOffset + localIndex;

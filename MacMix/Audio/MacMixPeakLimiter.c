@@ -57,3 +57,31 @@ void MacMixPeakLimiterProcessFrame(MacMixPeakLimiter *limiter, double *samples, 
     double gain = MacMixPeakLimiterGain(limiter, peak, sustained);
     for (uint32_t ch = 0; ch < channels; ++ch) samples[ch] *= gain;
 }
+
+void MacMixPeakLimiterProcessBlock(
+    MacMixPeakLimiter *limiter,
+    double *samples,
+    uint32_t channels,
+    size_t frames,
+    bool sustained
+) {
+    if (!limiter || !samples || !channels || !frames) return;
+    if (limiter->gain == 1) {
+        const size_t total = frames * channels;
+        bool exceeded = false;
+        for (size_t i = 0; i < total; ++i) {
+            if (!(fabs(samples[i]) <= MacMixPeakLimiterCeiling)) {
+                exceeded = true;
+                break;
+            }
+        }
+        if (!exceeded) {
+            uint64_t nextQuiet = (uint64_t)limiter->quiet + frames;
+            limiter->quiet = nextQuiet >= limiter->quietFrames ? limiter->quietFrames : (uint32_t)nextQuiet;
+            return;
+        }
+    }
+    for (size_t frame = 0; frame < frames; ++frame) {
+        MacMixPeakLimiterProcessFrame(limiter, samples + frame * channels, channels, sustained);
+    }
+}

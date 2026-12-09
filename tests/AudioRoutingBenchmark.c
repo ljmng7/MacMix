@@ -16,7 +16,7 @@ int main(void) {
  AudioBufferList in={1,{{2,sizeof(input),input}}};struct{UInt32 count;AudioBuffer buffers[2];}out={2,{{2,sizeof(a),a},{2,sizeof(b),b}}};AudioTimeStamp time={0};
  for(int effect=0;effect<3;effect++) {
  void*c=MacMixAudioIOContextCreate(&config,1,indices,2);MacMixAudioIOContextSetOutputChannels(c,0,channels,4);
- if(effect){void*eq=MacMixEQCreate(48000,2);double gains[10]={0};gains[5]=effect==2?6:0;MacMixEQSetGains(eq,gains,effect==2);MacMixAudioIOContextSetEffect(c,0,eq,MacMixEQBeginBlock,NULL,MacMixEQDestroy);MacMixAudioIOContextSetFrameEffect(c,0,MacMixEQProcessFrame);}
+ if(effect){void*eq=MacMixEQCreate(48000,2);double gains[10]={0};gains[5]=effect==2?6:0;MacMixEQSetGains(eq,gains,effect==2);MacMixAudioIOContextSetEffect(c,0,eq,MacMixEQBeginBlock,NULL,MacMixEQDestroy);MacMixAudioIOContextSetFrameEffect(c,0,MacMixEQProcessFrame);MacMixAudioIOContextSetBlockEffect(c,0,MacMixEQProcessBlock);}
  double start=clockSeconds();for(int i=0;i<20000;i++)MacMixAudioDeviceIOProc(0,&time,&in,&time,(AudioBufferList*)&out,&time,c);
  printf("effect=%d 10.24M frames %.4f s checksum=%f\n",effect,clockSeconds()-start,a[100]+b[100]);MacMixAudioIOContextDestroy(c);
  }

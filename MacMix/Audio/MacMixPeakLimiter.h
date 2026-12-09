@@ -2,6 +2,7 @@
 #define MacMixPeakLimiter_h
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 // The volume chain's own safety stage. Per-app gain can reach 200%, so this
@@ -33,6 +34,7 @@ void MacMixPeakLimiterInit(MacMixPeakLimiter *limiter, double sampleRate);
 // is false, 30 ms without overs returns the gain to unity within 20 ms, so an
 // unboosted graph can hand off to the app's native output without a level jump.
 void MacMixPeakLimiterProcessFrame(MacMixPeakLimiter *limiter, double *samples, uint32_t channels, bool sustained);
+void MacMixPeakLimiterProcessBlock(MacMixPeakLimiter *limiter, double *samples, uint32_t channels, size_t frames, bool sustained);
 
 static inline bool MacMixPeakLimiterIsAtUnity(const MacMixPeakLimiter *limiter) {
     return limiter->gain >= 1;

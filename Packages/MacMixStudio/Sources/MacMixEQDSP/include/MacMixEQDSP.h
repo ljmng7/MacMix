@@ -11,6 +11,8 @@ void MacMixEQSetToneGains(void *context, const double *threeGains, bool enabled)
 void MacMixEQFitToneGains(const double *threeGains, double *tenGains);
 // Tone shaping only; no level limiting. Audio thread.
 void MacMixEQProcessFrame(void *context, double *samples, uint32_t channels);
+// Interleaved block variant: layout is samples[frame * channels + channel]. Audio thread.
+void MacMixEQProcessBlock(void *context, double *samples, uint32_t channels, size_t frames);
 // True while a non-flat curve is applied or fading in. Audio thread only.
 bool MacMixEQIsShaping(void *context);
 void MacMixEQBeginBlock(void *context);

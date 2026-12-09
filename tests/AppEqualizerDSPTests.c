@@ -720,10 +720,240 @@ static void timedOutputHandoffTest(void) {
     printf("Crossfade with 512-frame skew: independent peak %.4f, shared-timeline peak %.4f\n",peaks[0],peaks[1]);
 }
 
+static void blockEquivalenceTest(void) {
+    const uint32_t channelCounts[] = {1, 2, 4};
+    for (unsigned ci = 0; ci < 3; ++ci) {
+        const uint32_t ch = channelCounts[ci];
+        void *frameEq = MacMixEQCreate(48000, ch);
+        void *blockEq = MacMixEQCreate(48000, ch);
+        assert(frameEq && blockEq);
+        double gainsA[10] = {3, 0, -4, 0, 6, 0, -2, 0, 5, -1};
+        double gainsB[10] = {-2, 4, 0, 5, -3, 7, 0, 2, -4, 3};
+        double tones[3] = {4, -3, 5};
+        MacMixEQSetGains(frameEq, gainsA, true);
+        MacMixEQSetGains(blockEq, gainsA, true);
+
+        double maxErr = 0;
+        const size_t blockFrames = 137; // Non-power-of-two block size.
+        double frameBuf[137 * 4], blockBuf[137 * 4];
+        for (unsigned blk = 0; blk < 60; ++blk) {
+            if (blk == 15) {
+                MacMixEQSetGains(frameEq, gainsB, true);
+                MacMixEQSetGains(blockEq, gainsB, true);
+            } else if (blk == 30) {
+                MacMixEQSetToneGains(frameEq, tones, true);
+                MacMixEQSetToneGains(blockEq, tones, true);
+            } else if (blk == 45) {
+                MacMixEQSetGains(frameEq, NULL, false);
+                MacMixEQSetGains(blockEq, NULL, false);
+            }
+            MacMixEQBeginBlock(frameEq);
+            MacMixEQBeginBlock(blockEq);
+            for (size_t f = 0; f < blockFrames; ++f) {
+                size_t idx = blk * blockFrames + f;
+                for (uint32_t c = 0; c < ch; ++c) {
+                    double s = 0.2 * sin(2 * M_PI * (180 + c * 210) * idx / 48000)
+                        + 0.1 * cos(2 * M_PI * (3100 + c * 400) * idx / 48000);
+                    if (blk == 10 && f == 5 && c == 0) s = NAN;
+                    if (blk == 10 && f == 6 && c == ch - 1) s = INFINITY;
+                    frameBuf[f * ch + c] = s;
+                    blockBuf[f * ch + c] = s;
+                }
+            }
+            for (size_t f = 0; f < blockFrames; ++f) {
+                MacMixEQProcessFrame(frameEq, frameBuf + f * ch, ch);
+            }
+            MacMixEQProcessBlock(blockEq, blockBuf, ch, blockFrames);
+            for (size_t i = 0; i < blockFrames * ch; ++i) {
+                assert(isfinite(frameBuf[i]) && isfinite(blockBuf[i]));
+                maxErr = fmax(maxErr, fabs(frameBuf[i] - blockBuf[i]));
+            }
+        }
+        assert(maxErr < 1e-11);
+        MacMixEQDestroy(frameEq);
+        MacMixEQDestroy(blockEq);
+    }
+
+    // End-to-end IOProc parity: frame effect vs block effect (non-routed & routed, with limiter).
+    AudioStreamBasicDescription format = {
+        .mSampleRate = 48000, .mFormatID = kAudioFormatLinearPCM,
+        .mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+        .mBytesPerPacket = 8, .mFramesPerPacket = 1, .mBytesPerFrame = 8,
+        .mChannelsPerFrame = 2, .mBitsPerChannel = 32
+    };
+    MacMixAudioTapConfiguration cfg = {.format = format, .inputBufferCount = 1, .initialGain = 1.6f, .targetGain = 1.6f};
+    uint32_t outIdx = 0;
+    void *ctxFrame = MacMixAudioIOContextCreate(&cfg, 1, &outIdx, 1);
+    void *ctxBlock = MacMixAudioIOContextCreate(&cfg, 1, &outIdx, 1);
+    void *eqFrame = MacMixEQCreate(48000, 2);
+    void *eqBlock = MacMixEQCreate(48000, 2);
+    double gains[10] = {4, 2, 0, 6, 3, 8, 0, -2, 3, 1};
+    MacMixEQSetGains(eqFrame, gains, true);
+    MacMixEQSetGains(eqBlock, gains, true);
+    MacMixAudioIOContextSetEffect(ctxFrame, 0, eqFrame, MacMixEQBeginBlock, NULL, MacMixEQDestroy);
+    MacMixAudioIOContextSetFrameEffect(ctxFrame, 0, MacMixEQProcessFrame);
+    MacMixAudioIOContextSetEffectShaping(ctxFrame, 0, MacMixEQIsShaping);
+    MacMixAudioIOContextSetEffect(ctxBlock, 0, eqBlock, MacMixEQBeginBlock, NULL, MacMixEQDestroy);
+    MacMixAudioIOContextSetFrameEffect(ctxBlock, 0, MacMixEQProcessFrame);
+    MacMixAudioIOContextSetBlockEffect(ctxBlock, 0, MacMixEQProcessBlock);
+    MacMixAudioIOContextSetEffectShaping(ctxBlock, 0, MacMixEQIsShaping);
+    float inBuf[1024], outFrame[1024], outBlock[1024];
+    AudioBufferList inList = {1, {{2, sizeof(inBuf), inBuf}}};
+    AudioBufferList outListFrame = {1, {{2, sizeof(outFrame), outFrame}}};
+    AudioBufferList outListBlock = {1, {{2, sizeof(outBlock), outBlock}}};
+    AudioTimeStamp ts = {0};
+    double maxIoErr = 0;
+    for (unsigned blk = 0; blk < 40; ++blk) {
+        if (blk == 20) {
+            MacMixAudioIOContextSetTargetGain(ctxFrame, 0, 0.5f);
+            MacMixAudioIOContextSetTargetGain(ctxBlock, 0, 0.5f);
+        }
+        for (unsigned i = 0; i < 512; ++i) {
+            unsigned n = blk * 512 + i;
+            inBuf[2 * i] = (float)(0.5 * sin(2 * M_PI * 440 * n / 48000));
+            inBuf[2 * i + 1] = (float)(0.4 * cos(2 * M_PI * 1000 * n / 48000));
+        }
+        MacMixAudioDeviceIOProc(0, &ts, &inList, &ts, &outListFrame, &ts, ctxFrame);
+        MacMixAudioDeviceIOProc(0, &ts, &inList, &ts, &outListBlock, &ts, ctxBlock);
+        for (unsigned i = 0; i < 1024; ++i) {
+            maxIoErr = fmax(maxIoErr, fabs(outFrame[i] - outBlock[i]));
+        }
+    }
+    assert(maxIoErr < 1e-6);
+    MacMixAudioIOContextDestroy(ctxFrame);
+    MacMixAudioIOContextDestroy(ctxBlock);
+}
+
+// The routed path (MacMixRouteFrames) gives the same output with the block effect as
+// with the per-frame effect: several destinations (straight, swapped, float mono
+// downmix, int16), destination fades from mask changes, post-DSP output gain ramps,
+// app volume ramps, EQ retuning, a boosted limiter, and callback sizes that do not
+// divide the 256-frame route chunk. Both of those share the route code, so the straight
+// destination is also checked against the plain (non-routed) path while the post-DSP
+// output gain is still unity; that catches route-only mistakes such as a chunk that
+// straddles the end of the app volume ramp.
+static void routedBlockEquivalenceTest(void) {
+    AudioStreamBasicDescription stereo = {.mSampleRate=48000,.mFormatID=kAudioFormatLinearPCM,
+        .mFormatFlags=kAudioFormatFlagIsFloat|kAudioFormatFlagIsPacked,.mBytesPerPacket=8,
+        .mFramesPerPacket=1,.mBytesPerFrame=8,.mChannelsPerFrame=2,.mBitsPerChannel=32};
+    AudioStreamBasicDescription monoFloat = stereo;
+    monoFloat.mChannelsPerFrame = 1; monoFloat.mBytesPerFrame = 4; monoFloat.mBytesPerPacket = 4;
+    AudioStreamBasicDescription int16Stereo = stereo;
+    int16Stereo.mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked;
+    int16Stereo.mBitsPerChannel = 16; int16Stereo.mBytesPerFrame = 4; int16Stereo.mBytesPerPacket = 4;
+    MacMixAudioTapConfiguration configuration = {.format=stereo,.inputBufferCount=1,.initialGain=1.6f,.targetGain=1.6f};
+    uint32_t outputIndices[] = {0,1,2,3};
+    MacMixAudioOutputChannel routes[] = {
+        {.format=stereo,.bufferIndex=0,.channelIndex=0,.sourceChannel=0,.destinationIndex=0},
+        {.format=stereo,.bufferIndex=0,.channelIndex=1,.sourceChannel=1,.destinationIndex=0},
+        {.format=stereo,.bufferIndex=1,.channelIndex=0,.sourceChannel=1,.destinationIndex=1},
+        {.format=stereo,.bufferIndex=1,.channelIndex=1,.sourceChannel=0,.destinationIndex=1},
+        {.format=monoFloat,.bufferIndex=2,.channelIndex=0,.sourceChannel=UINT32_MAX,.destinationIndex=2},
+        {.format=int16Stereo,.bufferIndex=3,.channelIndex=0,.sourceChannel=0,.destinationIndex=3},
+        {.format=int16Stereo,.bufferIndex=3,.channelIndex=1,.sourceChannel=1,.destinationIndex=3},
+    };
+    const size_t routeCount = sizeof(routes) / sizeof(routes[0]);
+    void *contexts[3], *equalizers[3];
+    double gainsA[10] = {5, 2, 0, 6, 3, 8, 0, -2, 3, 1};
+    double gainsB[10] = {-3, 0, 4, 0, -6, 2, 7, 0, 0, 5};
+    for (unsigned useBlock = 0; useBlock < 2; ++useBlock) {
+        void *context = MacMixAudioIOContextCreate(&configuration, 1, outputIndices, 4);
+        void *eq = MacMixEQCreate(48000, 2);
+        assert(context && eq);
+        MacMixEQSetGains(eq, gainsA, true);
+        assert(MacMixAudioIOContextSetOutputChannels(context, 0, routes, routeCount));
+        MacMixAudioIOContextSetDestinationMask(context, 0, 0xF, true);
+        MacMixAudioIOContextSetEffect(context, 0, eq, MacMixEQBeginBlock, NULL, MacMixEQDestroy);
+        MacMixAudioIOContextSetFrameEffect(context, 0, MacMixEQProcessFrame);
+        if (useBlock) MacMixAudioIOContextSetBlockEffect(context, 0, MacMixEQProcessBlock);
+        MacMixAudioIOContextSetEffectShaping(context, 0, MacMixEQIsShaping);
+        contexts[useBlock] = context;
+        equalizers[useBlock] = eq;
+    }
+    contexts[2] = MacMixAudioIOContextCreate(&configuration, 1, outputIndices, 1);
+    equalizers[2] = MacMixEQCreate(48000, 2);
+    assert(contexts[2] && equalizers[2]);
+    MacMixEQSetGains(equalizers[2], gainsA, true);
+    MacMixAudioIOContextSetEffect(contexts[2], 0, equalizers[2], MacMixEQBeginBlock, NULL, MacMixEQDestroy);
+    MacMixAudioIOContextSetFrameEffect(contexts[2], 0, MacMixEQProcessFrame);
+    MacMixAudioIOContextSetEffectShaping(contexts[2], 0, MacMixEQIsShaping);
+
+    enum { kMaxFrames = 700 };
+    static float input[kMaxFrames * 2];
+    static float plain[kMaxFrames * 2];
+    static float straight[2][kMaxFrames * 2], swapped[2][kMaxFrames * 2], downmix[2][kMaxFrames];
+    static int16_t integer[2][kMaxFrames * 2];
+    const size_t callbackFrames[] = {512, 300, 700, 257, 256, 1};
+    AudioTimeStamp stamp = {0};
+    double maxFloatError = 0, maxPlainError = 0, peak = 0;
+    int maxIntegerError = 0;
+    size_t sampleIndex = 0;
+    for (unsigned callback = 0; callback < 60; ++callback) {
+        const size_t frames = callbackFrames[callback % 6];
+        for (unsigned side = 0; side < 3; ++side) {
+            if (callback == 6) MacMixEQSetGains(equalizers[side], gainsB, true);
+            if (callback == 8) MacMixAudioIOContextSetTargetGain(contexts[side], 0, 0.7f);
+            if (side == 2) continue;
+            void *context = contexts[side];
+            if (callback == 12) MacMixAudioIOContextSetDestinationMask(context, 0, 0xB, false); // Drop the downmix.
+            if (callback == 18) MacMixAudioIOContextSetOutputGain(context, 0.3f);
+            if (callback == 24) MacMixAudioIOContextSetTargetGain(context, 0, 1.4f);
+            if (callback == 30) MacMixAudioIOContextSetDestinationMask(context, 0, 0xF, false);
+            if (callback == 36) MacMixAudioIOContextSetOutputGain(context, 1);
+        }
+        for (size_t f = 0; f < frames; ++f, ++sampleIndex) {
+            input[f * 2] = (float)(0.6 * sin(2 * M_PI * 220 * sampleIndex / 48000)
+                + 0.3 * sin(2 * M_PI * 3300 * sampleIndex / 48000));
+            input[f * 2 + 1] = (float)(0.5 * cos(2 * M_PI * 660 * sampleIndex / 48000));
+        }
+        for (unsigned side = 0; side < 2; ++side) {
+            struct { UInt32 count; AudioBuffer buffers[1]; } inputList =
+                {1, {{2, (UInt32)(frames * 2 * sizeof(float)), input}}};
+            struct { UInt32 count; AudioBuffer buffers[4]; } outputList = {4, {
+                {2, (UInt32)(frames * 2 * sizeof(float)), straight[side]},
+                {2, (UInt32)(frames * 2 * sizeof(float)), swapped[side]},
+                {1, (UInt32)(frames * sizeof(float)), downmix[side]},
+                {2, (UInt32)(frames * 2 * sizeof(int16_t)), integer[side]}}};
+            MacMixAudioDeviceIOProc(0, &stamp, (AudioBufferList *)&inputList, &stamp,
+                (AudioBufferList *)&outputList, &stamp, contexts[side]);
+        }
+        {
+            struct { UInt32 count; AudioBuffer buffers[1]; } inputList =
+                {1, {{2, (UInt32)(frames * 2 * sizeof(float)), input}}};
+            struct { UInt32 count; AudioBuffer buffers[1]; } outputList =
+                {1, {{2, (UInt32)(frames * 2 * sizeof(float)), plain}}};
+            MacMixAudioDeviceIOProc(0, &stamp, (AudioBufferList *)&inputList, &stamp,
+                (AudioBufferList *)&outputList, &stamp, contexts[2]);
+        }
+        if (callback < 18) {
+            for (size_t i = 0; i < frames * 2; ++i) maxPlainError = fmax(maxPlainError, fabs(plain[i] - straight[1][i]));
+        }
+        for (size_t i = 0; i < frames * 2; ++i) {
+            assert(isfinite(straight[1][i]) && isfinite(swapped[1][i]));
+            peak = fmax(peak, fabs(straight[1][i]));
+            // Destinations 0 and 1 share every fade, so the swapped pair mirrors the straight one.
+            assert(swapped[1][i] == straight[1][i ^ 1]);
+            maxFloatError = fmax(maxFloatError, fabs(straight[0][i] - straight[1][i]));
+            maxFloatError = fmax(maxFloatError, fabs(swapped[0][i] - swapped[1][i]));
+            maxIntegerError = abs(integer[0][i] - integer[1][i]) > maxIntegerError
+                ? abs(integer[0][i] - integer[1][i]) : maxIntegerError;
+        }
+        for (size_t i = 0; i < frames; ++i) maxFloatError = fmax(maxFloatError, fabs(downmix[0][i] - downmix[1][i]));
+    }
+    // Non-trivial output that the boosted limiter kept under its ceiling.
+    assert(peak > 0.3 && peak <= 1.0);
+    assert(maxFloatError < 1e-6);
+    assert(maxIntegerError <= 1);
+    assert(maxPlainError < 1e-6);
+    for (unsigned side = 0; side < 3; ++side) MacMixAudioIOContextDestroy(contexts[side]);
+    printf("Routed block effect matches per-frame effect: max float error %.2e, int16 error %d; "
+        "routed vs plain path %.2e\n", maxFloatError, maxIntegerError, maxPlainError);
+}
+
 int main(void) {
     assert(MacMixEQCreate(0, 2) == NULL);
     assert(MacMixEQCreate(48000, 65) == NULL);
-    toneAndConversionTests(); retuningContinuityTest();
+    toneAndConversionTests(); retuningContinuityTest(); blockEquivalenceTest(); routedBlockEquivalenceTest();
     distortionTest(false, false); distortionTest(true, false); distortionTest(true, true);
     planarLinkedLimiterTest(); frameFormatRoundTripTests();
     frequencyTests(); isolationAndBypassTests(); integrationTest(); volumeBeforeLimitingTest(); boostedVolumeLimiterTest(); spectrumTests(); concurrencyTest();

@@ -1486,6 +1486,7 @@ nonisolated private final class GainState: @unchecked Sendable {
             MacMixAudioIOContextSetEffect(context, configurationIndex, equalizer,
                 MacMixEQBeginBlock, nil, MacMixEQDestroy)
             MacMixAudioIOContextSetFrameEffect(context, configurationIndex, MacMixEQProcessFrame)
+            MacMixAudioIOContextSetBlockEffect(context, configurationIndex, MacMixEQProcessBlock)
             MacMixAudioIOContextSetEffectShaping(context, configurationIndex, MacMixEQIsShaping)
             MacMixAudioIOContextSetMeter(context, configurationIndex,
                 MacMixEQMeteringIsActive, MacMixEQObserveSample, MacMixEQEndBlock)
