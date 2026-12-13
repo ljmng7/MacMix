@@ -2,8 +2,6 @@ import SwiftUI
 
 /// Where a build that sells Studio may show its own Studio UI.
 enum StudioPromptPlacement {
-    /// Above the title of the General settings section.
-    case settingsHeader
     /// Above the title of the current-apps section on the Blacklist page.
     case blacklistHeader
     /// Below the Blacklist section.
@@ -12,6 +10,16 @@ enum StudioPromptPlacement {
     case scenesPage
     /// Next to the title of a setting that needs Studio.
     case requirementBadge
+}
+
+/// A control panel page that only an edition provides.
+struct EditionControlPanelPage {
+    let title: LocalizedStringResource
+    /// Asset with the light and dark sidebar icon renditions.
+    let iconAssetName: String
+    /// Extra terms that find the page in control panel search.
+    var searchLabels: [LocalizedStringResource] = []
+    let content: AnyView
 }
 
 /// What an edition's own windows need from the app.
@@ -60,6 +68,8 @@ protocol AppEdition: AnyObject {
     func appMenuItems() -> AnyView?
     func controlPanel(_ content: AnyView) -> AnyView
     func studioPrompt(_ placement: StudioPromptPlacement) -> AnyView?
+    /// The License page, listed in the sidebar between Settings and About.
+    func licensePage() -> EditionControlPanelPage?
     func aboutHeader() -> AnyView?
     func aboutSettingsRows() -> AnyView?
     func aboutToolbarButton() -> AnyView?
@@ -91,6 +101,7 @@ final class OpenSourceEdition: AppEdition {
     func appMenuItems() -> AnyView? { nil }
     func controlPanel(_ content: AnyView) -> AnyView { content }
     func studioPrompt(_ placement: StudioPromptPlacement) -> AnyView? { nil }
+    func licensePage() -> EditionControlPanelPage? { nil }
     func aboutHeader() -> AnyView? { nil }
     func aboutSettingsRows() -> AnyView? { nil }
     func aboutToolbarButton() -> AnyView? { nil }

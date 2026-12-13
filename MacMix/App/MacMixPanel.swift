@@ -494,20 +494,15 @@ private struct ControlPanelSidebar: View {
     // put the cursor in the search field.
     @FocusState private var isListFocused: Bool
 
-    private struct Item: Identifiable {
-        let id: ControlPanelPage
-        let title: LocalizedStringResource
-    }
-
-    private var items: [Item] {
+    /// The feature pages, then after a gap the app's own pages.
+    private var groups: [[ControlPanelPage]] {
         [
-            Item(id: .panel, title: "Panel"),
-            Item(id: .settings, title: "Settings"),
-            Item(id: .scenes, title: "Scene"),
-            Item(id: .blacklist, title: "Blacklist"),
-            Item(id: .about, title: "About")
+            [.panel, .scenes, .blacklist, .personalization],
+            [.settings, .about] + (Edition.shared.licensePage() == nil ? [] : [.license])
         ]
     }
+
+    private var items: [ControlPanelPage] { groups.flatMap { $0 } }
 
     var body: some View {
         Group {
@@ -515,27 +510,13 @@ private struct ControlPanelSidebar: View {
                 // The column stays native; the rows are drawn here so the
                 // selection is neutral instead of taking the window's accent tint.
                 ScrollView {
-                    VStack(spacing: ControlPanelSidebarMetrics.rowSpacing) {
-                        ForEach(items) { item in
-                            ControlPanelSidebarRow(title: item.title, page: item.id)
-                                .padding(.horizontal, ControlPanelSidebarMetrics.rowContentInset)
-                                .frame(
-                                    maxWidth: .infinity,
-                                    minHeight: ControlPanelSidebarMetrics.rowHeight,
-                                    maxHeight: ControlPanelSidebarMetrics.rowHeight,
-                                    alignment: .leading
-                                )
-                                .contentShape(Rectangle())
-                                // Select on press, like a native sidebar row.
-                                .gesture(
-                                    DragGesture(minimumDistance: 0)
-                                        .onChanged { _ in
-                                            if selection != item.id { selection = item.id }
-                                        }
-                                )
-                                .accessibilityElement(children: .combine)
-                                .accessibilityAddTraits(selection == item.id ? [.isButton, .isSelected] : .isButton)
-                                .accessibilityAction { selection = item.id }
+                    VStack(spacing: ControlPanelSidebarMetrics.groupSpacing) {
+                        ForEach(groups, id: \.self) { group in
+                            VStack(spacing: ControlPanelSidebarMetrics.rowSpacing) {
+                                ForEach(group, id: \.self) { item in
+                                    row(for: item)
+                                }
+                            }
                         }
                     }
                     // One highlight that slides between rows; every row has the
@@ -575,16 +556,47 @@ private struct ControlPanelSidebar: View {
         .navigationSplitViewColumnWidth(ControlPanelLayout.sidebarWidth)
     }
 
+    private func row(for item: ControlPanelPage) -> some View {
+        ControlPanelSidebarRow(page: item)
+            .padding(.horizontal, ControlPanelSidebarMetrics.rowContentInset)
+            .frame(
+                maxWidth: .infinity,
+                minHeight: ControlPanelSidebarMetrics.rowHeight,
+                maxHeight: ControlPanelSidebarMetrics.rowHeight,
+                alignment: .leading
+            )
+            .contentShape(Rectangle())
+            // Select on press, like a native sidebar row.
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        if selection != item { selection = item }
+                    }
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(selection == item ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { selection = item }
+    }
+
     private var selectionOffset: CGFloat {
-        let index = items.firstIndex(where: { $0.id == selection }) ?? 0
-        return CGFloat(index) * (ControlPanelSidebarMetrics.rowHeight + ControlPanelSidebarMetrics.rowSpacing)
+        var offset: CGFloat = 0
+        for group in groups {
+            if let index = group.firstIndex(of: selection) {
+                return offset + CGFloat(index) * (ControlPanelSidebarMetrics.rowHeight + ControlPanelSidebarMetrics.rowSpacing)
+            }
+            offset += CGFloat(group.count) * ControlPanelSidebarMetrics.rowHeight
+                + CGFloat(max(group.count - 1, 0)) * ControlPanelSidebarMetrics.rowSpacing
+                + ControlPanelSidebarMetrics.groupSpacing
+        }
+        return 0
     }
 
     private func moveSelection(by offset: Int) -> KeyPress.Result {
-        guard let index = items.firstIndex(where: { $0.id == selection }) else { return .ignored }
+        let items = items
+        guard let index = items.firstIndex(of: selection) else { return .ignored }
         let target = index + offset
         guard items.indices.contains(target) else { return .handled }
-        selection = items[target].id
+        selection = items[target]
         return .handled
     }
 }
@@ -772,6 +784,8 @@ private enum ControlPanelSidebarMetrics {
     static let searchFieldBottomInset: CGFloat = 8
     static let rowHeight: CGFloat = 32
     static let rowSpacing: CGFloat = 3
+    /// Gap between the feature pages and the app's own pages.
+    static let groupSpacing: CGFloat = 16
     static let rowOuterInset: CGFloat = 10
     static let rowContentInset: CGFloat = 8
     static let listVerticalInset: CGFloat = 6
@@ -810,12 +824,14 @@ private struct ControlPanelSearchResults: View {
                 "System Volume", "Output", "Input", "Input Volume", "Mix",
                 "Listening Mode", "Spatial Audio"
             ]),
+            (.personalization, "Personalization", [
+                "Appearance", "Theme Color", "Now Playing",
+                "Show Now Playing Media in Menu Bar", "Show Now Playing Media on Lock Screen"
+            ]),
             (.settings, "Settings", [
                 "General", "Open at Login", "Show in Menu Bar",
                 "Enable \(2.0, format: .percent.precision(.fractionLength(0))) Volume",
-                "Appearance", "Theme Color",
                 "Advanced",
-                "Show Now Playing Media in Menu Bar",
                 "Show Battery, Listening Mode, and Spatial Audio", "Custom EQ",
                 LocalizedStringResource("Multi-Device Output", table: "AppOutputRouting"),
                 "Connect Devices Through Control Center (Experimental)", "Lock Input Device",
@@ -840,7 +856,7 @@ private struct ControlPanelSearchResults: View {
                 "Finds AirPlay speakers such as HomePod.",
                 "Responds to the volume keys and can select audio devices in Control Center. Other keystrokes are never recorded."
             ])
-        ]
+        ] + (Edition.shared.licensePage().map { [(.license, $0.title, $0.searchLabels)] } ?? [])
 
         return pages.compactMap { page, title, labels in
             var entries = ([title] + labels).map {
@@ -871,7 +887,7 @@ private struct ControlPanelSearchResults: View {
                 entries += Edition.shared.aboutSearchLabels.map {
                     Entry(id: "label:\($0.key)", title: String(localized: $0))
                 }
-            case .settings:
+            case .settings, .personalization, .license:
                 break
             }
             let matches = entries.filter { $0.title.localizedStandardContains(query) }
@@ -934,14 +950,13 @@ private struct ControlPanelSearchResultRow: View {
 }
 
 private struct ControlPanelSidebarRow: View {
-    let title: LocalizedStringResource
     let page: ControlPanelPage
 
     var body: some View {
         HStack(spacing: 10) {
             ControlPanelSidebarIcon(page: page)
 
-            Text(title)
+            Text(page.sidebarTitle)
                 .lineLimit(1)
         }
         .padding(.vertical, 2)
@@ -951,19 +966,8 @@ private struct ControlPanelSidebarRow: View {
 private struct ControlPanelSidebarIcon: View {
     let page: ControlPanelPage
 
-    /// Light and dark renditions exported from the Icon Composer documents.
-    private var assetName: String {
-        switch page {
-        case .panel: "SidebarPanel"
-        case .settings: "SidebarSettings"
-        case .scenes: "SidebarScene"
-        case .blacklist: "SidebarBlacklist"
-        case .about: "SidebarAbout"
-        }
-    }
-
     var body: some View {
-        Image(assetName)
+        Image(page.iconAssetName)
             .resizable()
             .interpolation(.high)
             .frame(width: 22, height: 22)
@@ -994,11 +998,15 @@ private struct ControlPanelDetail: View {
                     audioModel: audioModel,
                     isStudioEnabled: hasStudioAccess
                 )
+            case .personalization:
+                ControlPanelPersonalizationPage(
+                    accentColor: $accentColor,
+                    hasStudioAccess: hasStudioAccess
+                )
             case .settings:
                 ControlPanelSettingsPage(
                     audioModel: audioModel,
                     menuBarVisibility: menuBarVisibility,
-                    accentColor: $accentColor,
                     hasStudioAccess: hasStudioAccess,
                     inputDeviceLock: inputDeviceLock,
                     systemVolumeTakeover: systemVolumeTakeover
@@ -1009,6 +1017,8 @@ private struct ControlPanelDetail: View {
                     systemAudioPermissionStatus: systemAudioPermissionStatus,
                     systemVolumeTakeover: systemVolumeTakeover
                 )
+            case .license:
+                Edition.shared.licensePage()?.content
             }
         }
         .navigationSplitViewColumnWidth(
@@ -1051,14 +1061,8 @@ private struct ControlPanelDetail: View {
 private struct ControlPanelToolbarTitle: View {
     let page: ControlPanelPage
 
-    private var title: LocalizedStringKey {
-        switch page {
-        case .panel: "Panel"
-        case .settings: "Settings"
-        case .scenes: "Scene Presets"
-        case .blacklist: "Blacklist"
-        case .about: "About"
-        }
+    private var title: LocalizedStringResource {
+        page == .scenes ? "Scene Presets" : page.sidebarTitle
     }
 
     var body: some View {
@@ -1243,8 +1247,35 @@ enum ControlPanelPage: Hashable {
     case scenes
     case panel
     case blacklist
+    case personalization
     case settings
+    case license
     case about
+
+    var sidebarTitle: LocalizedStringResource {
+        switch self {
+        case .panel: "Panel"
+        case .scenes: "Scene"
+        case .blacklist: "Blacklist"
+        case .personalization: "Personalization"
+        case .settings: "Settings"
+        case .license: Edition.shared.licensePage()?.title ?? "Settings"
+        case .about: "About"
+        }
+    }
+
+    /// Light and dark renditions exported from the Icon Composer documents.
+    var iconAssetName: String {
+        switch self {
+        case .panel: "SidebarPanel"
+        case .scenes: "SidebarScene"
+        case .blacklist: "SidebarBlacklist"
+        case .personalization: "SidebarPersonalization"
+        case .settings: "SidebarSettings"
+        case .license: Edition.shared.licensePage()?.iconAssetName ?? "SidebarSettings"
+        case .about: "SidebarAbout"
+        }
+    }
 }
 
 private struct ControlPanelPanelPage: View {
@@ -1841,14 +1872,67 @@ private struct ControlPanelVolumeRow<Control: View>: View {
     }
 }
 
+private struct ControlPanelPersonalizationPage: View {
+    @Binding var accentColor: ThemeAccentColor
+    let hasStudioAccess: Bool
+    @AppStorage(PanelVisibilityPreference.showsNowPlaying) private var showsNowPlayingInPanel = true
+
+    var body: some View {
+        ControlPanelForm {
+            ControlPanelSection {
+                ThemeColorPicker(selection: $accentColor)
+            } header: {
+                StudioRequirementHeader(title: "Appearance")
+            }
+            .disabled(!hasStudioAccess)
+
+            ControlPanelSection {
+                Toggle(isOn: $showsNowPlayingInPanel) {
+                    Text(
+                        "Show Now Playing Media in Menu Bar",
+                        comment: "Settings toggle that controls whether current media sessions appear in the menu bar menu."
+                    )
+                }
+                .toggleStyle(.controlPanelFormRow)
+
+                LockScreenNowPlayingSettingsToggle()
+                #if DEBUG
+                LockScreenNowPlayingPreviewPicker()
+                #endif
+            } header: {
+                StudioRequirementHeader(title: "Now Playing")
+            }
+            .disabled(!hasStudioAccess)
+        }
+        .frame(
+            minWidth: ControlPanelLayout.detailMinWidth,
+            maxWidth: .infinity,
+            maxHeight: .infinity,
+            alignment: .topLeading
+        )
+        .navigationTitle("Personalization")
+    }
+}
+
+/// A section title with the edition's badge for settings that need Studio.
+private struct StudioRequirementHeader: View {
+    let title: LocalizedStringKey
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+            Edition.shared.studioPrompt(.requirementBadge)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 private struct ControlPanelSettingsPage: View {
     let audioModel: AudioModel
     let menuBarVisibility: MenuBarVisibilityModel
-    @Binding var accentColor: ThemeAccentColor
     let hasStudioAccess: Bool
     let inputDeviceLock: InputDeviceLockController
     let systemVolumeTakeover: SystemVolumeTakeoverModel
-    @AppStorage(PanelVisibilityPreference.showsNowPlaying) private var showsNowPlayingInPanel = true
     @AppStorage(AccessoryDetailsVisibilityPreference.showsAccessoryDetails) private var showsAccessoryDetails = true
 
     var body: some View {
@@ -1858,23 +1942,11 @@ private struct ControlPanelSettingsPage: View {
                 ShowInMenuBarToggle(menuBarVisibility: menuBarVisibility)
                 MixVolumeBoostToggle(audioModel: audioModel)
             } header: {
-                StudioPromptHeader(placement: .settingsHeader, title: "General")
+                Text("General")
             }
-
-            ControlPanelSection {
-                ThemeColorPicker(selection: $accentColor)
-            } header: {
-                HStack(spacing: 6) {
-                    Text("Appearance")
-                    Edition.shared.studioPrompt(.requirementBadge)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .disabled(!hasStudioAccess)
 
             AdvancedSettingsSection(
                 audioModel: audioModel,
-                showsNowPlayingInPanel: $showsNowPlayingInPanel,
                 showsAccessoryDetails: $showsAccessoryDetails,
                 inputDeviceLock: inputDeviceLock,
                 systemVolumeTakeover: systemVolumeTakeover
@@ -1894,7 +1966,6 @@ private struct ControlPanelSettingsPage: View {
 
 private struct AdvancedSettingsSection: View {
     let audioModel: AudioModel
-    @Binding var showsNowPlayingInPanel: Bool
     @Binding var showsAccessoryDetails: Bool
     let inputDeviceLock: InputDeviceLockController
     let systemVolumeTakeover: SystemVolumeTakeoverModel
@@ -1904,19 +1975,6 @@ private struct AdvancedSettingsSection: View {
         @Bindable var systemVolumeTakeover = systemVolumeTakeover
 
         ControlPanelSection {
-            Toggle(isOn: $showsNowPlayingInPanel) {
-                Text(
-                    "Show Now Playing Media in Menu Bar",
-                    comment: "Settings toggle that controls whether current media sessions appear in the menu bar menu."
-                )
-            }
-            .toggleStyle(.controlPanelFormRow)
-
-            LockScreenNowPlayingSettingsToggle()
-            #if DEBUG
-            LockScreenNowPlayingPreviewPicker()
-            #endif
-
             Toggle(isOn: $showsAccessoryDetails) {
                 Text(
                     "Show Battery, Listening Mode, and Spatial Audio",
@@ -1929,15 +1987,7 @@ private struct AdvancedSettingsSection: View {
             MultiOutputSettingsToggle(audioModel: audioModel)
             ControlCenterConnectionToggle()
         } header: {
-            HStack(spacing: 6) {
-                Text(
-                    "Advanced",
-                    comment: "Settings section for advanced application preferences."
-                )
-                Edition.shared.studioPrompt(.requirementBadge)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
+            StudioRequirementHeader(title: "Advanced")
         } footer: {
             Text(
                 "Uses Accessibility to switch Bluetooth headphones and AirPlay devices faster. Control Center opens briefly.",
@@ -2325,6 +2375,9 @@ private struct ControlPanelAboutPage: View {
 }
 
 struct AboutBrandHeader: View {
+    /// Size of "MacMix" under the icon, shared with editions that draw their own header.
+    static let titleSize: CGFloat = 34
+
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -2332,7 +2385,7 @@ struct AboutBrandHeader: View {
             AboutAppIcon(name: colorScheme == .dark ? "AboutAppIconDark" : "AboutAppIconDefault")
 
             Text(verbatim: "MacMix")
-                .font(.title.weight(.semibold))
+                .font(.system(size: Self.titleSize, weight: .semibold))
         }
         .frame(maxWidth: .infinity)
     }
