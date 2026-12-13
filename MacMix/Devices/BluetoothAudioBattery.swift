@@ -591,9 +591,19 @@ enum AudioDeviceSFSymbols {
             return ["\(candidate).fill", candidate]
         }
 
-        return orderedCandidates.first {
-            NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil
-        } ?? "headphones"
+        return orderedCandidates.first(where: isSymbolAvailable) ?? "headphones"
+    }
+
+    /// Device icons ask on every view update; loading the symbol each time showed up
+    /// in profiles when the control panel opens. Availability never changes at runtime;
+    /// the cache is internal only so the symbol tests can reset it between simulated OSes.
+    static var symbolAvailability: [String: Bool] = [:]
+
+    private static func isSymbolAvailable(_ name: String) -> Bool {
+        if let known = symbolAvailability[name] { return known }
+        let available = NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil
+        symbolAvailability[name] = available
+        return available
     }
 }
 

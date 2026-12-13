@@ -285,25 +285,49 @@ extension View {
 struct PanelScrollColumn: Layout {
     let maximumHeight: CGFloat?
 
-    private func heights(width: CGFloat?, subviews: Subviews) -> (top: CGFloat, middle: CGFloat, bottom: CGFloat) {
+    typealias Heights = (top: CGFloat, middle: CGFloat, bottom: CGFloat)
+
+    /// Measuring the scrolling middle section walks the whole panel, and SwiftUI asks
+    /// for the same widths several times per pass (size, then place), so keep the
+    /// results until the subviews change.
+    struct Cache {
+        var maximumHeight: CGFloat?
+        var heightsByWidth: [CGFloat?: Heights] = [:]
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache(maximumHeight: maximumHeight)
+    }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache = Cache(maximumHeight: maximumHeight)
+    }
+
+    private func heights(width: CGFloat?, subviews: Subviews, cache: inout Cache) -> Heights {
         guard subviews.count == 3 else { return (0, 0, 0) }
+        if cache.maximumHeight != maximumHeight {
+            cache = Cache(maximumHeight: maximumHeight)
+        }
+        if let cached = cache.heightsByWidth[width] { return cached }
         let proposal = ProposedViewSize(width: width, height: nil)
         let top = subviews[0].sizeThatFits(proposal).height
         let bottom = subviews[2].sizeThatFits(proposal).height
         let middle = subviews[1].sizeThatFits(proposal).height
         let room = (maximumHeight ?? .infinity) - top - bottom
-        return (top, max(0, min(middle, room)), bottom)
+        let result = (top: top, middle: max(0, min(middle, room)), bottom: bottom)
+        cache.heightsByWidth[width] = result
+        return result
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let h = heights(width: proposal.width, subviews: subviews)
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let h = heights(width: proposal.width, subviews: subviews, cache: &cache)
         let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
         return CGSize(width: width, height: h.top + h.middle + h.bottom)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         guard subviews.count == 3 else { return }
-        let h = heights(width: bounds.width, subviews: subviews)
+        let h = heights(width: bounds.width, subviews: subviews, cache: &cache)
         var y = bounds.minY
         for (subview, height) in zip(subviews, [h.top, h.middle, h.bottom]) {
             subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,

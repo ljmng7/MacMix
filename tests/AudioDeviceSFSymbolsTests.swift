@@ -2,7 +2,10 @@ import Foundation
 
 // Model OS-specific symbol availability while compiling the production resolver.
 struct NSImage {
-    static var availableNames: Set<String> = []
+    // Real availability never changes at runtime, but these tests switch symbol sets.
+    static var availableNames: Set<String> = [] {
+        didSet { AudioDeviceSFSymbols.symbolAvailability = [:] }
+    }
 
     init?(systemSymbolName: String, accessibilityDescription: String?) {
         guard Self.availableNames.contains(systemSymbolName) else { return nil }
