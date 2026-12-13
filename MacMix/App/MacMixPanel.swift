@@ -3017,6 +3017,94 @@ private struct InputVolumeControl: View {
     }
 }
 
+private struct ButtonPressedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    /// Whether the enclosing `TouchTargetButtonStyle(highlightsPress: true)`
+    /// button is pressed, so its glyph can brighten like Control Center's.
+    var isButtonPressed: Bool {
+        get { self[ButtonPressedKey.self] }
+        set { self[ButtonPressedKey.self] = newValue }
+    }
+}
+
+/// Passes the press state to the label instead of dimming it like `.plain`.
+private struct PressHighlightButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .environment(\.isButtonPressed, configuration.isPressed)
+            .contentShape(Rectangle())
+    }
+}
+
+/// Disclosure arrow matching system Control Center: shrinks to its center,
+/// swaps between `chevron.down` and `chevron.right`, grows back and brightens
+/// while pressed. Both symbols stay stacked at one center, since
+/// `.symbolEffect(.replace)` pins the outgoing glyph to the new one's corner.
+struct DisclosureChevron: View {
+    let isExpanded: Bool
+    var font: Font = .caption.weight(.semibold)
+    @Environment(\.isButtonPressed) private var isPressed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var displayedExpanded: Bool
+    @State private var progress: CGFloat = 1
+    @State private var transitionID = 0
+
+    init(isExpanded: Bool, font: Font = .caption.weight(.semibold)) {
+        self.isExpanded = isExpanded
+        self.font = font
+        _displayedExpanded = State(initialValue: isExpanded)
+    }
+
+    var body: some View {
+        ZStack {
+            Image(systemName: "chevron.down")
+                .opacity(displayedExpanded ? 1 : 0)
+            Image(systemName: "chevron.right")
+                .opacity(displayedExpanded ? 0 : 1)
+        }
+        .animation(nil, value: displayedExpanded)
+        .font(font)
+        .foregroundStyle(isPressed ? .primary : .secondary)
+        .scaleEffect(0.5 + 0.5 * progress)
+        .opacity(0.5 + 0.5 * progress)
+        .accessibilityHidden(true)
+        .onChange(of: isExpanded) { _, newValue in
+            animateChange(to: newValue)
+        }
+    }
+
+    private func animateChange(to newValue: Bool) {
+        transitionID &+= 1
+        let currentID = transitionID
+
+        guard !reduceMotion else {
+            displayedExpanded = newValue
+            progress = 1
+            return
+        }
+
+        if displayedExpanded == newValue {
+            withAnimation(.easeOut(duration: 0.15)) {
+                progress = 1
+            }
+            return
+        }
+
+        withAnimation(.easeIn(duration: 0.095), completionCriteria: .logicallyComplete) {
+            progress = 0
+        } completion: {
+            guard transitionID == currentID else { return }
+            displayedExpanded = newValue
+            withAnimation(.easeOut(duration: 0.15)) {
+                progress = 1
+            }
+        }
+    }
+}
+
 struct CollapsibleHeader: View {
     private static let expansionAnimation = Animation.smooth(duration: 0.24)
 
@@ -3039,16 +3127,14 @@ struct CollapsibleHeader: View {
                 Text(title)
                     .font(.headline.weight(.semibold))
 
-                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                DisclosureChevron(isExpanded: isExpanded, font: .caption2.weight(.semibold))
                     .frame(width: 16, height: 16)
 
                 Spacer()
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TouchTargetButtonStyle(insets: EdgeInsets(), highlightsPress: true))
     }
 }
 
@@ -3220,13 +3306,11 @@ private struct AudioDeviceRow: View {
             Button {
                 isAccessoryControlsExpanded.toggle()
             } label: {
-                Image(systemName: isAccessoryControlsExpanded ? "chevron.down" : "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                DisclosureChevron(isExpanded: isAccessoryControlsExpanded)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TouchTargetButtonStyle(insets: EdgeInsets(), highlightsPress: true))
             .accessibilityLabel(Text(device.name))
             .accessibilityValue(isAccessoryControlsExpanded ? Text("Expanded") : Text("Collapsed"))
         } else {
@@ -3598,6 +3682,7 @@ struct AppVolumeControls: View {
     let onToggleMute: () -> Void
     let onVolumeChange: (Double) -> Void
     @State private var isAtUnity = false
+    @State private var restoreAnimationTrigger = 0
     @AppStorage(ThemePreference.accentColor) private var accentColor: ThemeAccentColor = .system
     @Environment(\.hasStudioAccess) private var hasStudioAccess
 
@@ -3606,9 +3691,7 @@ struct AppVolumeControls: View {
             return MacMixTint.gray
         }
 
-        return volume > 1
-            ? MacMixTint.yellow
-            : accentColor.resolvedColor(hasStudioAccess: hasStudioAccess)
+        return accentColor.resolvedColor(hasStudioAccess: hasStudioAccess)
     }
 
     var body: some View {
@@ -3634,21 +3717,24 @@ struct AppVolumeControls: View {
                 )
 
             AppMixVolumeSlider(value: volumeBinding, maximumVolume: maximumVolume,
-                               layout: layout, tint: sliderTint)
+                               layout: layout, tint: sliderTint,
+                               boostTint: isMuted ? nil : MacMixTint.yellow,
+                               restoreAnimationTrigger: restoreAnimationTrigger)
                 .accessibilityLabel(Text(name))
 
             MixVolumeRestoreControl(value: volume) {
-                updateVolume(1)
+                restoreVolume()
             }
             if let audioControlsExpanded {
                 Button { audioControlsExpanded.wrappedValue.toggle() } label: {
-                    Image(systemName: audioControlsExpanded.wrappedValue ? "chevron.down" : "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                    DisclosureChevron(isExpanded: audioControlsExpanded.wrappedValue)
                         .frame(width: 18, height: 28)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(TouchTargetButtonStyle(insets: EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 8)))
+                .buttonStyle(TouchTargetButtonStyle(
+                    insets: EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 8),
+                    highlightsPress: true
+                ))
                 .accessibilityLabel(Text("Audio Controls", tableName: "AppOutputRouting"))
                 .accessibilityValue(audioControlsExpanded.wrappedValue ? Text("Expanded") : Text("Collapsed"))
             }
@@ -3669,7 +3755,7 @@ struct AppVolumeControls: View {
                 }
             }
             Button {
-                updateVolume(1)
+                restoreVolume()
             } label: {
                 Label(MixVolumeRestoreControl.restoreTitle, systemImage: "arrow.clockwise")
             }
@@ -3683,6 +3769,11 @@ struct AppVolumeControls: View {
         .sensoryFeedback(.alignment, trigger: isAtUnity) { _, isAtUnity in
             isAtUnity
         }
+    }
+
+    private func restoreVolume() {
+        restoreAnimationTrigger &+= 1
+        updateVolume(1)
     }
 
     private func updateVolume(_ volume: Double) {
@@ -3699,33 +3790,185 @@ struct AppVolumeControls: View {
 
 }
 
+private struct AnimatableSliderState<Content: View>: View, Animatable {
+    var restoreProgress: Double
+    var boostWeight: Double
+    @ViewBuilder let content: (Double, Double) -> Content
+
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(restoreProgress, boostWeight) }
+        set {
+            restoreProgress = newValue.first
+            boostWeight = newValue.second
+        }
+    }
+
+    var body: some View {
+        content(restoreProgress, boostWeight)
+    }
+}
+
 struct AppMixVolumeSlider: View {
+    private static let restoreAnimation = Animation.timingCurve(0.30, 0.0, 0.15, 1.0, duration: 0.28)
+    private static let tintTransitionAnimation = Animation.easeInOut(duration: 0.24)
+
     @Binding var value: Double
     let maximumVolume: Double
     var layout: AppVolumeRowLayout = .controlPanel
     var tint: Color = .accentColor
+    /// Optional tint used while the displayed value sits above unity.
+    var boostTint: Color? = nil
+    /// Increment when restoring to unity so the thumb glides along a nonlinear
+    /// curve matching `MixVolumeRestoreControl`'s spin while audio updates immediately.
+    var restoreAnimationTrigger = 0
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isAnimatingRestore = false
+    @State private var restoreFrom: Double = 1
+    @State private var restoreTo: Double = 1
+    @State private var restoreStep = 0
+    @State private var restoreProgress: Double = 0
+    @State private var boostWeight: Double
+    @State private var restoreAnimationID = 0
+
+    init(
+        value: Binding<Double>,
+        maximumVolume: Double,
+        layout: AppVolumeRowLayout = .controlPanel,
+        tint: Color = .accentColor,
+        boostTint: Color? = nil,
+        restoreAnimationTrigger: Int = 0
+    ) {
+        self._value = value
+        self.maximumVolume = maximumVolume
+        self.layout = layout
+        self.tint = tint
+        self.boostTint = boostTint
+        self.restoreAnimationTrigger = restoreAnimationTrigger
+        let initiallyBoosted = boostTint != nil && value.wrappedValue > 1.005
+        self._boostWeight = State(initialValue: initiallyBoosted ? 1 : 0)
+    }
+
+    private struct SyncState: Equatable {
+        let value: Double
+        let restoreTrigger: Int
+        let hasBoostTint: Bool
+    }
 
     var body: some View {
-        Group {
-            if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass, maximumVolume > 1 {
-                if layout == .controlPanel {
-                    boostedSlider.labelsHidden()
-                } else {
-                    boostedSlider
-                }
-            } else {
-                Slider(value: $value, in: 0...maximumVolume)
-                    .labelsHidden()
-                    .tint(tint)
-            }
+        AnimatableSliderState(restoreProgress: restoreProgress, boostWeight: boostWeight) { animatedProgress, animatedBoostWeight in
+            let activeValue = activeValue(for: animatedProgress)
+            slider(
+                value: Binding(
+                    get: { activeValue },
+                    set: { newValue in
+                        cancelRestore()
+                        value = newValue
+                    }
+                ),
+                tint: resolvedTint(boostWeight: animatedBoostWeight)
+            )
         }
         .frame(minWidth: layout == .controlPanel ? ControlPanelLayout.mixSliderMinimumWidth : nil)
+        .onChange(of: SyncState(value: value, restoreTrigger: restoreAnimationTrigger, hasBoostTint: boostTint != nil)) { old, new in
+            let targetBoostWeight: Double = new.hasBoostTint && new.value > 1.005 ? 1 : 0
+            if new.restoreTrigger != old.restoreTrigger {
+                animateRestore(from: min(max(old.value, 0), maximumVolume), targetBoostWeight: targetBoostWeight)
+            } else if boostWeight != targetBoostWeight {
+                // Values that arrive mid-glide (a device reporting its volume
+                // back) show once the glide ends; only a drag cuts it short.
+                if !reduceMotion && old.hasBoostTint && new.hasBoostTint {
+                    withAnimation(Self.tintTransitionAnimation) {
+                        boostWeight = targetBoostWeight
+                    }
+                } else {
+                    boostWeight = targetBoostWeight
+                }
+            }
+        }
+    }
+
+    private func activeValue(for animatedProgress: Double) -> Double {
+        guard isAnimatingRestore else {
+            return min(max(value, 0), maximumVolume)
+        }
+        let p = min(max(animatedProgress - Double(restoreStep - 1), 0), 1)
+        return min(max(restoreFrom + (restoreTo - restoreFrom) * p, 0), maximumVolume)
+    }
+
+    private func resolvedTint(boostWeight: Double) -> Color {
+        guard let boostTint else { return tint }
+        let weight = min(max(boostWeight, 0), 1)
+        if weight <= 0.001 { return tint }
+        if weight >= 0.999 { return boostTint }
+        if #available(macOS 15.0, *) {
+            return tint.mix(with: boostTint, by: weight, in: .perceptual)
+        } else {
+            let base = NSColor(tint).usingColorSpace(.sRGB)
+            let boost = NSColor(boostTint).usingColorSpace(.sRGB)
+            if let base, let boost, let blended = base.blended(withFraction: weight, of: boost) {
+                return Color(nsColor: blended)
+            }
+            return weight > 0.5 ? boostTint : tint
+        }
+    }
+
+    @ViewBuilder
+    private func slider(value: Binding<Double>, tint: Color) -> some View {
+        if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass, maximumVolume > 1 {
+            if layout == .controlPanel {
+                boostedSlider(value: value, tint: tint).labelsHidden()
+            } else {
+                boostedSlider(value: value, tint: tint)
+            }
+        } else {
+            Slider(value: value, in: 0...maximumVolume)
+                .labelsHidden()
+                .tint(tint)
+        }
     }
 
     @available(macOS 26.0, *)
-    private var boostedSlider: some View {
-        Slider(value: $value, in: 0...maximumVolume, label: { EmptyView() }, ticks: { SliderTick(1) })
+    private func boostedSlider(value: Binding<Double>, tint: Color) -> some View {
+        Slider(value: value, in: 0...maximumVolume, label: { EmptyView() }, ticks: { SliderTick(1) })
             .tint(tint)
+    }
+
+    /// Ends a glide the user cut short and parks `restoreProgress` at its
+    /// target, so the next glide starts from its own beginning.
+    private func cancelRestore() {
+        guard isAnimatingRestore else { return }
+        restoreAnimationID &+= 1
+        isAnimatingRestore = false
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            restoreProgress = Double(restoreStep)
+        }
+    }
+
+    private func animateRestore(from startValue: Double, targetBoostWeight: Double) {
+        let target = min(1.0, maximumVolume)
+        if isAnimatingRestore { return }
+        guard !reduceMotion, abs(startValue - target) > 0.005 else {
+            boostWeight = targetBoostWeight
+            return
+        }
+
+        restoreAnimationID &+= 1
+        let currentID = restoreAnimationID
+        restoreFrom = startValue
+        restoreTo = target
+        restoreStep += 1
+        isAnimatingRestore = true
+
+        withAnimation(Self.restoreAnimation, completionCriteria: .logicallyComplete) {
+            restoreProgress = Double(restoreStep)
+            boostWeight = targetBoostWeight
+        } completion: {
+            guard restoreAnimationID == currentID else { return }
+            isAnimatingRestore = false
+        }
     }
 }
 
@@ -3739,10 +3982,17 @@ struct MixVolumeRestoreControl: View {
     let onRestore: () -> Void
     @State private var isHovering = false
     @State private var isRevealedByTap = false
+    @State private var rotateTrigger = 0
+    /// Keeps the glyph up until its spin ends when the pointer leaves mid-spin.
+    @State private var isSpinning = false
     @FocusState private var isFocused
 
+    /// How long the glyph stays after a restore: the spin (about 0.3 s) plus
+    /// a pause, so it doesn't vanish the moment it stops.
+    private static let spinDuration = Duration.milliseconds(800)
+
     /// Keyboard focus reveals the glyph like hover does, so the action is visible.
-    private var showsRestore: Bool { isHovering || isRevealedByTap || isFocused }
+    private var showsRestore: Bool { isHovering || isRevealedByTap || isFocused || isSpinning }
 
     var body: some View {
         Button(action: activate) {
@@ -3750,21 +4000,26 @@ struct MixVolumeRestoreControl: View {
                 PercentageText(value: value)
                     .opacity(showsRestore ? 0 : 1)
 
-                Image(systemName: "arrow.clockwise")
-                    .font(.caption.weight(.semibold))
-                    .imageScale(.medium)
-                    .foregroundStyle(.secondary)
+                RestoreGlyph(rotateTrigger: rotateTrigger)
                     .opacity(showsRestore ? 1 : 0)
             }
-            .frame(width: OutputRowMetrics.trailingColumnWidth, alignment: .center)
+            .animation(.easeInOut(duration: 0.15), value: showsRestore)
+            .frame(width: OutputRowMetrics.trailingColumnWidth, height: 28, alignment: .center)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressHighlightButtonStyle())
         .focused($isFocused)
         .onHover { isHovering = $0 }
+        // A 28 pt target that lays out at 24 pt, so rows without a 28 pt
+        // disclosure arrow keep the height of the 24 pt app icon.
+        .padding(.vertical, -2)
         .task(id: isRevealedByTap) {
             guard isRevealedByTap, (try? await Task.sleep(for: .seconds(3))) != nil else { return }
             isRevealedByTap = false
+        }
+        .task(id: rotateTrigger) {
+            guard isSpinning, (try? await Task.sleep(for: Self.spinDuration)) != nil else { return }
+            isSpinning = false
         }
         .help(Self.restoreTitle)
         .accessibilityLabel(Text(Self.restoreTitle))
@@ -3780,7 +4035,31 @@ struct MixVolumeRestoreControl: View {
             return
         }
         isRevealedByTap = false
+        isSpinning = true
+        rotateTrigger &+= 1
         onRestore()
+    }
+
+    private struct RestoreGlyph: View {
+        let rotateTrigger: Int
+        @Environment(\.isButtonPressed) private var isPressed
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            let symbol = Image(systemName: "arrow.clockwise")
+                .font(.caption.weight(.semibold))
+                .imageScale(.medium)
+                .foregroundStyle(isPressed ? .primary : .secondary)
+
+            if #available(macOS 15.0, *) {
+                symbol
+                    .symbolEffect(.rotate.byLayer, options: .nonRepeating.speed(2.8), value: rotateTrigger)
+            } else {
+                symbol
+                    .rotationEffect(.degrees(Double(rotateTrigger) * 360))
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: rotateTrigger)
+            }
+        }
     }
 
     static var restoreTitle: String {
@@ -3865,16 +4144,26 @@ private struct PercentageText: View {
 /// inside the button and the padding is taken back outside, so layout and
 /// appearance stay those of `.plain`. A contentShape alone cannot do this:
 /// macOS clips a button's hit testing to its own frame.
-private struct TouchTargetButtonStyle: PrimitiveButtonStyle {
+///
+/// With `highlightsPress`, the label is not dimmed on press; instead
+/// `isButtonPressed` lets a `DisclosureChevron` or restore glyph brighten.
+struct TouchTargetButtonStyle: PrimitiveButtonStyle {
     var insets = EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
+    var highlightsPress = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Button(action: configuration.trigger) {
+        let button = Button(action: configuration.trigger) {
             configuration.label
                 .padding(insets)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        Group {
+            if highlightsPress {
+                button.buttonStyle(PressHighlightButtonStyle())
+            } else {
+                button.buttonStyle(.plain)
+            }
+        }
         .padding(EdgeInsets(top: -insets.top, leading: -insets.leading,
                             bottom: -insets.bottom, trailing: -insets.trailing))
     }

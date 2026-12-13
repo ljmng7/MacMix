@@ -23,15 +23,13 @@ struct AppAudioSectionHeader: View {
             HStack(spacing: 8) {
                 title.font(.subheadline.weight(.semibold))
                 Spacer(minLength: 4)
-                Image(systemName: isExpanded.wrappedValue ? "chevron.down" : "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                DisclosureChevron(isExpanded: isExpanded.wrappedValue)
                     .frame(width: 18, height: 18)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TouchTargetButtonStyle(insets: EdgeInsets(), highlightsPress: true))
         .accessibilityLabel(title)
         .accessibilityValue(isExpanded.wrappedValue ? Text("Expanded") : Text("Collapsed"))
     }
@@ -183,6 +181,7 @@ private struct RoutedOutputDeviceRow: View {
     let isSelected: Bool
     let hasAccess: Bool
     let onSelection: (Bool) -> Void
+    @State private var restoreAnimationTrigger = 0
     @AppStorage(ThemePreference.accentColor) private var accentColor: ThemeAccentColor = .system
 
     private var volume: Double? {
@@ -211,11 +210,13 @@ private struct RoutedOutputDeviceRow: View {
                 guard canAdjust else { return }
                 audioModel.routedDeviceVolumes.setVolume(value, device: device)
             }), maximumVolume: 1, layout: layout,
-               tint: accentColor.resolvedColor(hasStudioAccess: hasAccess))
+               tint: accentColor.resolvedColor(hasStudioAccess: hasAccess),
+               restoreAnimationTrigger: restoreAnimationTrigger)
                 .disabled(!canAdjust)
                 .accessibilityLabel(Text(device.name))
             MixVolumeRestoreControl(value: volume ?? 0) {
                 guard canAdjust else { return }
+                restoreAnimationTrigger &+= 1
                 audioModel.routedDeviceVolumes.setVolume(1, device: device)
             }
             .disabled(!canAdjust)

@@ -980,13 +980,11 @@ private struct SceneDeviceRow: View {
                                     selection?.controlsExpanded = !(selection?.controlsExpanded ?? false)
                                 }
                             } label: {
-                                Image(systemName: selection?.controlsExpanded == true ? "chevron.down" : "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
+                                DisclosureChevron(isExpanded: selection?.controlsExpanded == true)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TouchTargetButtonStyle(insets: EdgeInsets(), highlightsPress: true))
                             .accessibilityLabel(Text(device.name))
                             .accessibilityValue(selection?.controlsExpanded == true ? Text("Expanded") : Text("Collapsed"))
                         } else {
