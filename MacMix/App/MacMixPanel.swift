@@ -554,6 +554,7 @@ private struct ControlPanelSidebar: View {
         .listStyle(.sidebar)
         .toolbar(removing: .sidebarToggle)
         .navigationSplitViewColumnWidth(ControlPanelLayout.sidebarWidth)
+        .background(FixedSidebarLock())
     }
 
     private func row(for item: ControlPanelPage) -> some View {
