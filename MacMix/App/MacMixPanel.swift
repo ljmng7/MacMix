@@ -1966,6 +1966,7 @@ private struct AdvancedSettingsSection: View {
                 SystemVolumePanelModePicker(
                     selection: $systemVolumeTakeover.panelMode
                 )
+                .controlPanelFormContinuesRowAbove()
 
                 if !systemVolumeTakeover.hasAccessibilityPermission {
                     AccessibilityPermissionRow(
@@ -2045,48 +2046,35 @@ private struct SystemVolumePanelModeOption: View {
     let isSelected: Bool
     let action: () -> Void
 
+    private static let ringWidth: CGFloat = 3
+    private static let ringGap: CGFloat = 1
+
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 9) {
-                GeometryReader { proxy in
-                    Image(decorative: mode.previewImageName)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(
-                            width: proxy.size.width,
-                            height: proxy.size.height,
-                            alignment: .top
-                        )
-                }
-                .frame(width: 72, height: 96)
-                .clipShape(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(
-                            Color(nsColor: .separatorColor).opacity(0.55),
-                            lineWidth: 1
-                        )
-                }
+            VStack(spacing: 8) {
+                // Like the Appearance previews: the selected one has an accent ring
+                // around it and a bold title.
+                SystemVolumePanelModePreview(mode: mode)
+                    .overlay {
+                        if isSelected {
+                            let inset = Self.ringWidth + Self.ringGap
+                            RoundedRectangle(cornerRadius: 8 + inset, style: .continuous)
+                                .strokeBorder(.tint, lineWidth: Self.ringWidth)
+                                .padding(-inset)
+                        }
+                    }
 
                 Text(mode.title)
-                    .font(.subheadline.weight(.medium))
+                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
                     .lineLimit(1)
-
-                Image(
-                    systemName: isSelected
-                        ? "checkmark.circle.fill"
-                        : "circle"
-                )
-                .font(.title2)
-                .foregroundStyle(isSelected ? .green : .secondary)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(mode.title))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityValue(
             isSelected
                 ? Text("Selected", comment: "Accessibility value for the selected temporary panel mode.")
@@ -2119,17 +2107,6 @@ private struct AccessibilityPermissionRow: View {
 }
 
 private extension SystemVolumePanelMode {
-    var previewImageName: String {
-        switch self {
-        case .systemVolume:
-            "SystemVolumeOnlyPreview"
-        case .outputPanel:
-            "OutputPanelPreview"
-        case .fullPanel:
-            "FullPanelPreview"
-        }
-    }
-
     var title: LocalizedStringResource {
         switch self {
         case .systemVolume:

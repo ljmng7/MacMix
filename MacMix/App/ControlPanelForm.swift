@@ -115,9 +115,10 @@ private struct ControlPanelSectionRows: _VariadicView_MultiViewRoot {
     func body(children: _VariadicView.Children) -> some View {
         if !children.isEmpty {
             VStack(spacing: 0) {
-                ForEach(children) { child in
+                ForEach(Array(children.enumerated()), id: \.element.id) { index, child in
                     child.modifier(ControlPanelFormRow())
-                    if child.id != children.last?.id {
+                    if index + 1 < children.count,
+                       !children[index + 1][ControlPanelFormRowHidesSeparatorAbove.self] {
                         Divider()
                             .padding(.horizontal, ControlPanelFormMetrics.contentInset)
                     }
@@ -199,6 +200,19 @@ private struct ControlPanelFormLabelStack: _VariadicView_MultiViewRoot {
                 }
             }
         }
+    }
+}
+
+/// Whether the row continues the one above it, without a separator between them.
+private struct ControlPanelFormRowHidesSeparatorAbove: _ViewTraitKey {
+    static let defaultValue = false
+}
+
+extension View {
+    /// Joins a `ControlPanelForm` row to the row above it, as content that the
+    /// toggle above reveals, without a separator between them.
+    func controlPanelFormContinuesRowAbove() -> some View {
+        _trait(ControlPanelFormRowHidesSeparatorAbove.self, true)
     }
 }
 
