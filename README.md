@@ -87,9 +87,9 @@ The download on the Releases page is **Distribution**: the official build of the
 | Output, AirPlay and input device switching | ✅ | ✅ | ✅ |
 | 200% per-app boost | ✅ | ✅ | ✅ |
 | Feedback reports with anonymized diagnostic logs | ✅ | ✅ | ✅ |
+| **Pro Control** — Bluetooth battery levels, Listening Mode and Spatial Audio | ✅ | ✅ | ✅ |
 | **Custom EQ** per app, with saved presets | ✅ | — | ✅ |
 | **Multi-Device Output** — one app on several devices, each with its own volume | ✅ | — | ✅ |
-| **Pro Control** — Bluetooth battery levels, Listening Mode and Spatial Audio | ✅ | — | ✅ |
 | **Now Playing** — view and control the current media | ✅ | — | ✅ |
 | **Scene Presets** — save devices and app volumes, switch in one click | ✅ | — | ✅ |
 | **System Volume Controls** — take over the volume keys for smoother control | ✅ | — | ✅ |
@@ -98,7 +98,7 @@ The download on the Releases page is **Distribution**: the official build of the
 | **Personalization** — custom themes | ✅ | — | ✅ |
 | Signed and notarized by the developer | — | ✅ | ✅ |
 | Automatic updates | — | ✅ | ✅ |
-| **Beta Early Access** — try new features first | — | — | ✅ |
+| **Beta Early Access** — try new features first | — | ✅ | ✅ |
 
 > [!NOTE]
 > Only the parts that exist solely for Distribution are kept private: license activation, the purchase flow, onboarding and the updater. None of them is needed to build or run MacMix, and builds from this repository contain none of them.

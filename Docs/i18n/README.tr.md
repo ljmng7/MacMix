@@ -87,9 +87,9 @@ Releases sayfasındaki indirme **Distribution**’dır: aynı uygulamanın resm�
 | Çıkış, AirPlay ve giriş aygıtı değiştirme | ✅ | ✅ | ✅ |
 | Uygulama başına %200 yükseltme | ✅ | ✅ | ✅ |
 | Anonimleştirilmiş tanılama kayıtlarıyla geri bildirim | ✅ | ✅ | ✅ |
+| **Pro Denetimler** — Bluetooth aygıt pil düzeyleri, Dinleme Modu ve Uzamsal Ses | ✅ | ✅ | ✅ |
 | **Özel EQ** — her uygulamanın sesini ayarlayın ve ön ayar olarak kaydedin | ✅ | — | ✅ |
 | **Çoklu Cihaz Çıkışı** — bir uygulamayı aynı anda birden çok aygıtta çalın, her aygıtın kendi ses düzeyiyle | ✅ | — | ✅ |
-| **Pro Denetimler** — Bluetooth aygıt pil düzeyleri, Dinleme Modu ve Uzamsal Ses | ✅ | — | ✅ |
 | **Şu An Çalınan** — çalan medyayı görüntüleyin ve denetleyin | ✅ | — | ✅ |
 | **Sahne Ön Ayarları** — aygıtları ve uygulama ses düzeylerini kaydedin, tek tıkla geçin | ✅ | — | ✅ |
 | **Sistem Ses Düzeyi Denetimleri** — daha akıcı denetim için ses tuşlarını devralın | ✅ | — | ✅ |
@@ -98,7 +98,7 @@ Releases sayfasındaki indirme **Distribution**’dır: aynı uygulamanın resm�
 | **Kişiselleştirme** — özel temalar | ✅ | — | ✅ |
 | Geliştirici tarafından imzalı ve onaylı | — | ✅ | ✅ |
 | Otomatik güncellemeler | — | ✅ | ✅ |
-| **Beta Sürümlere Erken Erişim** — yeni özellikleri ilk siz deneyin | — | — | ✅ |
+| **Beta Sürümlere Erken Erişim** — yeni özellikleri ilk siz deneyin | — | ✅ | ✅ |
 
 > [!NOTE]
 > Yalnızca Distribution için var olan parçalar gizli tutulur: lisans etkinleştirme, satın alma akışı, karşılama ekranı ve güncelleyici. Hiçbiri MacMix’i derlemek veya çalıştırmak için gerekmez ve bu depodan yapılan derlemeler bunların hiçbirini içermez.

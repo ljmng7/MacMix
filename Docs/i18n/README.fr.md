@@ -87,9 +87,9 @@ Le téléchargement de la page Releases est **Distribution** : la version offici
 | Choix des appareils de sortie, AirPlay et d’entrée | ✅ | ✅ | ✅ |
 | Amplification à 200 % par app | ✅ | ✅ | ✅ |
 | Rapports de feedback avec journaux de diagnostic anonymisés | ✅ | ✅ | ✅ |
+| **Contrôles Pro** — niveau de batterie des appareils Bluetooth, mode d’écoute et audio spatial | ✅ | ✅ | ✅ |
 | **Égaliseur personnalisé** — réglez le son de chaque app et enregistrez vos préréglages | ✅ | — | ✅ |
 | **Sortie multi-appareils** — une app sur plusieurs appareils à la fois, chacun avec son propre volume | ✅ | — | ✅ |
-| **Contrôles Pro** — niveau de batterie des appareils Bluetooth, mode d’écoute et audio spatial | ✅ | — | ✅ |
 | **À l’écoute** — affichez et contrôlez le média en cours | ✅ | — | ✅ |
 | **Préréglages de scènes** — enregistrez appareils et volumes des apps, changez en un clic | ✅ | — | ✅ |
 | **Commandes du volume système** — prenez en charge les touches de volume pour un réglage plus fluide | ✅ | — | ✅ |
@@ -98,7 +98,7 @@ Le téléchargement de la page Releases est **Distribution** : la version offici
 | **Personnalisation** — thèmes personnalisés | ✅ | — | ✅ |
 | Signée et notarisée par le développeur | — | ✅ | ✅ |
 | Mises à jour automatiques | — | ✅ | ✅ |
-| **Accès anticipé aux bêtas** — essayez les nouveautés en premier | — | — | ✅ |
+| **Accès anticipé aux bêtas** — essayez les nouveautés en premier | — | ✅ | ✅ |
 
 > [!NOTE]
 > Seules les parties qui n’existent que pour Distribution restent privées : l’activation des licences, le parcours d’achat, la présentation de bienvenue et le système de mise à jour. Aucune n’est nécessaire pour compiler ou exécuter MacMix, et les versions compilées depuis ce dépôt n’en contiennent aucune.

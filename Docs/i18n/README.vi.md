@@ -87,9 +87,9 @@ Bản tải xuống trên trang Releases là **Distribution**: bản build chín
 | Chuyển thiết bị đầu ra, AirPlay và đầu vào | ✅ | ✅ | ✅ |
 | Tăng âm lượng ứng dụng tới 200% | ✅ | ✅ | ✅ |
 | Gửi phản hồi kèm nhật ký chẩn đoán ẩn danh | ✅ | ✅ | ✅ |
+| **Điều khiển Pro** — mức pin thiết bị Bluetooth, Chế độ nghe và Âm thanh không gian | ✅ | ✅ | ✅ |
 | **EQ tùy chỉnh** — tinh chỉnh âm thanh từng ứng dụng và lưu cài đặt sẵn | ✅ | — | ✅ |
 | **Đầu ra nhiều thiết bị** — một ứng dụng phát trên nhiều thiết bị cùng lúc, mỗi thiết bị có âm lượng riêng | ✅ | — | ✅ |
-| **Điều khiển Pro** — mức pin thiết bị Bluetooth, Chế độ nghe và Âm thanh không gian | ✅ | — | ✅ |
 | **Đang phát** — xem và điều khiển nội dung đang phát | ✅ | — | ✅ |
 | **Cài đặt sẵn cảnh** — lưu thiết bị và âm lượng ứng dụng, chuyển đổi bằng một cú nhấp | ✅ | — | ✅ |
 | **Điều khiển âm lượng hệ thống** — tiếp quản phím âm lượng để điều chỉnh mượt hơn | ✅ | — | ✅ |
@@ -98,7 +98,7 @@ Bản tải xuống trên trang Releases là **Distribution**: bản build chín
 | **Cá nhân hóa** — chủ đề tùy chỉnh | ✅ | — | ✅ |
 | Được nhà phát triển ký và công chứng | — | ✅ | ✅ |
 | Tự động cập nhật | — | ✅ | ✅ |
-| **Trải nghiệm sớm bản Beta** — dùng thử tính năng mới trước tiên | — | — | ✅ |
+| **Trải nghiệm sớm bản Beta** — dùng thử tính năng mới trước tiên | — | ✅ | ✅ |
 
 > [!NOTE]
 > Chỉ những phần tồn tại riêng cho Distribution mới được giữ kín: kích hoạt giấy phép, quy trình mua, màn hình giới thiệu và trình cập nhật. Không phần nào trong số đó cần thiết để build hay chạy MacMix, và các bản build từ kho mã này không chứa phần nào.

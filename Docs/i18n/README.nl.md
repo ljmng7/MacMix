@@ -87,9 +87,9 @@ De download op de Releases-pagina is **Distribution**: de officiële build van d
 | Wisselen van uitvoer-, AirPlay- en invoerapparaten | ✅ | ✅ | ✅ |
 | 200% versterking per app | ✅ | ✅ | ✅ |
 | Feedback met geanonimiseerde diagnoselogboeken | ✅ | ✅ | ✅ |
+| **Pro-bediening** — batterijniveau van Bluetooth-apparaten, luistermodus en ruimtelijke audio | ✅ | ✅ | ✅ |
 | **Aangepaste EQ** — stem het geluid van elke app af en bewaar je voorinstellingen | ✅ | — | ✅ |
 | **Uitvoer naar meerdere apparaten** — één app op meerdere apparaten tegelijk, elk met een eigen volume | ✅ | — | ✅ |
-| **Pro-bediening** — batterijniveau van Bluetooth-apparaten, luistermodus en ruimtelijke audio | ✅ | — | ✅ |
 | **Speelt nu** — bekijk en bedien wat er nu speelt | ✅ | — | ✅ |
 | **Scènevoorinstellingen** — bewaar apparaten en app-volumes en wissel met één klik | ✅ | — | ✅ |
 | **Systeemvolume regelen** — neem de volumetoetsen over voor soepelere regeling | ✅ | — | ✅ |
@@ -98,7 +98,7 @@ De download op de Releases-pagina is **Distribution**: de officiële build van d
 | **Personalisatie** — eigen thema’s | ✅ | — | ✅ |
 | Ondertekend en genotariseerd door de ontwikkelaar | — | ✅ | ✅ |
 | Automatische updates | — | ✅ | ✅ |
-| **Vroege toegang tot bèta’s** — probeer nieuwe functies als eerste | — | — | ✅ |
+| **Vroege toegang tot bèta’s** — probeer nieuwe functies als eerste | — | ✅ | ✅ |
 
 > [!NOTE]
 > Alleen de onderdelen die uitsluitend voor Distribution bestaan blijven privé: licentieactivering, het aankoopproces, de introductie en de updater. Geen daarvan is nodig om MacMix te bouwen of uit te voeren, en builds uit deze repository bevatten er geen van.

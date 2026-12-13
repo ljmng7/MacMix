@@ -1941,13 +1941,19 @@ private struct ControlPanelSettingsPage: View {
                 OpenAtLoginToggle()
                 ShowInMenuBarToggle(menuBarVisibility: menuBarVisibility)
                 MixVolumeBoostToggle(audioModel: audioModel)
+                Toggle(isOn: $showsAccessoryDetails) {
+                    Text(
+                        "Show Battery, Listening Mode, and Spatial Audio",
+                        comment: "Settings toggle that controls whether output device rows show battery status and expandable listening mode and Spatial Audio controls."
+                    )
+                }
+                .toggleStyle(.controlPanelFormRow)
             } header: {
                 Text("General")
             }
 
             AdvancedSettingsSection(
                 audioModel: audioModel,
-                showsAccessoryDetails: $showsAccessoryDetails,
                 inputDeviceLock: inputDeviceLock,
                 systemVolumeTakeover: systemVolumeTakeover
             )
@@ -1966,7 +1972,6 @@ private struct ControlPanelSettingsPage: View {
 
 private struct AdvancedSettingsSection: View {
     let audioModel: AudioModel
-    @Binding var showsAccessoryDetails: Bool
     let inputDeviceLock: InputDeviceLockController
     let systemVolumeTakeover: SystemVolumeTakeoverModel
 
@@ -1975,14 +1980,6 @@ private struct AdvancedSettingsSection: View {
         @Bindable var systemVolumeTakeover = systemVolumeTakeover
 
         ControlPanelSection {
-            Toggle(isOn: $showsAccessoryDetails) {
-                Text(
-                    "Show Battery, Listening Mode, and Spatial Audio",
-                    comment: "Settings toggle that controls whether output device rows show battery status and expandable listening mode and Spatial Audio controls."
-                )
-            }
-            .toggleStyle(.controlPanelFormRow)
-
             CustomEqualizerSettingsToggle(audioModel: audioModel)
             MultiOutputSettingsToggle(audioModel: audioModel)
             ControlCenterConnectionToggle()
@@ -2867,7 +2864,6 @@ struct AirPlayReceiverRow: View {
     var onConnect: () -> Void = {}
     @State private var picker = AirPlayRoutePickerController()
     @State private var isConnecting = false
-    @Environment(\.hasStudioAccess) private var hasStudioAccess
     @Environment(\.isEnabled) private var isEnabled
     @AppStorage(AccessoryDetailsVisibilityPreference.showsAccessoryDetails) private var showsAccessoryDetails = true
 
@@ -2904,7 +2900,7 @@ struct AirPlayReceiverRow: View {
                         }
                 }
 
-                if hasStudioAccess, showsAccessoryDetails, reservesAccessoryControlSpace {
+                if showsAccessoryDetails, reservesAccessoryControlSpace {
                     Color.clear
                         .frame(width: 18, height: 28)
                         .accessibilityHidden(true)
@@ -3119,7 +3115,6 @@ private struct AudioDeviceRow: View {
     let onSelect: (AudioDevice) -> Void
     var onSetListeningMode: ((ListeningMode, AudioDevice) -> Void)? = nil
     var onSetSpatialAudioMode: ((SpatialAudioMode, AudioDevice) -> Void)? = nil
-    @Environment(\.hasStudioAccess) private var hasStudioAccess
     @AppStorage(AccessoryDetailsVisibilityPreference.showsAccessoryDetails) private var showsAccessoryDetails = true
     @AppStorage private var isAccessoryControlsExpanded: Bool
 
@@ -3165,8 +3160,7 @@ private struct AudioDeviceRow: View {
                                 .font(.body.weight(.medium))
                                 .lineLimit(1)
 
-                            if hasStudioAccess,
-                               showsAccessoryDetails,
+                            if showsAccessoryDetails,
                                let battery,
                                battery.hasValue {
                                 DeviceBatterySummary(
@@ -3189,8 +3183,7 @@ private struct AudioDeviceRow: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(device.isCurrent ? .isSelected : [])
 
-                if hasStudioAccess,
-                   showsAccessoryDetails,
+                if showsAccessoryDetails,
                    reservesAccessoryControlSpace {
                     accessoryDisclosureButton
                         .frame(width: 18, height: 28)
@@ -3198,7 +3191,7 @@ private struct AudioDeviceRow: View {
             }
             .panelRevealRow()
 
-            PanelReveal(isExpanded: hasStudioAccess && showsAccessoryDetails && isAccessoryControlsExpanded
+            PanelReveal(isExpanded: showsAccessoryDetails && isAccessoryControlsExpanded
                             && accessoryControls != nil, spacing: 10) {
                 if let accessoryControls {
                     AudioAccessoryControlsPanel(

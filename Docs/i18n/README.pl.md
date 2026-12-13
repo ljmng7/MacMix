@@ -87,9 +87,9 @@ Do pobrania na stronie Releases jest **Distribution**: oficjalna kompilacja tej 
 | Przełączanie urządzeń wyjściowych, AirPlay i wejściowych | ✅ | ✅ | ✅ |
 | Wzmocnienie aplikacji do 200% | ✅ | ✅ | ✅ |
 | Zgłoszenia z anonimowymi dziennikami diagnostycznymi | ✅ | ✅ | ✅ |
+| **Sterowanie Pro** — poziom baterii urządzeń Bluetooth, tryb słuchania i dźwięk przestrzenny | ✅ | ✅ | ✅ |
 | **Własny EQ** — dostrój dźwięk każdej aplikacji i zapisuj własne ustawienia | ✅ | — | ✅ |
 | **Wyjście na wiele urządzeń** — jedna aplikacja na kilku urządzeniach naraz, każde z własną głośnością | ✅ | — | ✅ |
-| **Sterowanie Pro** — poziom baterii urządzeń Bluetooth, tryb słuchania i dźwięk przestrzenny | ✅ | — | ✅ |
 | **Teraz odtwarzane** — podgląd i sterowanie bieżącym odtwarzaniem | ✅ | — | ✅ |
 | **Ustawienia scen** — zapisuj urządzenia i głośność aplikacji, przełączaj jednym kliknięciem | ✅ | — | ✅ |
 | **Sterowanie głośnością systemu** — przejmij klawisze głośności dla płynniejszej regulacji | ✅ | — | ✅ |
@@ -98,7 +98,7 @@ Do pobrania na stronie Releases jest **Distribution**: oficjalna kompilacja tej 
 | **Personalizacja** — własne motywy | ✅ | — | ✅ |
 | Podpisana i poświadczona przez dewelopera | — | ✅ | ✅ |
 | Automatyczne aktualizacje | — | ✅ | ✅ |
-| **Wczesny dostęp do wersji beta** — wypróbuj nowości jako pierwszy | — | — | ✅ |
+| **Wczesny dostęp do wersji beta** — wypróbuj nowości jako pierwszy | — | ✅ | ✅ |
 
 > [!NOTE]
 > Prywatne pozostają tylko elementy istniejące wyłącznie na potrzeby Distribution: aktywacja licencji, proces zakupu, ekran powitalny i mechanizm aktualizacji. Żaden z nich nie jest potrzebny do zbudowania ani uruchomienia MacMix, a kompilacje z tego repozytorium ich nie zawierają.

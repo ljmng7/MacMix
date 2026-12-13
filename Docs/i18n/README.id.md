@@ -87,9 +87,9 @@ Unduhan di halaman Releases adalah **Distribution**: build resmi dari app yang s
 | Peralihan perangkat output, AirPlay, dan input | ✅ | ✅ | ✅ |
 | Penguatan 200% per app | ✅ | ✅ | ✅ |
 | Laporan masukan dengan log diagnostik anonim | ✅ | ✅ | ✅ |
+| **Kontrol Pro** — level baterai perangkat Bluetooth, Mode Mendengarkan, dan Audio Spasial | ✅ | ✅ | ✅ |
 | **EQ Kustom** — setel suara setiap app dan simpan preset Anda | ✅ | — | ✅ |
 | **Output Multi-Perangkat** — satu app di beberapa perangkat sekaligus, masing-masing dengan volumenya sendiri | ✅ | — | ✅ |
-| **Kontrol Pro** — level baterai perangkat Bluetooth, Mode Mendengarkan, dan Audio Spasial | ✅ | — | ✅ |
 | **Sedang Diputar** — lihat dan kontrol media yang sedang diputar | ✅ | — | ✅ |
 | **Preset Adegan** — simpan perangkat dan volume app, lalu beralih dengan satu klik | ✅ | — | ✅ |
 | **Kontrol Volume Sistem** — ambil alih tombol volume untuk kontrol yang lebih halus | ✅ | — | ✅ |
@@ -98,7 +98,7 @@ Unduhan di halaman Releases adalah **Distribution**: build resmi dari app yang s
 | **Personalisasi** — tema kustom | ✅ | — | ✅ |
 | Ditandatangani dan dinotarisasi oleh pengembang | — | ✅ | ✅ |
 | Pembaruan otomatis | — | ✅ | ✅ |
-| **Akses Awal Beta** — coba fitur baru lebih dulu | — | — | ✅ |
+| **Akses Awal Beta** — coba fitur baru lebih dulu | — | ✅ | ✅ |
 
 > [!NOTE]
 > Hanya bagian yang ada khusus untuk Distribution yang tetap privat: aktivasi lisensi, alur pembelian, pengenalan awal, dan pembaru. Tidak satu pun diperlukan untuk membangun atau menjalankan MacMix, dan build dari repositori ini tidak berisi satu pun di antaranya.

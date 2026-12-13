@@ -87,9 +87,9 @@ La descarga de la página Releases es **Distribution**: la compilación oficial 
 | Cambio de dispositivos de salida, AirPlay y entrada | ✅ | ✅ | ✅ |
 | Amplificación al 200 % por app | ✅ | ✅ | ✅ |
 | Informes de comentarios con registros de diagnóstico anónimos | ✅ | ✅ | ✅ |
+| **Controles Pro** — batería de los dispositivos Bluetooth, modo de escucha y audio espacial | ✅ | ✅ | ✅ |
 | **EQ personalizado** — ajusta el sonido de cada app y guarda tus preajustes | ✅ | — | ✅ |
 | **Salida a varios dispositivos** — una app en varios dispositivos a la vez, cada uno con su propio volumen | ✅ | — | ✅ |
-| **Controles Pro** — batería de los dispositivos Bluetooth, modo de escucha y audio espacial | ✅ | — | ✅ |
 | **En reproducción** — consulta y controla lo que está sonando | ✅ | — | ✅ |
 | **Preajustes de escena** — guarda dispositivos y volúmenes de apps y cambia con un clic | ✅ | — | ✅ |
 | **Controles de volumen del sistema** — toma el control de las teclas de volumen para un ajuste más suave | ✅ | — | ✅ |
@@ -98,7 +98,7 @@ La descarga de la página Releases es **Distribution**: la compilación oficial 
 | **Personalización** — temas personalizados | ✅ | — | ✅ |
 | Firmada y notarizada por el desarrollador | — | ✅ | ✅ |
 | Actualizaciones automáticas | — | ✅ | ✅ |
-| **Acceso anticipado a las betas** — prueba las novedades antes que nadie | — | — | ✅ |
+| **Acceso anticipado a las betas** — prueba las novedades antes que nadie | — | ✅ | ✅ |
 
 > [!NOTE]
 > Solo se mantienen privadas las partes que existen únicamente para Distribution: la activación de licencias, el proceso de compra, la introducción inicial y el actualizador. Ninguna de ellas es necesaria para compilar o ejecutar MacMix, y las compilaciones de este repositorio no incluyen ninguna.

@@ -87,9 +87,9 @@ Der Download auf der Releases-Seite ist **Distribution**: der offizielle Build d
 | Wechsel von Ausgabe-, AirPlay- und Eingabegeräten | ✅ | ✅ | ✅ |
 | 200 % Verstärkung pro App | ✅ | ✅ | ✅ |
 | Feedback mit anonymisierten Diagnoseprotokollen | ✅ | ✅ | ✅ |
+| **Pro-Steuerung** — Akkustand von Bluetooth-Geräten, Hörmodus und 3D-Audio | ✅ | ✅ | ✅ |
 | **Eigener EQ** — Klang jeder App anpassen und als Voreinstellung sichern | ✅ | — | ✅ |
 | **Ausgabe auf mehrere Geräte** — eine App auf mehreren Geräten gleichzeitig, jedes mit eigener Lautstärke | ✅ | — | ✅ |
-| **Pro-Steuerung** — Akkustand von Bluetooth-Geräten, Hörmodus und 3D-Audio | ✅ | — | ✅ |
 | **Aktuelle Wiedergabe** — laufende Medien sehen und steuern | ✅ | — | ✅ |
 | **Szenenvoreinstellungen** — Geräte und App-Lautstärken sichern und mit einem Klick wechseln | ✅ | — | ✅ |
 | **Systemlautstärkeregelung** — Lautstärketasten übernehmen für eine feinere Regelung | ✅ | — | ✅ |
@@ -98,7 +98,7 @@ Der Download auf der Releases-Seite ist **Distribution**: der offizielle Build d
 | **Personalisierung** — eigene Designs | ✅ | — | ✅ |
 | Vom Entwickler signiert und notarisiert | — | ✅ | ✅ |
 | Automatische Updates | — | ✅ | ✅ |
-| **Frühzugang zu Betaversionen** — neue Funktionen zuerst ausprobieren | — | — | ✅ |
+| **Frühzugang zu Betaversionen** — neue Funktionen zuerst ausprobieren | — | ✅ | ✅ |
 
 > [!NOTE]
 > Privat bleiben nur die Teile, die ausschließlich für Distribution existieren: Lizenzaktivierung, Kaufablauf, Einführung und Updater. Keiner davon wird zum Bauen oder Ausführen von MacMix benötigt, und Builds aus diesem Repository enthalten keinen davon.
