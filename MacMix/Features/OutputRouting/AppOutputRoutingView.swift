@@ -182,7 +182,7 @@ private struct RoutedOutputDeviceRow: View {
     let hasAccess: Bool
     let onSelection: (Bool) -> Void
     @State private var restoreAnimationTrigger = 0
-    @AppStorage(ThemePreference.accentColor) private var accentColor: ThemeAccentColor = .system
+    @ThemeAccentStorage private var accentColor
 
     private var volume: Double? {
         audioModel.currentOutputDevice?.uid == device.uid

@@ -134,7 +134,7 @@ struct MenuBarPanelContent: View {
     let audioModel: AudioModel
     let nowPlayingModel: NowPlayingModel
     let hasStudioAccess: Bool
-    @AppStorage(ThemePreference.accentColor) private var accentColor: ThemeAccentColor = .system
+    @ThemeAccentStorage private var accentColor
 
     var body: some View {
         Group {
@@ -356,7 +356,7 @@ struct MacMixControlPanel: View {
     let hasStudioAccess: Bool
     let inputDeviceLock: InputDeviceLockController
     let systemVolumeTakeover: SystemVolumeTakeoverModel
-    @AppStorage(ThemePreference.accentColor) private var accentColor: ThemeAccentColor = .system
+    @ThemeAccentStorage private var accentColor
     @State private var searchText = ""
 
     private var resolvedAccentColor: Color {
@@ -381,7 +381,8 @@ struct MacMixControlPanel: View {
                 audioModel: audioModel,
                 systemAudioPermissionStatus: systemAudioPermissionStatus,
                 menuBarVisibility: menuBarVisibility,
-                accentColor: $accentColor,
+                accentColor: _accentColor.selectionBinding,
+                customAccentColorHex: _accentColor.customColorHexBinding,
                 hasStudioAccess: hasStudioAccess,
                 inputDeviceLock: inputDeviceLock,
                 systemVolumeTakeover: systemVolumeTakeover
@@ -417,6 +418,14 @@ struct MacMixControlPanel: View {
             )
         ) { _ in
             systemVolumeTakeover.refreshAccessibilityPermission()
+        }
+        .onChange(of: hasStudioAccess) { _, hasAccess in
+            if !hasAccess {
+                ThemeCustomColorCommitter.shared.cancelPending()
+            }
+        }
+        .onDisappear {
+            ThemeCustomColorCommitter.shared.flushPending()
         }
     }
 }
@@ -966,6 +975,7 @@ private struct ControlPanelDetail: View {
     let systemAudioPermissionStatus: SystemAudioPermissionStatusModel
     let menuBarVisibility: MenuBarVisibilityModel
     @Binding var accentColor: ThemeAccentColor
+    @Binding var customAccentColorHex: String
     let hasStudioAccess: Bool
     let inputDeviceLock: InputDeviceLockController
     let systemVolumeTakeover: SystemVolumeTakeoverModel
@@ -985,6 +995,7 @@ private struct ControlPanelDetail: View {
             case .personalization:
                 ControlPanelPersonalizationPage(
                     accentColor: $accentColor,
+                    customAccentColorHex: $customAccentColorHex,
                     hasStudioAccess: hasStudioAccess
                 )
             case .settings:
@@ -1857,13 +1868,17 @@ private struct ControlPanelVolumeRow<Control: View>: View {
 
 private struct ControlPanelPersonalizationPage: View {
     @Binding var accentColor: ThemeAccentColor
+    @Binding var customAccentColorHex: String
     let hasStudioAccess: Bool
     @AppStorage(PanelVisibilityPreference.showsNowPlaying) private var showsNowPlayingInPanel = true
 
     var body: some View {
         Form {
             Section {
-                ThemeColorPicker(selection: $accentColor)
+                ThemeColorPicker(
+                    selection: $accentColor,
+                    customColorHex: $customAccentColorHex
+                )
             } header: {
                 StudioRequirementHeader(title: "Appearance")
             }
@@ -2153,62 +2168,194 @@ private extension SystemVolumePanelMode {
 }
 
 private struct ThemeColorPicker: View {
+    private static let swatchColumnWidth: CGFloat = 36
+    private static let swatchCircleDiameter: CGFloat = 22
+
     @Binding var selection: ThemeAccentColor
+    @Binding var customColorHex: String
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var hoveredColor: ThemeAccentColor?
+    @State private var showsCustomColorPopover = false
+    @State private var popoverInitialColor = CustomThemeAccentColor(nsColor: .controlAccentColor)
+        ?? CustomThemeAccentColor(red: 0, green: 0.478431, blue: 1)
+
+    private var displayedLabelColor: ThemeAccentColor {
+        isEnabled ? (hoveredColor ?? selection) : selection
+    }
+
+    private var customColor: Color {
+        ThemeAccentColor.customColor(forHex: customColorHex)
+    }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(alignment: .top, spacing: 12) {
             Text("Theme Color")
 
-            Spacer(minLength: 24)
+            Spacer(minLength: 12)
 
-            HStack(spacing: 4) {
+            HStack(spacing: 0) {
                 ForEach(ThemeAccentColor.allCases) { accentColor in
                     ThemeColorSwatch(
                         accentColor: accentColor,
-                        isSelected: selection == accentColor
+                        ringColor: accentColor == .custom ? customColor : accentColor.color,
+                        columnWidth: Self.swatchColumnWidth,
+                        circleDiameter: Self.swatchCircleDiameter,
+                        isSelected: selection == accentColor,
+                        showsLabel: displayedLabelColor == accentColor,
+                        showsPopover: accentColor == .custom ? $showsCustomColorPopover : nil,
+                        popoverInitialColor: popoverInitialColor
                     ) {
-                        selection = accentColor
+                        selectAccentColor(accentColor)
                     }
                 }
             }
+            .onContinuousHover(coordinateSpace: .local) { phase in
+                handleContinuousHover(phase)
+            }
+        }
+        .onChange(of: isEnabled) { _, enabled in
+            if !enabled {
+                hoveredColor = nil
+                showsCustomColorPopover = false
+                ThemeCustomColorCommitter.shared.cancelPending()
+            }
+        }
+        .onDisappear {
+            hoveredColor = nil
+            showsCustomColorPopover = false
+        }
+    }
+
+    private func selectAccentColor(_ accentColor: ThemeAccentColor) {
+        if accentColor == .custom {
+            popoverInitialColor = resolvedInitialCustomColor()
+            showsCustomColorPopover = true
+        } else {
+            showsCustomColorPopover = false
+            ThemeCustomColorCommitter.shared.cancelPending()
+            selection = accentColor
+        }
+    }
+
+    private func resolvedInitialCustomColor() -> CustomThemeAccentColor {
+        if selection == .custom,
+           let stored = CustomThemeAccentColor(hex: customColorHex) {
+            return stored
+        }
+        return CustomThemeAccentColor(nsColor: selection.nsColor)
+            ?? CustomThemeAccentColor(nsColor: .controlAccentColor)
+            ?? CustomThemeAccentColor(red: 0, green: 0.478431, blue: 1)
+    }
+
+    private func handleContinuousHover(_ phase: HoverPhase) {
+        guard isEnabled else {
+            hoveredColor = nil
+            return
+        }
+
+        switch phase {
+        case .active(let location):
+            guard location.y >= 0, location.y <= Self.swatchCircleDiameter else {
+                hoveredColor = nil
+                return
+            }
+
+            let colors = ThemeAccentColor.allCases
+            let totalWidth = CGFloat(colors.count) * Self.swatchColumnWidth
+            let outerInset = (Self.swatchColumnWidth - Self.swatchCircleDiameter) / 2
+            let x = layoutDirection == .rightToLeft ? totalWidth - location.x : location.x
+            guard x >= outerInset, x <= totalWidth - outerInset else {
+                hoveredColor = nil
+                return
+            }
+
+            let index = min(max(Int(x / Self.swatchColumnWidth), 0), colors.count - 1)
+            let offsetInColumn = x - CGFloat(index) * Self.swatchColumnWidth
+            if offsetInColumn >= outerInset && offsetInColumn <= Self.swatchColumnWidth - outerInset {
+                hoveredColor = colors[index]
+            }
+            // Otherwise the pointer is in the horizontal buffer between two circles:
+            // keep the currently displayed label unchanged.
+        case .ended:
+            hoveredColor = nil
         }
     }
 }
 
 private struct ThemeColorSwatch: View {
     let accentColor: ThemeAccentColor
+    let ringColor: Color
+    let columnWidth: CGFloat
+    let circleDiameter: CGFloat
     let isSelected: Bool
+    let showsLabel: Bool
+    let showsPopover: Binding<Bool>?
+    let popoverInitialColor: CustomThemeAccentColor
     let action: () -> Void
+
+    private static let customWheelGradient = AngularGradient(
+        gradient: Gradient(stops: [
+            .init(color: Color(red: 1.00, green: 0.23, blue: 0.19), location: 0.00),
+            .init(color: Color(red: 1.00, green: 0.58, blue: 0.00), location: 0.12),
+            .init(color: Color(red: 1.00, green: 0.80, blue: 0.00), location: 0.22),
+            .init(color: Color(red: 0.20, green: 0.78, blue: 0.35), location: 0.33),
+            .init(color: Color(red: 0.00, green: 0.78, blue: 0.75), location: 0.44),
+            .init(color: Color(red: 0.00, green: 0.48, blue: 1.00), location: 0.54),
+            .init(color: Color(red: 0.35, green: 0.34, blue: 0.84), location: 0.66),
+            .init(color: Color(red: 0.69, green: 0.32, blue: 0.87), location: 0.77),
+            .init(color: Color(red: 1.00, green: 0.18, blue: 0.52), location: 0.89),
+            .init(color: Color(red: 1.00, green: 0.23, blue: 0.19), location: 1.00),
+        ]),
+        center: .center
+    )
+
+    private var fillStyle: AnyShapeStyle {
+        accentColor == .custom
+            ? AnyShapeStyle(Self.customWheelGradient)
+            : AnyShapeStyle(accentColor.color)
+    }
+
+    private var swatchButton: some View {
+        Button(action: action) {
+            Circle()
+                .fill(fillStyle)
+                .frame(width: circleDiameter, height: circleDiameter)
+                .overlay {
+                    Circle()
+                        .stroke(
+                            isSelected ? ringColor : .clear,
+                            lineWidth: 3
+                        )
+                        .padding(-3)
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(accentColor.localizedName))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
 
     var body: some View {
         VStack(spacing: 5) {
-            Button(action: action) {
-                Circle()
-                    .fill(accentColor.color)
-                    .frame(width: 22, height: 22)
-                    .overlay {
-                        Circle()
-                            .stroke(
-                                isSelected ? accentColor.color : .clear,
-                                lineWidth: 3
-                            )
-                            .padding(-3)
+            if let showsPopover {
+                swatchButton
+                    .popover(isPresented: showsPopover, arrowEdge: .bottom) {
+                        ThemeColorPopover(initialColor: popoverInitialColor)
                     }
-                    .contentShape(Circle())
+            } else {
+                swatchButton
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(accentColor.localizedName))
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
 
             Text(accentColor.localizedName)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .opacity(isSelected ? 1 : 0)
+                .opacity(showsLabel ? 1 : 0)
                 .accessibilityHidden(true)
         }
-        .frame(width: 34)
+        .frame(width: columnWidth)
     }
 }
 
@@ -3444,7 +3591,7 @@ private struct AccessorySegmentedControl<Value: Hashable>: View {
     let selection: Value?
     var isEnabled = true
     let onSelect: (Value) -> Void
-    @AppStorage(ThemePreference.accentColor) private var accentColor: ThemeAccentColor = .system
+    @ThemeAccentStorage private var accentColor
     @Environment(\.hasStudioAccess) private var hasStudioAccess
 
     var body: some View {
@@ -3669,7 +3816,7 @@ struct AppVolumeControls: View {
     let onVolumeChange: (Double) -> Void
     @State private var isAtUnity = false
     @State private var restoreAnimationTrigger = 0
-    @AppStorage(ThemePreference.accentColor) private var accentColor: ThemeAccentColor = .system
+    @ThemeAccentStorage private var accentColor
     @Environment(\.hasStudioAccess) private var hasStudioAccess
 
     private var sliderTint: Color {
@@ -4077,7 +4224,7 @@ private struct VolumeSliderRow: View {
     var expandsToFill = false
     var maximumVolume: Double = 1
     var onLeadingIconTap: (() -> Void)?
-    @AppStorage(ThemePreference.accentColor) private var accentColor: ThemeAccentColor = .system
+    @ThemeAccentStorage private var accentColor
     @Environment(\.hasStudioAccess) private var hasStudioAccess
 
     var body: some View {
@@ -4199,7 +4346,7 @@ struct DeviceIcon: View {
     let systemIcon: NSImage?
     let isCurrent: Bool
     var showsBackground = true
-    @AppStorage(ThemePreference.accentColor) private var accentColor: ThemeAccentColor = .system
+    @ThemeAccentStorage private var accentColor
     @Environment(\.hasStudioAccess) private var hasStudioAccess
     @Environment(\.colorSchemeContrast) private var contrast
 

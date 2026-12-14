@@ -231,7 +231,7 @@ private struct RowCapsuleButton<Content: View>: View {
 private struct SendFeedbackButton: View {
     var height: CGFloat?
     let action: () -> Void
-    @AppStorage(ThemePreference.accentColor) private var accentColor: ThemeAccentColor = .system
+    @ThemeAccentStorage private var accentColor
     @Environment(\.hasStudioAccess) private var hasStudioAccess
 
     var body: some View {

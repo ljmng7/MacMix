@@ -17,7 +17,7 @@ struct AudioScenesPage: View {
     @State private var movesForward = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("MacMix.AudioScenes.HasShownActivationHelp") private var hasShownActivationHelp = false
-    @AppStorage(ThemePreference.accentColor) private var accent: ThemeAccentColor = .system
+    @ThemeAccentStorage private var accent
 
     private var activeSelection: Binding<UUID?> {
         Binding(get: { editingSceneID ?? store.selection }, set: selectScene)
@@ -303,7 +303,7 @@ struct ScenePanelSelectionRow: View {
     var trailingEdgeExtension: CGFloat = 16
     var compact = false
     @Environment(\.hasStudioAccess) private var hasStudioAccess
-    @AppStorage(ThemePreference.accentColor) private var accent: ThemeAccentColor = .system
+    @ThemeAccentStorage private var accent
 
     var body: some View {
         if hasStudioAccess && audio.sceneStore.showsInPanel && !audio.sceneStore.presets.isEmpty {

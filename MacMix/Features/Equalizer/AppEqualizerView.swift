@@ -430,7 +430,7 @@ private struct SimpleEqualizerControls: View {
     @FocusState private var focusedBand: SimpleEQBand?
     @Environment(\.hasStudioAccess) private var hasStudioAccess
     @Environment(\.colorSchemeContrast) private var contrast
-    @AppStorage(ThemePreference.accentColor) private var accentColor: ThemeAccentColor = .system
+    @ThemeAccentStorage private var accentColor
     private var increasesContrast: Bool { contrast == .increased }
     private var gains: [Double] {
         var values = SimpleEQBand.allCases.map { configuration.simpleGain($0.rawValue) }
@@ -560,7 +560,7 @@ private struct EqualizerBandControl: View {
     let gain: Double
     let onChange: (Double) -> Void
     @Environment(\.hasStudioAccess) private var hasStudioAccess
-    @AppStorage(ThemePreference.accentColor) private var accentColor: ThemeAccentColor = .system
+    @ThemeAccentStorage private var accentColor
 
     var body: some View {
         VStack(spacing: 6) {
