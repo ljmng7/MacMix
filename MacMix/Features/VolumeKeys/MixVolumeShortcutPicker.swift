@@ -18,6 +18,7 @@ struct MixVolumeShortcutPicker: View {
             }
             .labelsHidden()
             .pickerStyle(.menu)
+            .tint(nil)
             .disabled(!model.isEnabled)
             .overlay {
                 if !model.isEnabled {

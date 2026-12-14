@@ -7,7 +7,7 @@ struct DiagnosticAboutSection: View {
     private let model = DiagnosticFeedbackModel.shared
 
     var body: some View {
-        ControlPanelSection {
+        Section {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Logs and Feedback")

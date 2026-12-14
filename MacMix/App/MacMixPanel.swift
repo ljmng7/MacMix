@@ -441,23 +441,6 @@ private struct ControlPanelTransparentTitlebar: NSViewRepresentable {
     }
 }
 
-/// The grouped colors of iOS Settings, which AppKit has no named colors for.
-enum ControlPanelColors {
-    /// Page background: light gray in light mode, black in dark mode.
-    static let groupedBackground = Color(nsColor: NSColor(name: "MacMix.GroupedBackground") { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
-            : NSColor(srgbRed: 242 / 255, green: 242 / 255, blue: 247 / 255, alpha: 1)
-    })
-
-    /// Card background: white in light mode, dark gray in dark mode.
-    static let secondaryGroupedBackground = Color(nsColor: NSColor(name: "MacMix.SecondaryGroupedBackground") { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(srgbRed: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1)
-            : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
-    })
-}
-
 enum ControlPanelLayout {
     static let windowWidth: CGFloat = 770
     static let sidebarWidth: CGFloat = 200
@@ -1026,9 +1009,6 @@ private struct ControlPanelDetail: View {
             min: ControlPanelLayout.detailMinWidth,
             ideal: ControlPanelLayout.detailIdealWidth
         )
-        // Grouped background like iOS Settings, behind the forms' cards.
-        .scrollContentBackground(.hidden)
-        .background(ControlPanelColors.groupedBackground.ignoresSafeArea())
         .overlay {
             ControlPanelTopEdgeFade()
         }
@@ -1100,7 +1080,7 @@ private struct ControlPanelTopEdgeFade: View {
                     ControlPanelEdgeBlur(toolbarHeight: toolbarHeight)
                 }
                 Rectangle()
-                    .fill(ControlPanelColors.groupedBackground)
+                    .fill(Color(nsColor: .windowBackgroundColor))
                     .opacity(colorScheme == .dark
                         ? ControlPanelLayout.topEdgeFadeDarkOpacity
                         : ControlPanelLayout.topEdgeFadeOpacity)
@@ -1229,15 +1209,15 @@ private struct ControlPanelVisibilityHeader: View {
     @Binding var isShown: Bool
 
     var body: some View {
-        // The switch sits at the trailing edge in the rows' switch size, lined up
-        // with the switches on the card below.
+        // The switch sits at the trailing edge in the form's mini switch size,
+        // lined up with the switches on the card below.
         HStack(spacing: 12) {
             Text(title)
             Spacer(minLength: 0)
             Toggle("Show in Panel", isOn: $isShown)
                 .labelsHidden()
                 .toggleStyle(.switch)
-                .controlSize(ControlPanelFormMetrics.switchControlSize)
+                .controlSize(.mini)
                 .help("Show in Panel")
                 .accessibilityLabel(accessibilityLabel)
         }
@@ -1291,8 +1271,8 @@ private struct ControlPanelPanelPage: View {
     }
 
     var body: some View {
-        ControlPanelForm {
-            ControlPanelSection {
+        Form {
+            Section {
                 ControlPanelVolumeRow(title: "System Volume") {
                     SystemVolumeControl(
                         state: audioModel.outputState,
@@ -1303,7 +1283,7 @@ private struct ControlPanelPanelPage: View {
                 }
             }
 
-            ControlPanelSection {
+            Section {
                 if !showsOutputInPanel {
                     EmptyRow(iconName: "eye.slash", title: "Output Hidden in Panel")
                 } else {
@@ -1347,7 +1327,7 @@ private struct ControlPanelPanelPage: View {
                 )
             }
 
-            ControlPanelSection {
+            Section {
                 if !showsMixInPanel {
                     EmptyRow(iconName: "eye.slash", title: "Mix Hidden in Panel")
                 } else {
@@ -1378,7 +1358,7 @@ private struct ControlPanelPanelPage: View {
                 )
             }
 
-            ControlPanelSection {
+            Section {
                 if !showsInputInPanel {
                     EmptyRow(iconName: "eye.slash", title: "Input Hidden in Panel")
                 } else {
@@ -1414,6 +1394,7 @@ private struct ControlPanelPanelPage: View {
                 )
             }
         }
+        .formStyle(.grouped)
         .safeAreaInset(edge: .top, spacing: 0) {
             ScenePanelSelectionRow(audio: audioModel)
                 .padding(.horizontal, 16)
@@ -1463,7 +1444,7 @@ private struct ControlCenterConnectionToggle: View {
                 comment: "Studio settings toggle that connects nearby headphones and AirPlay receivers by selecting them in Control Center with Accessibility."
             )
         }
-        .toggleStyle(.controlPanelFormRow)
+        .toggleStyle(.switch)
         // Like taking over the volume keys: turning it on asks for access.
         .onChange(of: isEnabled) { _, isOn in
             if isOn, !ControlCenterAudioOutputSwitcher.isTrusted {
@@ -1497,7 +1478,7 @@ private struct ControlPanelBlacklistPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ControlPanelForm {
+            Form {
                 CurrentAudioAppsBlacklistSection(
                     apps: audioModel.outputAppsState.apps,
                     isStudioEnabled: isStudioEnabled,
@@ -1519,6 +1500,7 @@ private struct ControlPanelBlacklistPage: View {
                 )
                 .disabled(!isStudioEnabled)
             }
+            .formStyle(.grouped)
         }
         .frame(
             minWidth: ControlPanelLayout.detailMinWidth,
@@ -1648,7 +1630,7 @@ private struct CurrentAudioAppsBlacklistSection: View {
     let onAdd: (AudioAppState) -> Void
 
     var body: some View {
-        ControlPanelSection {
+        Section {
             if apps.isEmpty {
                 EmptyRow(
                     iconName: "app.dashed",
@@ -1692,7 +1674,7 @@ private struct BlacklistedAudioAppsSection: View {
     @State private var pickerAnchor: NSView?
 
     var body: some View {
-        ControlPanelSection {
+        Section {
             if apps.isEmpty {
                 EmptyRow(
                     iconName: "checkmark.shield.fill",
@@ -1879,22 +1861,22 @@ private struct ControlPanelPersonalizationPage: View {
     @AppStorage(PanelVisibilityPreference.showsNowPlaying) private var showsNowPlayingInPanel = true
 
     var body: some View {
-        ControlPanelForm {
-            ControlPanelSection {
+        Form {
+            Section {
                 ThemeColorPicker(selection: $accentColor)
             } header: {
                 StudioRequirementHeader(title: "Appearance")
             }
             .disabled(!hasStudioAccess)
 
-            ControlPanelSection {
+            Section {
                 Toggle(isOn: $showsNowPlayingInPanel) {
                     Text(
                         "Show Now Playing Media in Menu Bar",
                         comment: "Settings toggle that controls whether current media sessions appear in the menu bar menu."
                     )
                 }
-                .toggleStyle(.controlPanelFormRow)
+                .toggleStyle(.switch)
 
                 LockScreenNowPlayingSettingsToggle()
                 #if DEBUG
@@ -1905,6 +1887,7 @@ private struct ControlPanelPersonalizationPage: View {
             }
             .disabled(!hasStudioAccess)
         }
+        .formStyle(.grouped)
         .frame(
             minWidth: ControlPanelLayout.detailMinWidth,
             maxWidth: .infinity,
@@ -1937,8 +1920,8 @@ private struct ControlPanelSettingsPage: View {
     @AppStorage(AccessoryDetailsVisibilityPreference.showsAccessoryDetails) private var showsAccessoryDetails = true
 
     var body: some View {
-        ControlPanelForm {
-            ControlPanelSection {
+        Form {
+            Section {
                 OpenAtLoginToggle()
                 ShowInMenuBarToggle(menuBarVisibility: menuBarVisibility)
                 MixVolumeBoostToggle(audioModel: audioModel)
@@ -1948,7 +1931,7 @@ private struct ControlPanelSettingsPage: View {
                         comment: "Settings toggle that controls whether output device rows show battery status and expandable listening mode and Spatial Audio controls."
                     )
                 }
-                .toggleStyle(.controlPanelFormRow)
+                .toggleStyle(.switch)
             } header: {
                 Text("General")
             }
@@ -1961,6 +1944,7 @@ private struct ControlPanelSettingsPage: View {
             .disabled(!hasStudioAccess)
 
         }
+        .formStyle(.grouped)
         .frame(
             minWidth: ControlPanelLayout.detailMinWidth,
             maxWidth: .infinity,
@@ -1980,7 +1964,7 @@ private struct AdvancedSettingsSection: View {
         @Bindable var inputDeviceLock = inputDeviceLock
         @Bindable var systemVolumeTakeover = systemVolumeTakeover
 
-        ControlPanelSection {
+        Section {
             CustomEqualizerSettingsToggle(audioModel: audioModel)
             MultiOutputSettingsToggle(audioModel: audioModel)
             ControlCenterConnectionToggle()
@@ -1993,29 +1977,35 @@ private struct AdvancedSettingsSection: View {
             )
         }
 
-        ControlPanelSection {
+        Section {
             Toggle(isOn: $inputDeviceLock.isEnabled) {
                 Text(
                     "Lock Input Device",
                     comment: "Pro settings toggle that prevents newly connected input devices from replacing the user's selected input device."
                 )
             }
-            .toggleStyle(.controlPanelFormRow)
+            .toggleStyle(.switch)
 
-            Toggle(isOn: $systemVolumeTakeover.isEnabled) {
-                Text(
-                    "Take Over System Volume Controls",
-                    comment: "Pro settings toggle that lets MacMix handle the system volume media keys."
-                )
+            // The choices of what the volume keys show sit in the toggle's row,
+            // with no separator between them.
+            VStack(alignment: .leading, spacing: 0) {
+                Toggle(isOn: $systemVolumeTakeover.isEnabled) {
+                    Text(
+                        "Take Over System Volume Controls",
+                        comment: "Pro settings toggle that lets MacMix handle the system volume media keys."
+                    )
+                }
+                .toggleStyle(.switch)
+
+                if systemVolumeTakeover.isEnabled {
+                    SystemVolumePanelModePicker(
+                        selection: $systemVolumeTakeover.panelMode
+                    )
+                    .padding(.top, 10)
+                }
             }
-            .toggleStyle(.controlPanelFormRow)
 
             if systemVolumeTakeover.isEnabled {
-                SystemVolumePanelModePicker(
-                    selection: $systemVolumeTakeover.panelMode
-                )
-                .controlPanelFormContinuesRowAbove()
-
                 if !systemVolumeTakeover.hasAccessibilityPermission {
                     AccessibilityPermissionRow(
                         onOpenSettings: {
@@ -2043,7 +2033,7 @@ private struct LockScreenNowPlayingSettingsToggle: View {
                 comment: "Settings toggle that controls whether a Now Playing card with media controls appears on the lock screen."
             )
         }
-        .toggleStyle(.controlPanelFormRow)
+        .toggleStyle(.switch)
     }
 }
 
@@ -2054,20 +2044,15 @@ private struct LockScreenNowPlayingPreviewPicker: View {
     @AppStorage(LockScreenNowPlayingController.previewModeKey) private var mode = LockScreenNowPlayingController.PreviewMode.off.rawValue
 
     var body: some View {
-        LabeledContent {
-            Picker(selection: $mode) {
-                Text(verbatim: "Off").tag(LockScreenNowPlayingController.PreviewMode.off.rawValue)
-                Text(verbatim: "Light").tag(LockScreenNowPlayingController.PreviewMode.light.rawValue)
-                Text(verbatim: "Dark").tag(LockScreenNowPlayingController.PreviewMode.dark.rawValue)
-            } label: {
-                Text(verbatim: "Preview (debug)")
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
+        Picker(selection: $mode) {
+            Text(verbatim: "Off").tag(LockScreenNowPlayingController.PreviewMode.off.rawValue)
+            Text(verbatim: "Light").tag(LockScreenNowPlayingController.PreviewMode.light.rawValue)
+            Text(verbatim: "Dark").tag(LockScreenNowPlayingController.PreviewMode.dark.rawValue)
         } label: {
             Text(verbatim: "Preview (debug)")
         }
+        .pickerStyle(.menu)
+        .tint(nil)
     }
 }
 #endif
@@ -2237,7 +2222,7 @@ private struct ShowInMenuBarToggle: View {
             "Show in Menu Bar",
             isOn: $menuBarVisibility.isVisible
         )
-        .toggleStyle(.controlPanelFormRow)
+        .toggleStyle(.switch)
     }
 }
 
@@ -2269,8 +2254,8 @@ private struct ControlPanelAboutPage: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        ControlPanelForm {
-            ControlPanelSection {
+        Form {
+            Section {
                 AboutVersionRow()
                 Edition.shared.aboutSettingsRows()
             } header: {
@@ -2285,7 +2270,7 @@ private struct ControlPanelAboutPage: View {
                 .foregroundStyle(.primary)
             }
 
-            ControlPanelSection {
+            Section {
                 PermissionAccessRow(
                     title: "System Audio Recording",
                     description: "Mixes app audio locally. Never recorded or uploaded.",
@@ -2336,7 +2321,7 @@ private struct ControlPanelAboutPage: View {
 
             DiagnosticAboutSection()
 
-            ControlPanelSection {
+            Section {
                 EmptyView()
             } footer: {
                 VStack(spacing: 16) {
@@ -2347,6 +2332,7 @@ private struct ControlPanelAboutPage: View {
                 .padding(.top, 16)
             }
         }
+        .formStyle(.grouped)
         .frame(minWidth: ControlPanelLayout.detailMinWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .navigationTitle("About")
         .toolbar {
@@ -2542,7 +2528,7 @@ private struct OpenAtLoginToggle: View {
                 set: updateLoginItem
             )
         )
-        .toggleStyle(.controlPanelFormRow)
+        .toggleStyle(.switch)
         .disabled(isUpdating)
         .onAppear {
             enableByDefaultIfNeeded()
