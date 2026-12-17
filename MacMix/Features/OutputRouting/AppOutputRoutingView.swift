@@ -49,8 +49,7 @@ struct AppOutputRoutingPicker: View {
         VStack(alignment: .leading, spacing: 10) {
             Button { audioModel.followSystemOutput(for: app) } label: {
                 HStack(spacing: 12) {
-                    DeviceIcon(symbolName: audioModel.outputState.menuBarSymbolName,
-                               systemIcon: nil, isCurrent: selected.isEmpty)
+                    DeviceIcon(symbolName: "wave.3.forward", systemIcon: nil, isCurrent: selected.isEmpty)
                     Text("Follow system output", tableName: "AppOutputRouting")
                         .font(.body.weight(.medium))
                     Spacer()
