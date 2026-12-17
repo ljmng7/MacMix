@@ -828,8 +828,9 @@ private struct ControlPanelSearchResults: View {
                 "Advanced",
                 "Show Battery, Listening Mode, and Spatial Audio", "Custom EQ",
                 LocalizedStringResource("Multi-Device Output", table: "AppOutputRouting"),
-                "Connect Devices Through Control Center (Experimental)", "Lock Input Device",
-                "Take Over System Volume Controls", "System Volume Only", "Output Panel",
+                "Lock Input Device", "Accessibility", "Take Over System Volume Controls",
+                "Mix Shortcuts", "Connect Devices Through Control Center (Experimental)",
+                "System Volume Only", "Output Panel",
                 "Full Panel", "Open Accessibility Settings", "Accessibility Permission Required"
             ]),
             (.scenes, "Scene", [
@@ -844,7 +845,6 @@ private struct ControlPanelSearchResults: View {
                 "Version", "System Audio Recording", "Go to Authorize",
                 "Bluetooth", "Accessibility", "Local Network", "Not Authorized",
                 "Privacy Information", "Feedback", "Logs and Feedback", "Show in Finder", "Clear Logs",
-                "Made with 🫶 by Jazmín",
                 "Mixes app audio locally. Never recorded or uploaded.",
                 "Shows battery levels and finds nearby headphones.",
                 "Finds AirPlay speakers such as HomePod.",
@@ -1450,30 +1450,40 @@ private struct ControlCenterConnectionToggle: View {
     @State private var isTrusted = ControlCenterAudioOutputSwitcher.isTrusted
 
     var body: some View {
-        Toggle(isOn: $isEnabled) {
-            Text(
-                "Connect Devices Through Control Center (Experimental)",
-                comment: "Studio settings toggle that connects nearby headphones and AirPlay receivers by selecting them in Control Center with Accessibility."
-            )
-        }
-        .toggleStyle(.switch)
-        // Like taking over the volume keys: turning it on asks for access.
-        .onChange(of: isEnabled) { _, isOn in
-            if isOn, !ControlCenterAudioOutputSwitcher.isTrusted {
-                isTrusted = SystemVolumeKeyInterceptor.requestAccessibilityPermission()
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: $isEnabled) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(
+                        "Connect Devices Through Control Center (Experimental)",
+                        comment: "Studio settings toggle that connects nearby headphones and AirPlay receivers by selecting them in Control Center with Accessibility."
+                    )
+                    Text(
+                        "Uses Accessibility to switch Bluetooth headphones and AirPlay devices faster. Control Center opens briefly.",
+                        comment: "Description below the setting that connects devices through Control Center."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            isTrusted = ControlCenterAudioOutputSwitcher.isTrusted
-        }
+            .toggleStyle(.switch)
+            // Like taking over the volume keys: turning it on asks for access.
+            .onChange(of: isEnabled) { _, isOn in
+                if isOn, !ControlCenterAudioOutputSwitcher.isTrusted {
+                    isTrusted = SystemVolumeKeyInterceptor.requestAccessibilityPermission()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                isTrusted = ControlCenterAudioOutputSwitcher.isTrusted
+            }
 
-        if isEnabled, !isTrusted {
-            AccessibilityPermissionRow {
-                isTrusted = SystemVolumeKeyInterceptor.requestAccessibilityPermission()
-                guard let url = URL(
-                    string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-                ) else { return }
-                NSWorkspace.shared.open(url)
+            if isEnabled, !isTrusted {
+                AccessibilityPermissionRow {
+                    isTrusted = SystemVolumeKeyInterceptor.requestAccessibilityPermission()
+                    guard let url = URL(
+                        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+                    ) else { return }
+                    NSWorkspace.shared.open(url)
+                }
             }
         }
     }
@@ -1954,11 +1964,12 @@ private struct ControlPanelSettingsPage: View {
 
             AdvancedSettingsSection(
                 audioModel: audioModel,
-                inputDeviceLock: inputDeviceLock,
-                systemVolumeTakeover: systemVolumeTakeover
+                inputDeviceLock: inputDeviceLock
             )
             .disabled(!hasStudioAccess)
 
+            AccessibilitySettingsSection(systemVolumeTakeover: systemVolumeTakeover)
+                .disabled(!hasStudioAccess)
         }
         .formStyle(.grouped)
         .frame(
@@ -1974,26 +1985,14 @@ private struct ControlPanelSettingsPage: View {
 private struct AdvancedSettingsSection: View {
     let audioModel: AudioModel
     let inputDeviceLock: InputDeviceLockController
-    let systemVolumeTakeover: SystemVolumeTakeoverModel
 
     var body: some View {
         @Bindable var inputDeviceLock = inputDeviceLock
-        @Bindable var systemVolumeTakeover = systemVolumeTakeover
 
         Section {
             CustomEqualizerSettingsToggle(audioModel: audioModel)
             MultiOutputSettingsToggle(audioModel: audioModel)
-            ControlCenterConnectionToggle()
-        } header: {
-            StudioRequirementHeader(title: "Advanced")
-        } footer: {
-            Text(
-                "Uses Accessibility to switch Bluetooth headphones and AirPlay devices faster. Control Center opens briefly.",
-                comment: "Footer of the advanced settings section explaining the setting that connects devices through Control Center."
-            )
-        }
 
-        Section {
             Toggle(isOn: $inputDeviceLock.isEnabled) {
                 Text(
                     "Lock Input Device",
@@ -2001,15 +2000,28 @@ private struct AdvancedSettingsSection: View {
                 )
             }
             .toggleStyle(.switch)
+        } header: {
+            StudioRequirementHeader(title: "Advanced")
+        }
+    }
+}
 
-            // The choices of what the volume keys show sit in the toggle's row,
-            // with no separator between them.
-            VStack(alignment: .leading, spacing: 0) {
+private struct AccessibilitySettingsSection: View {
+    @Bindable var systemVolumeTakeover: SystemVolumeTakeoverModel
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
                 Toggle(isOn: $systemVolumeTakeover.isEnabled) {
-                    Text(
-                        "Take Over System Volume Controls",
-                        comment: "Pro settings toggle that lets MacMix handle the system volume media keys."
-                    )
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(
+                            "Take Over System Volume Controls",
+                            comment: "Pro settings toggle that lets MacMix handle the system volume media keys."
+                        )
+                        Text("When you press a volume key on the keyboard, MacMix adjusts the volume and shows the volume panel you selected.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .toggleStyle(.switch)
 
@@ -2017,23 +2029,21 @@ private struct AdvancedSettingsSection: View {
                     SystemVolumePanelModePicker(
                         selection: $systemVolumeTakeover.panelMode
                     )
-                    .padding(.top, 10)
-                }
-            }
 
-            if systemVolumeTakeover.isEnabled {
-                if !systemVolumeTakeover.hasAccessibilityPermission {
-                    AccessibilityPermissionRow(
-                        onOpenSettings: {
-                            systemVolumeTakeover.requestAccessibilityPermission()
-                            systemVolumeTakeover.openAccessibilitySettings()
-                        }
-                    )
+                    if !systemVolumeTakeover.hasAccessibilityPermission {
+                        AccessibilityPermissionRow(
+                            onOpenSettings: {
+                                systemVolumeTakeover.requestAccessibilityPermission()
+                                systemVolumeTakeover.openAccessibilitySettings()
+                            }
+                        )
+                    }
                 }
             }
             MixVolumeShortcutPicker(model: systemVolumeTakeover)
-        } footer: {
-            Text("Hold the modifier, a number from 1–9, and a system volume key to control the first nine apps in mixer order.")
+            ControlCenterConnectionToggle()
+        } header: {
+            StudioRequirementHeader(title: "Accessibility")
         }
         .animation(.smooth(duration: 0.2), value: systemVolumeTakeover.isEnabled)
     }
@@ -2468,17 +2478,6 @@ private struct ControlPanelAboutPage: View {
             }
 
             DiagnosticAboutSection()
-
-            Section {
-                EmptyView()
-            } footer: {
-                VStack(spacing: 16) {
-                    Edition.shared.aboutFooterLinks()
-                    AboutMadeWithLoveFooter()
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 16)
-            }
         }
         .formStyle(.grouped)
         .frame(minWidth: ControlPanelLayout.detailMinWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -2581,47 +2580,6 @@ private struct AboutVersionRow: View {
     }
 }
 
-struct StarOnGitHubLink: View {
-    private let repositoryURL = URL(string: "https://github.com/ljmng7/MacMix")!
-
-    var body: some View {
-        Link(destination: repositoryURL) {
-            HStack(spacing: 8) {
-                Text("Star me on GitHub🤗")
-                    .font(.body.weight(.semibold))
-
-                Image("GitHub")
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: 76, height: 28)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(.secondary.opacity(0.14), lineWidth: 1)
-                    }
-                    .accessibilityHidden(true)
-            }
-            .foregroundStyle(.primary)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Star me on GitHub🤗")
-        .frame(maxWidth: .infinity, alignment: .center)
-    }
-}
-
-private struct AboutMadeWithLoveFooter: View {
-    var body: some View {
-        Text("Made with 🫶 by Jazmín")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .allowsHitTesting(false)
-    }
-}
-
 private struct PermissionAccessRow: View {
     let title: LocalizedStringResource
     let description: LocalizedStringResource
@@ -2632,7 +2590,21 @@ private struct PermissionAccessRow: View {
     let action: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+        if isAuthorized {
+            row
+                .accessibilityElement(children: .combine)
+        } else {
+            Button(action: action) {
+                row
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isBusy)
+        }
+    }
+
+    private var row: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                 Text(description)
@@ -2645,21 +2617,14 @@ private struct PermissionAccessRow: View {
             if isAuthorized {
                 Text("Authorized")
                     .foregroundStyle(.green)
+            } else if isRequired {
+                Text("Go to Authorize")
+                    .foregroundStyle(.red)
             } else {
-                Button(action: action) {
-                    if isRequired {
-                        Text("Go to Authorize")
-                            .foregroundStyle(.red)
-                    } else {
-                        Text("Not Authorized")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .buttonStyle(.plain)
-                .disabled(isBusy)
+                Text("Not Authorized")
+                    .foregroundStyle(.secondary)
             }
         }
-        .accessibilityElement(children: .combine)
     }
 }
 

@@ -6,8 +6,8 @@ struct MixVolumeShortcutPicker: View {
     @State private var showsRequirement = false
 
     var body: some View {
-        LabeledContent("Mix Global Shortcuts") {
-            Picker("Mix Global Shortcuts", selection: $model.mixShortcutModifier) {
+        LabeledContent {
+            Picker("Mix Shortcuts", selection: $model.mixShortcutModifier) {
                 ForEach(MixVolumeShortcutModifier.allCases) { modifier in
                     if modifier == .disabled {
                         Text("Off").tag(modifier)
@@ -26,7 +26,7 @@ struct MixVolumeShortcutPicker: View {
                         Color.clear.contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Mix Global Shortcuts")
+                    .accessibilityLabel("Mix Shortcuts")
                     .accessibilityHint("This feature requires Take Over System Volume Controls.")
                 }
             }
@@ -35,6 +35,13 @@ struct MixVolumeShortcutPicker: View {
                     .multilineTextAlignment(.center)
                     .frame(width: 240, alignment: .center)
                     .padding()
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Mix Shortcuts")
+                Text("Hold the modifier, a number from 1–9, and a system volume key to control the first nine apps in mixer order.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .onChange(of: model.isEnabled) { showsRequirement = false }

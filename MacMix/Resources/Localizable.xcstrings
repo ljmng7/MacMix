@@ -4403,6 +4403,125 @@
         }
       }
     },
+    "Clear Logs (%@)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مسح السجلات (%@)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protokolle löschen (%@)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Logs (%@)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar registros (%@)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacer les journaux (%@)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "लॉग साफ़ करें (%@)"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hapus log (%@)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancella log (%@)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログを消去（%@）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그 지우기 (%@)"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logboeken wissen (%@)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyczyść logi (%@)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limpar registros (%@)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очистить журналы (%@)"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ล้างบันทึก (%@)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Günlükleri temizle (%@)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xóa nhật ký (%@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除日志（%@）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除日誌（%@）"
+          }
+        }
+      }
+    },
     "Clear Search" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11250,125 +11369,6 @@
         }
       }
     },
-    "Logs and diagnostic recordings stay on this Mac for up to 7 days and contain no audio, media titles or license information." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تبقى السجلات والتسجيلات التشخيصية على هذا الـ Mac لمدة تصل إلى 7 أيام، ولا تحتوي على صوت أو عناوين وسائط أو معلومات الترخيص."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Protokolle und Diagnoseaufzeichnungen bleiben bis zu 7 Tage auf diesem Mac und enthalten weder Audio noch Medientitel oder Lizenzinformationen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logs and diagnostic recordings stay on this Mac for up to 7 days and contain no audio, media titles or license information."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los registros y los registros de diagnóstico se guardan en este Mac hasta 7 días y no contienen audio, títulos multimedia ni información de licencia."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les journaux et enregistrements de diagnostic restent sur ce Mac jusqu’à 7 jours et ne contiennent ni audio, ni titres de médias, ni informations de licence."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "लॉग और डायग्नोस्टिक रिकॉर्डिंग इस Mac पर अधिकतम 7 दिनों तक रहती हैं और इनमें ऑडियो, मीडिया शीर्षक या लाइसेंस जानकारी नहीं होती।"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Log dan rekaman diagnostik disimpan di Mac ini hingga 7 hari dan tidak berisi audio, judul media, atau informasi lisensi."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I log e le registrazioni diagnostiche restano su questo Mac fino a 7 giorni e non contengono audio, titoli multimediali o informazioni sulla licenza."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ログと診断記録はこのMacに最長7日間保存され、音声、メディアのタイトル、ライセンス情報は含まれません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "로그와 진단 기록은 이 Mac에 최대 7일 동안 보관되며 오디오, 미디어 제목 또는 라이선스 정보는 포함되지 않습니다."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logboeken en diagnoseopnamen blijven maximaal 7 dagen op deze Mac en bevatten geen audio, mediatitels of licentiegegevens."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logi i nagrania diagnostyczne pozostają na tym Macu do 7 dni i nie zawierają dźwięku, tytułów multimediów ani informacji o licencji."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Os registros e as gravações de diagnóstico ficam neste Mac por até 7 dias e não contêm áudio, títulos de mídia nem informações de licença."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Журналы и диагностические записи хранятся на этом Mac до 7 дней и не содержат аудио, названий медиа или сведений о лицензии."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "บันทึกและการบันทึกการวินิจฉัยจะเก็บไว้ใน Mac เครื่องนี้นานสูงสุด 7 วัน และไม่มีเสียง ชื่อสื่อ หรือข้อมูลใบอนุญาต"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Günlükler ve tanılama kayıtları bu Mac’te en fazla 7 gün kalır; ses, medya başlıkları veya lisans bilgisi içermez."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nhật ký và bản ghi chẩn đoán được lưu trên máy Mac này tối đa 7 ngày và không chứa âm thanh, tiêu đề phương tiện hay thông tin giấy phép."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "日志和诊断记录仅保存在这台 Mac 上，最长 7 天，不含音频内容、媒体标题或许可证信息。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "日誌和診斷記錄僅保存在這台 Mac 上，最長 7 天，不含音訊內容、媒體標題或授權資訊。"
-          }
-        }
-      }
-    },
     "Logs and Feedback" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11484,6 +11484,125 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "日誌與回饋"
+          }
+        }
+      }
+    },
+    "Logs and diagnostic recordings stay on this Mac for up to 7 days and contain no audio, media titles or license information." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تبقى السجلات والتسجيلات التشخيصية على هذا الـ Mac لمدة تصل إلى 7 أيام، ولا تحتوي على صوت أو عناوين وسائط أو معلومات الترخيص."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protokolle und Diagnoseaufzeichnungen bleiben bis zu 7 Tage auf diesem Mac und enthalten weder Audio noch Medientitel oder Lizenzinformationen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logs and diagnostic recordings stay on this Mac for up to 7 days and contain no audio, media titles or license information."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los registros y los registros de diagnóstico se guardan en este Mac hasta 7 días y no contienen audio, títulos multimedia ni información de licencia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les journaux et enregistrements de diagnostic restent sur ce Mac jusqu’à 7 jours et ne contiennent ni audio, ni titres de médias, ni informations de licence."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "लॉग और डायग्नोस्टिक रिकॉर्डिंग इस Mac पर अधिकतम 7 दिनों तक रहती हैं और इनमें ऑडियो, मीडिया शीर्षक या लाइसेंस जानकारी नहीं होती।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log dan rekaman diagnostik disimpan di Mac ini hingga 7 hari dan tidak berisi audio, judul media, atau informasi lisensi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I log e le registrazioni diagnostiche restano su questo Mac fino a 7 giorni e non contengono audio, titoli multimediali o informazioni sulla licenza."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログと診断記録はこのMacに最長7日間保存され、音声、メディアのタイトル、ライセンス情報は含まれません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그와 진단 기록은 이 Mac에 최대 7일 동안 보관되며 오디오, 미디어 제목 또는 라이선스 정보는 포함되지 않습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logboeken en diagnoseopnamen blijven maximaal 7 dagen op deze Mac en bevatten geen audio, mediatitels of licentiegegevens."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logi i nagrania diagnostyczne pozostają na tym Macu do 7 dni i nie zawierają dźwięku, tytułów multimediów ani informacji o licencji."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os registros e as gravações de diagnóstico ficam neste Mac por até 7 dias e não contêm áudio, títulos de mídia nem informações de licença."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Журналы и диагностические записи хранятся на этом Mac до 7 дней и не содержат аудио, названий медиа или сведений о лицензии."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บันทึกและการบันทึกการวินิจฉัยจะเก็บไว้ใน Mac เครื่องนี้นานสูงสุด 7 วัน และไม่มีเสียง ชื่อสื่อ หรือข้อมูลใบอนุญาต"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Günlükler ve tanılama kayıtları bu Mac’te en fazla 7 gün kalır; ses, medya başlıkları veya lisans bilgisi içermez."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhật ký và bản ghi chẩn đoán được lưu trên máy Mac này tối đa 7 ngày và không chứa âm thanh, tiêu đề phương tiện hay thông tin giấy phép."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日志和诊断记录仅保存在这台 Mac 上，最长 7 天，不含音频内容、媒体标题或许可证信息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日誌和診斷記錄僅保存在這台 Mac 上，最長 7 天，不含音訊內容、媒體標題或授權資訊。"
           }
         }
       }
@@ -11722,119 +11841,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "低"
-          }
-        }
-      }
-    },
-    "Made with 🫶 by Jazmín" : {
-      "comment" : "Centered footer on the About page crediting the app's creator.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "صُنع بـ 🫶 بواسطة Jazmín"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mit 🫶 von Jazmín gemacht"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hecho con 🫶 por Jazmín"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Créé avec 🫶 par Jazmín"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jazmín ने 🫶 से बनाया"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dibuat dengan 🫶 oleh Jazmín"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Realizzato con 🫶 da Jazmín"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jazmínが🫶を込めて制作"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jazmín이 🫶로 제작"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Met 🫶 gemaakt door Jazmín"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stworzone z 🫶 przez Jazmín"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Feito com 🫶 por Jazmín"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сделано с 🫶 — Jazmín"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "สร้างด้วย 🫶 โดย Jazmín"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jazmín tarafından 🫶 ile yapıldı"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Được Jazmín tạo bằng 🫶"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jazmín 用🫶制作"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jazmín 用🫶製作"
           }
         }
       }
@@ -12190,125 +12196,6 @@
         }
       }
     },
-    "Mix Global Shortcuts" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اختصارات عامة للمزج"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Globale Mixer-Kurzbefehle"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mix Global Shortcuts"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Atajos globales del mezclador"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Raccourcis globaux du mixeur"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "मिक्सर के ग्लोबल शॉर्टकट"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pintasan global mixer"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scorciatoie globali del mixer"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ミキサーのグローバルショートカット"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "믹서 전역 단축키"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Globale mixersneltoetsen"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Globalne skróty miksera"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Atalhos globais do mixer"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Глобальные сочетания клавиш микшера"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ปุ่มลัดส่วนกลางของมิกเซอร์"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mikser genel kısayolları"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Phím tắt toàn cục của bộ trộn"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "混音功能全局快捷键"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "混音功能全域快捷鍵"
-          }
-        }
-      }
-    },
     "Mix Hidden in Panel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12424,6 +12311,125 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "混音已在面板中隱藏"
+          }
+        }
+      }
+    },
+    "Mix Shortcuts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختصارات المزج"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mixer-Kurzbefehle"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mix Shortcuts"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atajos del mezclador"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raccourcis du mixeur"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "मिक्सर के शॉर्टकट"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pintasan mixer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scorciatoie del mixer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ミキサーのショートカット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "믹서 단축키"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mixersneltoetsen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skróty miksera"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atalhos do mixer"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сочетания клавиш микшера"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ปุ่มลัดของมิกเซอร์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikser kısayolları"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phím tắt của bộ trộn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "混音快捷键"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "混音快捷鍵"
           }
         }
       }
@@ -26921,119 +26927,6 @@
         }
       }
     },
-    "Star me on GitHub🤗" : {
-      "comment" : "About page link that opens the MacMix GitHub repository.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ضع نجمة لي على GitHub🤗"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gib mir einen Stern auf GitHub🤗"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¡Dame una estrella en GitHub🤗"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajoutez une étoile sur GitHub 🤗"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GitHub पर मुझे स्टार करें🤗"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beri saya bintang di GitHub🤗"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mettimi una stella su GitHub🤗"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GitHubでスターしてください🤗"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GitHub에서 별표를 눌러 주세요🤗"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geef me een ster op GitHub🤗"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Daj mi gwiazdkę na GitHubie🤗"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dê uma estrela no GitHub🤗"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Поставьте мне звезду на GitHub🤗"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "กดดาวให้ฉันบน GitHub🤗"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GitHub'da bana yıldız ver🤗"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hãy gắn sao cho tôi trên GitHub🤗"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 GitHub 上星标我🤗"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 GitHub 上星標我🤗"
-          }
-        }
-      }
-    },
     "Show Scene in Menu Bar Icon" : {
       "localizations" : {
         "ar" : {
@@ -27969,125 +27862,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "停止"
-          }
-        }
-      }
-    },
-    "Storage Used: %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مساحة السجلات: %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Protokollspeicher: %@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Storage Used: %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Espacio de registros: %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Espace des journaux : %@"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "लॉग स्टोरेज: %@"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ruang log: %@"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spazio log: %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ログの使用容量：%@"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "로그 사용 용량: %@"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logboekopslag: %@"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Miejsce na logi: %@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Espaço dos registros: %@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Объём журналов: %@"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "พื้นที่บันทึก: %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Günlük alanı: %@"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dung lượng nhật ký: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "日志占用：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "日誌佔用：%@"
           }
         }
       }
@@ -31193,6 +30967,125 @@
         }
       }
     },
+    "When you press a volume key on the keyboard, MacMix adjusts the volume and shows the volume panel you selected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عند الضغط على مفتاح مستوى الصوت في لوحة المفاتيح، يضبط MacMix مستوى الصوت ويعرض لوحة الصوت التي اخترتها."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du eine Lautstärketaste auf der Tastatur drückst, regelt MacMix die Lautstärke und zeigt das ausgewählte Lautstärkepanel an."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you press a volume key on the keyboard, MacMix adjusts the volume and shows the volume panel you selected."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando pulsas una tecla de volumen del teclado, MacMix ajusta el volumen y muestra el panel de volumen que elegiste."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lorsque vous appuyez sur une touche de volume du clavier, MacMix règle le volume et affiche le panneau de volume que vous avez choisi."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जब आप कीबोर्ड पर वॉल्यूम कुंजी दबाते हैं, MacMix वॉल्यूम बदलता है और आपका चुना हुआ वॉल्यूम पैनल दिखाता है।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat Anda menekan tombol volume pada papan ketik, MacMix menyesuaikan volume dan menampilkan panel volume yang Anda pilih."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando premi un tasto del volume sulla tastiera, MacMix regola il volume e mostra il pannello del volume che hai scelto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーボードの音量キーを押すと、MacMixが音量を調節し、選択した音量パネルを表示します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키보드의 음량 키를 누르면 MacMix가 음량을 조절하고 선택한 음량 패널을 표시합니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als je op een volumetoets op het toetsenbord drukt, past MacMix het volume aan en toont het gekozen volumepaneel."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy naciśniesz klawisz głośności na klawiaturze, MacMix zmieni głośność i wyświetli wybrany panel głośności."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ao pressionar uma tecla de volume no teclado, o MacMix ajusta o volume e exibe o painel de volume que você escolheu."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда вы нажимаете клавишу громкости на клавиатуре, MacMix регулирует громкость и показывает выбранную панель громкости."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เมื่อกดปุ่มระดับเสียงบนแป้นพิมพ์ MacMix จะปรับระดับเสียงและแสดงแผงระดับเสียงที่คุณเลือก"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klavyedeki bir ses tuşuna bastığınızda MacMix sesi ayarlar ve seçtiğiniz ses panelini gösterir."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khi bạn nhấn phím âm lượng trên bàn phím, MacMix sẽ điều chỉnh âm lượng và hiển thị bảng âm lượng bạn đã chọn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下键盘上的音量键时，MacMix 会调节音量，并显示你选定的音量面板。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下鍵盤上的音量鍵時，MacMix 會調整音量，並顯示你選定的音量面板。"
+          }
+        }
+      }
+    },
     "Write to the developer by email." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33044,7 +32937,7 @@
       }
     },
     "Uses Accessibility to switch Bluetooth headphones and AirPlay devices faster. Control Center opens briefly." : {
-      "comment" : "Footer of the advanced settings section explaining the setting that connects devices through Control Center.",
+      "comment" : "Description below the setting that connects devices through Control Center.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

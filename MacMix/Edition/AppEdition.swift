@@ -73,7 +73,6 @@ protocol AppEdition: AnyObject {
     func aboutHeader() -> AnyView?
     func aboutSettingsRows() -> AnyView?
     func aboutToolbarButton() -> AnyView?
-    func aboutFooterLinks() -> AnyView?
     /// Extra terms that find the About page in control panel search.
     var aboutSearchLabels: [LocalizedStringResource] { get }
     var displayVersion: String? { get }
@@ -105,7 +104,6 @@ final class OpenSourceEdition: AppEdition {
     func aboutHeader() -> AnyView? { nil }
     func aboutSettingsRows() -> AnyView? { nil }
     func aboutToolbarButton() -> AnyView? { nil }
-    func aboutFooterLinks() -> AnyView? { AnyView(StarOnGitHubLink()) }
     var aboutSearchLabels: [LocalizedStringResource] { [] }
     var displayVersion: String? { nil }
     var releaseChannel: String { "source" }
