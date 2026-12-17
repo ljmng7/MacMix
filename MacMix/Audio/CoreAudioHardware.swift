@@ -1391,18 +1391,15 @@ nonisolated private func audioVolumeChannelElements(
     return [1, 2]
 }
 
-nonisolated final class CoreAudioDeviceObserver {
+nonisolated final class CoreAudioDeviceObserver: @unchecked Sendable {
     private static let logger = Logger(
         subsystem: "jazmin.MacMix",
         category: "CoreAudioListeners"
     )
     private static let burstCoalesceDelay: DispatchTimeInterval = .milliseconds(40)
-    private static let queueKey = DispatchSpecificKey<UInt8>()
-    private let queue: DispatchQueue = {
-        let q = DispatchQueue(label: "MacMix.CoreAudioDeviceObserver")
-        q.setSpecific(key: CoreAudioDeviceObserver.queueKey, value: 1)
-        return q
-    }()
+    private let queueKey = DispatchSpecificKey<UInt8>()
+    private let queue = DispatchQueue(label: "MacMix.CoreAudioDeviceObserver")
+    // Listener registration and all mutable observer state are confined to queue.
     private var outputDeviceID: AudioObjectID?
     private var inputDeviceID: AudioObjectID?
     private var isObservingSystem = false
@@ -1446,6 +1443,7 @@ nonisolated final class CoreAudioDeviceObserver {
         self.onOutputAppsChange = onOutputAppsChange
         self.onServiceRestarted = onServiceRestarted
         self.onProcessOutputStateChange = onProcessOutputStateChange
+        queue.setSpecific(key: queueKey, value: 1)
     }
 
     deinit {
@@ -1453,6 +1451,14 @@ nonisolated final class CoreAudioDeviceObserver {
     }
 
     func start() {
+        if DispatchQueue.getSpecific(key: queueKey) == 1 {
+            startOnQueue()
+        } else {
+            queue.sync { startOnQueue() }
+        }
+    }
+
+    private func startOnQueue() {
         guard !isObservingSystem else {
             return
         }
@@ -1547,6 +1553,14 @@ nonisolated final class CoreAudioDeviceObserver {
     }
 
     func stop() {
+        if DispatchQueue.getSpecific(key: queueKey) == 1 {
+            stopOnQueue()
+        } else {
+            queue.sync { stopOnQueue() }
+        }
+    }
+
+    private func stopOnQueue() {
         if isObservingSystem {
             removeSystemListener(selector: kAudioHardwarePropertyDevices, listener: deviceListListener)
             removeSystemListener(selector: kAudioHardwarePropertyDefaultOutputDevice, listener: defaultOutputDeviceListener)
@@ -1567,19 +1581,12 @@ nonisolated final class CoreAudioDeviceObserver {
             isObservingSystem = false
         }
 
-        let cleanup = {
-            self.cancelPendingNotifications()
-            self.removeAirPlayRouteListeners()
-            self.knownDeviceTransportTypes.removeAll()
-            self.removeDeviceListeners(for: .output)
-            self.removeDeviceListeners(for: .input)
-            self.removeProcessOutputListeners()
-        }
-        if DispatchQueue.getSpecific(key: Self.queueKey) == 1 {
-            cleanup()
-        } else {
-            queue.sync(execute: cleanup)
-        }
+        cancelPendingNotifications()
+        removeAirPlayRouteListeners()
+        knownDeviceTransportTypes.removeAll()
+        removeDeviceListeners(for: .output)
+        removeDeviceListeners(for: .input)
+        removeProcessOutputListeners()
     }
 
     private func rebindDevice(for direction: AudioDeviceDirection) {

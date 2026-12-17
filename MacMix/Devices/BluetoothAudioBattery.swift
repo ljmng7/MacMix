@@ -8,6 +8,7 @@ import CoreAudio
 import CoreBluetooth
 import Foundation
 import IOBluetooth
+import os
 
 nonisolated struct AudioDeviceBattery: Sendable, Equatable {
     let main: Int?
@@ -142,18 +143,17 @@ nonisolated final class BluetoothBatteryReader: @unchecked Sendable {
         process.standardOutput = standardOutput
         process.standardError = FileHandle.nullDevice
 
-        let outputLock = NSLock()
-        var outputData = Data()
+        let output = OSAllocatedUnfairLock(initialState: Data())
         let readHandle = standardOutput.fileHandleForReading
         readHandle.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            if chunk.isEmpty {
-                handle.readabilityHandler = nil
-                return
+            let reachedEOF = output.withLock { data in
+                let chunk = handle.availableData
+                data.append(chunk)
+                return chunk.isEmpty
             }
-            outputLock.lock()
-            outputData.append(chunk)
-            outputLock.unlock()
+            if reachedEOF {
+                handle.readabilityHandler = nil
+            }
         }
 
         let finished = DispatchSemaphore(value: 0)
@@ -174,11 +174,11 @@ nonisolated final class BluetoothBatteryReader: @unchecked Sendable {
         }
 
         readHandle.readabilityHandler = nil
-        let remainder = readHandle.readDataToEndOfFile()
-        outputLock.lock()
-        outputData.append(remainder)
-        let data = outputData
-        outputLock.unlock()
+        // Serialize the final drain with any readability callback already in flight.
+        let data = output.withLock { data in
+            data.append(readHandle.readDataToEndOfFile())
+            return data
+        }
 
         guard process.terminationStatus == 0 else {
             return nil
@@ -372,7 +372,7 @@ enum BluetoothBatteryMatcher {
     }
 
     static func shouldReadBattery(for devices: [AudioDevice]) -> Bool {
-        devices.contains(where: isBatteryCandidate)
+        devices.contains { isBatteryCandidate($0) }
     }
 
     nonisolated private static func mergedBattery(
@@ -591,7 +591,7 @@ enum AudioDeviceSFSymbols {
             return ["\(candidate).fill", candidate]
         }
 
-        return orderedCandidates.first(where: isSymbolAvailable) ?? "headphones"
+        return orderedCandidates.first { isSymbolAvailable($0) } ?? "headphones"
     }
 
     /// Device icons ask on every view update; loading the symbol each time showed up
