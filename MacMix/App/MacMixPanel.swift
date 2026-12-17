@@ -182,6 +182,7 @@ struct MenuBarPanelContent: View {
         )
         .tint(accentColor.resolvedColor(hasStudioAccess: hasStudioAccess))
         .environment(\.hasStudioAccess, hasStudioAccess)
+        .environment(\.usesMenuBarSegmentLayout, true)
         .frame(width: coordinator.isTemporary && coordinator.sceneFeedback != nil ? 240 : 320)
         .introspectMenuBarExtraWindow { window in
             coordinator.attachPanelWindow(window)
@@ -3550,25 +3551,21 @@ private extension SpatialAudioContentKind {
 
 private struct AccessorySegmentOption<Value: Hashable>: Identifiable {
     let value: Value
-    let title: LocalizedStringKey
-    let icon: AccessorySegmentIcon
+    let title: LocalizedStringResource
+    let iconName: String
 
     var id: Value { value }
-}
-
-private enum AccessorySegmentIcon {
-    case asset(String)
 }
 
 private extension AccessorySegmentOption where Value == ListeningMode {
     static func listeningMode(_ mode: ListeningMode) -> Self {
         switch mode {
         case .transparency:
-            Self(value: mode, title: "Transparency", icon: .asset("person.open.fill"))
+            Self(value: mode, title: "Transparency", iconName: "person.open.fill")
         case .adaptive:
-            Self(value: mode, title: "Adaptive", icon: .asset("person.and.sparkles.fill"))
+            Self(value: mode, title: "Adaptive", iconName: "person.and.sparkles.fill")
         case .noiseCancellation:
-            Self(value: mode, title: "Noise Cancellation", icon: .asset("person.closed.fill"))
+            Self(value: mode, title: "Noise Cancellation", iconName: "person.closed.fill")
         }
     }
 }
@@ -3577,11 +3574,11 @@ private extension AccessorySegmentOption where Value == SpatialAudioMode {
     static func spatialAudioMode(_ mode: SpatialAudioMode) -> Self {
         switch mode {
         case .off:
-            Self(value: mode, title: "Off", icon: .asset("person.spatialaudio.stereo.fill"))
+            Self(value: mode, title: "Off", iconName: "person.spatialaudio.stereo.fill")
         case .fixed:
-            Self(value: mode, title: "Fixed", icon: .asset("person.spatialaudio.stereo.fill"))
+            Self(value: mode, title: "Fixed", iconName: "person.spatialaudio.stereo.fill")
         case .headTracked:
-            Self(value: mode, title: "Head Tracked", icon: .asset("person.spatialaudio.stereo.3d.fill"))
+            Self(value: mode, title: "Head Tracked", iconName: "person.spatialaudio.stereo.3d.fill")
         }
     }
 }
@@ -3596,33 +3593,27 @@ private struct AccessorySegmentedControl<Value: Hashable>: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            HStack(spacing: 0) {
-                ForEach(options) { option in
-                    Button {
-                        onSelect(option.value)
-                    } label: {
-                        AccessorySegmentIconView(icon: option.icon)
-                            .font(.body.weight(.semibold))
-                            .imageScale(.medium)
-                            .frame(maxWidth: .infinity, minHeight: 34)
-                            .foregroundStyle(selection == option.value ? .white : .primary)
-                            .background {
-                                if selection == option.value {
-                                    Capsule(style: .continuous)
-                                        .fill(accentColor.resolvedColor(hasStudioAccess: hasStudioAccess))
-                                        .padding(2)
-                                }
+            if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
+                NativeSegmentedControl(
+                    segments: options.map {
+                        .init(title: String(localized: $0.title), imageName: $0.iconName)
+                    },
+                    selectedIndex: Binding(
+                        get: { options.firstIndex { $0.value == selection } ?? -1 },
+                        set: { index in
+                            if options.indices.contains(index) {
+                                onSelect(options[index].value)
                             }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!isEnabled)
-                    .accessibilityLabel(Text(option.title))
-                    .accessibilityAddTraits(selection == option.value ? .isSelected : [])
-                    .panelRevealRow()
-                }
+                        }
+                    ),
+                    isEnabled: isEnabled,
+                    controlSize: .large
+                )
+                .frame(maxWidth: .infinity)
+                .panelRevealRow()
+            } else {
+                legacyControl
             }
-            .background(.quaternary.opacity(0.8), in: Capsule(style: .continuous))
 
             HStack(alignment: .top, spacing: 0) {
                 ForEach(options) { option in
@@ -3639,16 +3630,35 @@ private struct AccessorySegmentedControl<Value: Hashable>: View {
         }
         .opacity(isEnabled ? 1 : 0.5)
     }
-}
 
-private struct AccessorySegmentIconView: View {
-    let icon: AccessorySegmentIcon
-
-    var body: some View {
-        switch icon {
-        case let .asset(symbolName):
-            Image(symbolName)
+    private var legacyControl: some View {
+        HStack(spacing: 0) {
+            ForEach(options) { option in
+                Button {
+                    onSelect(option.value)
+                } label: {
+                    Image(option.iconName)
+                        .font(.body.weight(.semibold))
+                        .imageScale(.medium)
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .foregroundStyle(selection == option.value ? .white : .primary)
+                        .background {
+                            if selection == option.value {
+                                Capsule(style: .continuous)
+                                    .fill(accentColor.resolvedColor(hasStudioAccess: hasStudioAccess))
+                                    .padding(2)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!isEnabled)
+                .accessibilityLabel(Text(option.title))
+                .accessibilityAddTraits(selection == option.value ? .isSelected : [])
+                .panelRevealRow()
+            }
         }
+        .background(.quaternary.opacity(0.8), in: Capsule(style: .continuous))
     }
 }
 

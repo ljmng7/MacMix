@@ -106,18 +106,39 @@ private struct AppEqualizerPanel: View {
     private var selectedPreset: EqualizerPreset? {
         (EqualizerPreset.builtIn + store.presets).first { $0.id == configuration.presetID }
     }
-    private var equalizerModePicker: some View {
-        Picker("EQ Controls", selection: Binding(get: { configuration.usesSimpleControls }, set: { simple in
+    private var equalizerModeSelection: Binding<Bool> {
+        Binding(get: { configuration.usesSimpleControls }, set: { simple in
             var next = store.configuration(for: app.bundleID)
             next.usesSimpleControls = simple
             onChange(next)
-        })) {
-            Text("Simple").tag(true)
-            Text("Fine").tag(false)
+        })
+    }
+
+    @ViewBuilder
+    private var equalizerModePicker: some View {
+        if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
+            NativeSegmentedControl(
+                segments: [
+                    .init(title: String(localized: "Simple")),
+                    .init(title: String(localized: "Fine")),
+                ],
+                selectedIndex: Binding(
+                    get: { equalizerModeSelection.wrappedValue ? 0 : 1 },
+                    set: { equalizerModeSelection.wrappedValue = $0 == 0 }
+                ),
+                controlSize: .small,
+                accessibilityTitle: String(localized: "EQ Controls")
+            )
+            .fixedSize()
+        } else {
+            Picker("EQ Controls", selection: equalizerModeSelection) {
+                Text("Simple").tag(true)
+                Text("Fine").tag(false)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
     }
 
     var body: some View {
@@ -126,11 +147,7 @@ private struct AppEqualizerPanel: View {
             PanelReveal(isExpanded: isExpanded?.wrappedValue ?? true, spacing: 8) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
-                        if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
-                            equalizerModePicker.buttonBorderShape(.capsule)
-                        } else {
-                            equalizerModePicker
-                        }
+                        equalizerModePicker
                         Spacer(minLength: 4)
                         NativeEqualizerPresetPicker(
                             presets: EqualizerPreset.builtIn + store.presets,

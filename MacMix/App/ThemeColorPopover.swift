@@ -55,8 +55,8 @@ struct ThemeColorPopover: View {
         VStack(spacing: 12) {
             header
 
-            NativeThemeModeSegmentedControl(
-                labels: Mode.allCases.map { String(localized: $0.title) },
+            NativeSegmentedControl(
+                segments: Mode.allCases.map { .init(title: String(localized: $0.title)) },
                 selectedIndex: Binding(
                     get: { mode.rawValue },
                     set: { newIndex in
@@ -234,65 +234,6 @@ struct ThemeColorPopover: View {
             updated.joined(separator: ","),
             forKey: ThemePreference.savedCustomAccentColors
         )
-    }
-}
-
-private struct NativeThemeModeSegmentedControl: NSViewRepresentable {
-    let labels: [String]
-    @Binding var selectedIndex: Int
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(selectedIndex: $selectedIndex)
-    }
-
-    func makeNSView(context: Context) -> NSSegmentedControl {
-        let control = NSSegmentedControl(
-            labels: labels,
-            trackingMode: .selectOne,
-            target: context.coordinator,
-            action: #selector(Coordinator.selectionChanged(_:))
-        )
-        control.segmentDistribution = .fillEqually
-        control.controlSize = .regular
-        control.selectedSegmentBezelColor = nil
-        if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
-            control.borderShape = .capsule
-        }
-        if #available(macOS 27.0, *), AppAppearanceFeatures.usesLiquidGlass {
-            control.role = .tabs
-        }
-        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        control.selectedSegment = selectedIndex
-        return control
-    }
-
-    func updateNSView(_ control: NSSegmentedControl, context: Context) {
-        context.coordinator.selectedIndex = $selectedIndex
-        for (index, label) in labels.enumerated() where index < control.segmentCount {
-            if control.label(forSegment: index) != label {
-                control.setLabel(label, forSegment: index)
-            }
-        }
-        if control.selectedSegment != selectedIndex {
-            control.selectedSegment = selectedIndex
-        }
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var selectedIndex: Binding<Int>
-
-        init(selectedIndex: Binding<Int>) {
-            self.selectedIndex = selectedIndex
-        }
-
-        @objc
-        func selectionChanged(_ sender: NSSegmentedControl) {
-            if selectedIndex.wrappedValue != sender.selectedSegment {
-                selectedIndex.wrappedValue = sender.selectedSegment
-            }
-        }
     }
 }
 
