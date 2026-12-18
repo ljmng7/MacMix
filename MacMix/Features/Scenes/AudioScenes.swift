@@ -271,30 +271,35 @@ private struct SceneGeneralSettings: View {
             Toggle("Show at Top of Panel", isOn: $store.showsInPanel)
             Toggle("Show Scene in Menu Bar Icon", isOn: $store.showsMenuBarScene)
             Toggle("Automatically Launch Mixed Apps", isOn: $store.launchesMixedApps)
-            Picker("Global Shortcuts", selection: Binding(
-                get: { SceneShortcutModifiers(rawValue: store.shortcutModifiers) ?? .controlOption },
-                set: { audio.changeSceneShortcut($0) }
-            )) {
-                ForEach(SceneShortcutModifiers.allCases) { modifiers in
-                    Text(verbatim: shortcutLabel(modifiers)).tag(modifiers)
+            LabeledContent {
+                ShortcutPicker(
+                    title: "Shortcuts",
+                    selection: Binding(
+                        get: { SceneShortcutModifiers(rawValue: store.shortcutModifiers) ?? .controlOption },
+                        set: { audio.changeSceneShortcut($0) }
+                    ),
+                    options: SceneShortcutModifiers.allCases,
+                    ranges: ["0–9"]
+                ) { modifiers in
+                    modifiers == .disabled ? [] : modifiers.label.map(String.init)
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Shortcuts")
+                    Text("1–9 activate scenes in order. 0 turns scenes off.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
-            .pickerStyle(.menu)
-            .tint(nil)
         } header: {
             Text("General")
         } footer: {
-            Text("1–9 activate scenes in order. 0 turns scenes off.")
             if audio.sceneShortcuts.hasConflict {
                 Text("These shortcuts are unavailable. Choose another combination.")
                     .font(.callout).foregroundStyle(.red)
             }
         }
         .toggleStyle(.switch)
-    }
-
-    private func shortcutLabel(_ modifiers: SceneShortcutModifiers) -> String {
-        modifiers == .disabled ? modifiers.label : modifiers.label + " 0–9"
     }
 }
 

@@ -7,18 +7,14 @@ struct MixVolumeShortcutPicker: View {
 
     var body: some View {
         LabeledContent {
-            Picker("Mix Shortcuts", selection: $model.mixShortcutModifier) {
-                ForEach(MixVolumeShortcutModifier.allCases) { modifier in
-                    if modifier == .disabled {
-                        Text("Off").tag(modifier)
-                    } else {
-                        Text(verbatim: modifier.symbol + " 1–9 F10/F11/F12").tag(modifier)
-                    }
-                }
+            ShortcutPicker(
+                title: "Mix Shortcuts",
+                selection: $model.mixShortcutModifier,
+                options: MixVolumeShortcutModifier.allCases,
+                ranges: ["1–9", "F10–F12"]
+            ) { modifier in
+                modifier == .disabled ? [] : [modifier.symbol]
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .tint(nil)
             .disabled(!model.isEnabled)
             .overlay {
                 if !model.isEnabled {
