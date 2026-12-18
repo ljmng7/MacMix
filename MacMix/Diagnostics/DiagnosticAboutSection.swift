@@ -7,31 +7,30 @@ struct DiagnosticAboutSection: View {
 
     var body: some View {
         Section {
-            Button { openWindow(id: DiagnosticFeedbackView.windowID) } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Logs and Feedback")
-                            .foregroundStyle(Color.primary)
-                        Text("Logs and diagnostic recordings stay on this Mac for up to 7 days and contain no audio, media titles or license information.")
-                            .font(.caption)
-                            .foregroundStyle(Color.secondary)
-                    }
-
-                    Spacer(minLength: 12)
-
-                    HStack(spacing: 5) {
-                        Text("Feedback")
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 11, weight: .medium))
-                            .imageScale(.medium)
-                            .accessibilityHidden(true)
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
+            HStack(alignment: .center, spacing: 0) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Logs and Feedback")
+                    Text("Logs and diagnostic recordings stay on this Mac for up to 7 days and contain no audio, media titles or license information.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 12)
                 .contentShape(Rectangle())
+                .onTapGesture {
+                    if !model.isWorking { showFeedback() }
+                }
+
+                Button(action: showFeedback) {
+                    Label("Feedback", systemImage: "exclamationmark.bubble")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.bordered)
+                .tint(nil)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: true, vertical: false)
+                .disabled(model.isWorking)
             }
-            .buttonStyle(.link)
-            .disabled(model.isWorking)
 
             HStack(spacing: 12) {
                 Button("Show in Finder") { Task { await model.showLogsInFinder() } }
@@ -52,6 +51,10 @@ struct DiagnosticAboutSection: View {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
             }
         }
+    }
+
+    private func showFeedback() {
+        openWindow(id: DiagnosticFeedbackView.windowID)
     }
 
     private var storageDescription: String {
