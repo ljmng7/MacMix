@@ -119,6 +119,7 @@ struct MacMixApp: App {
         .defaultSize(width: ControlPanelLayout.windowWidth, height: 700)
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified(showsTitle: false))
+        .commandsRemoved()
         .commands {
             CommandGroup(replacing: .sidebar) {}
 
@@ -165,6 +166,7 @@ struct MacMixApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .defaultPosition(.center)
+        .commandsRemoved()
 
         edition.scenes(EditionSceneContext(
             systemAudioPermissionStatus: runtime?.systemAudioPermissionStatus,
