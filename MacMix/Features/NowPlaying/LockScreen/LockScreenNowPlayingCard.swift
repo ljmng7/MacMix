@@ -443,14 +443,23 @@ private struct LockScreenArtwork: View {
 /// The progress bar of the system Now Playing live activity: the times either side of
 /// the track brighten with it while hovered or dragged.
 private struct LockScreenProgress: View {
+    @Environment(\.displayScale) private var displayScale
     @State private var seekFraction: Double?
     @State private var isHovering = false
+    @State private var trackWidth: CGFloat = 0
 
     let session: NowPlayingSessionState
     let onSeek: (TimeInterval) -> Void
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1, paused: !session.isPlaying || seekFraction != nil)) { context in
+        TimelineView(
+            NowPlayingProgressSchedule(
+                session: session,
+                trackWidth: trackWidth,
+                displayScale: displayScale,
+                isPaused: seekFraction != nil
+            )
+        ) { context in
             let duration = max(session.duration ?? 0, 0)
             let elapsed = min(session.elapsedTime(at: context.date), duration)
             let fraction = seekFraction ?? (duration > 0 ? elapsed / duration : 0)
@@ -473,6 +482,7 @@ private struct LockScreenProgress: View {
                     }
                 )
                 .frame(height: 16)
+                .onGeometryChange(for: CGFloat.self, of: \.size.width) { trackWidth = $0 }
                 Text(verbatim: "−\(Duration.seconds(max(duration - displayedElapsed, 0)).formatted(.time(pattern: .minuteSecond)))")
             }
             .font(.system(size: 10, weight: .medium))

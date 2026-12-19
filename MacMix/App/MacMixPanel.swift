@@ -186,7 +186,7 @@ struct MenuBarPanelContent: View {
         .frame(width: coordinator.isTemporary && coordinator.sceneFeedback != nil ? 240 : 320)
         .introspectMenuBarExtraWindow { window in
             coordinator.attachPanelWindow(window)
-            audioModel.observeAudioInterfaceWindow(window)
+            audioModel.observeAudioInterfaceWindow(window, isMenuBarPanel: true)
         }
         .onAppear {
             coordinator.panelDidAppear()

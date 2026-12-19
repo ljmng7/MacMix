@@ -624,17 +624,22 @@ final class AudioModel: NSObject {
     private var lastOutputAppsRefresh: TimeInterval = 0
     private var workspaceAppLaunchObserver: NSObjectProtocol?
 
-    func observeAudioInterfaceWindow(_ window: NSWindow) {
+    private weak var menuBarPanelWindow: NSWindow?
+    var menuBarPanelVisibilityDidChange: ((Bool) -> Void)?
+
+    func observeAudioInterfaceWindow(_ window: NSWindow, isMenuBarPanel: Bool = false) {
+        if isMenuBarPanel { menuBarPanelWindow = window }
         audioInterfaceWindows.add(window)
         updateAudioInterfaceVisibility()
     }
 
-    var interfaceVisibilityDidChange: ((Bool) -> Void)?
-
     private func updateAudioInterfaceVisibility() {
-        let visible = audioInterfaceWindows.allObjects.contains {
+        let isVisible: (NSWindow) -> Bool = {
             $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible)
         }
+        // The control panel can stay visible while the menu bar window closes.
+        menuBarPanelVisibilityDidChange?(menuBarPanelWindow.map(isVisible) ?? false)
+        let visible = audioInterfaceWindows.allObjects.contains(where: isVisible)
         guard visible != audioInterfaceIsVisible else { return }
         audioInterfaceIsVisible = visible
         if visible {
@@ -645,7 +650,6 @@ final class AudioModel: NSObject {
         }
         nearbyAccessoryScanner.setActive(visible)
         airPlayReceiverBrowser.setActive(visible)
-        interfaceVisibilityDidChange?(visible)
     }
 
     private let appAudioMixer = AppAudioMixer.shared

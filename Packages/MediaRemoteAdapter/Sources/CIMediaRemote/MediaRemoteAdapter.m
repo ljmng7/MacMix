@@ -45,8 +45,10 @@ static NSMutableDictionary<NSString *, NSNumber *> *gMissingInfoCounts;
 static NSMutableDictionary<NSString *, NSString *> *gArtworkSignatures;
 static NSMutableDictionary<NSString *, NSString *> *gDesiredArtworkSignatures;
 static NSMutableDictionary<NSString *, NSDictionary *> *gLastEmittedPayloads;
+static NSMutableDictionary<NSNumber *, NSString *> *gKnownApplicationNames;
 static NSMutableSet<NSString *> *gArtworkRequestsInFlight;
 static BOOL gRefreshPaused;
+static BOOL gNotificationRefreshScheduled;
 static pid_t gParentPID;
 
 static id sendObject0(id receiver, NSString *selectorName) {
@@ -361,6 +363,8 @@ static BOOL rememberPath(id path) {
 
 static void emitRemoval(NSString *identifier) {
     if (identifier.length == 0) return;
+    NSNumber *pid = gKnownPIDs[identifier];
+    if (pid != nil) [gKnownApplicationNames removeObjectForKey:pid];
     printDictionary(@{kSessionIdentifier : identifier, kRemoved : @YES});
     [gKnownPaths removeObjectForKey:identifier];
     [gKnownPIDs removeObjectForKey:identifier];
@@ -437,10 +441,17 @@ static void emitPath(id path) {
         if (pid > 0) payload[kPID] = @(pid);
         if (bundle.length > 0) payload[kBundleIdentifier] = bundle;
 
-        NSRunningApplication *application = pid > 0
-            ? [NSRunningApplication runningApplicationWithProcessIdentifier:pid]
-            : nil;
-        NSString *applicationName = application.localizedName ?: displayName;
+        NSString *applicationName = pid > 0 ? gKnownApplicationNames[@(pid)] : nil;
+        if (applicationName.length == 0 && pid > 0) {
+            NSRunningApplication *application =
+                [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+            applicationName = application.localizedName ?: displayName;
+            if (applicationName.length > 0) {
+                gKnownApplicationNames[@(pid)] = applicationName;
+            }
+        } else if (applicationName.length == 0) {
+            applicationName = displayName;
+        }
         if (applicationName.length > 0) {
             payload[kApplicationName] = applicationName;
         }
@@ -611,6 +622,7 @@ static void executeInlineCommand(NSString *line) {
             printErr(@"Missing elapsed time for set_time");
         }
     } else if ([name isEqualToString:@"refresh_all"]) {
+        // Explicit refreshes must reconcile optimistic UI even if the player did not change.
         [gLastEmittedPayloads removeAllObjects];
         refreshKnownPaths();
         discoverRunningApplications();
@@ -646,9 +658,14 @@ static void setupStdinReader(void) {
               break;
           }
       }
+      static NSData *newlineData;
+      static dispatch_once_t onceToken;
+      dispatch_once(&onceToken, ^{
+        newlineData = [NSData dataWithBytes:"\n" length:1];
+      });
       while (true) {
           NSRange newline =
-              [gStdinBuffer rangeOfData:[@"\n" dataUsingEncoding:NSUTF8StringEncoding]
+              [gStdinBuffer rangeOfData:newlineData
                                 options:0
                                   range:NSMakeRange(0, gStdinBuffer.length)];
           if (newline.location == NSNotFound) break;
@@ -711,8 +728,10 @@ void bootstrap(void) {
     gArtworkSignatures = [NSMutableDictionary dictionary];
     gDesiredArtworkSignatures = [NSMutableDictionary dictionary];
     gLastEmittedPayloads = [NSMutableDictionary dictionary];
+    gKnownApplicationNames = [NSMutableDictionary dictionary];
     gArtworkRequestsInFlight = [NSMutableSet set];
     gRefreshPaused = NO;
+    gNotificationRefreshScheduled = NO;
     setupProcessMonitoring();
 }
 
@@ -729,18 +748,17 @@ void loop(void) {
     });
 
     void (^handler)(__unused NSNotification *) = ^(__unused NSNotification *note) {
-      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC),
-                     gQueue, ^{
-        refreshCurrentAndKnownPaths();
+      dispatch_async(gQueue, ^{
+        if (gNotificationRefreshScheduled) return;
+        gNotificationRefreshScheduled = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC),
+                       gQueue, ^{
+          gNotificationRefreshScheduled = NO;
+          refreshCurrentAndKnownPaths();
+        });
       });
     };
-    void (^applicationHandler)(__unused NSNotification *) =
-        ^(__unused NSNotification *note) {
-      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC),
-                     gQueue, ^{
-        refreshCurrentAndKnownPaths();
-      });
-    };
+    void (^applicationHandler)(__unused NSNotification *) = handler;
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserverForName:(__bridge NSString *)
                                    kMRMediaRemoteNowPlayingInfoDidChangeNotification
@@ -765,6 +783,9 @@ void loop(void) {
                               usingBlock:^(NSNotification *note) {
       NSRunningApplication *application = note.userInfo[NSWorkspaceApplicationKey];
       dispatch_async(gQueue, ^{
+        if (application.processIdentifier > 0) {
+            [gKnownApplicationNames removeObjectForKey:@(application.processIdentifier)];
+        }
         NSArray *identifiers = gKnownPaths.allKeys.copy;
         for (NSString *identifier in identifiers) {
             if (gKnownPIDs[identifier].intValue == application.processIdentifier ||

@@ -32,16 +32,22 @@ struct NowPlayingMarqueeText: View {
     let font: Font
     let scrolls: Bool
     let isExplicit: Bool
+    let isActive: Bool
 
-    init(_ text: String, font: Font, scrolls: Bool, isExplicit: Bool = false) {
+    init(_ text: String, font: Font, scrolls: Bool, isExplicit: Bool = false, isActive: Bool = true) {
         self.text = text
         self.font = font
         self.scrolls = scrolls
         self.isExplicit = isExplicit
+        self.isActive = isActive
+    }
+
+    private var isOverflowing: Bool {
+        textWidth > availableWidth + 0.5
     }
 
     private var isScrolling: Bool {
-        scrolls && textWidth > availableWidth + 0.5
+        scrolls && isActive && isOverflowing
     }
 
     /// The travel depends only on the text, so the line keeps gliding while the space
@@ -54,21 +60,37 @@ struct NowPlayingMarqueeText: View {
     private var glideDuration: Double { Double(distance / Self.pointsPerSecond) }
 
     var body: some View {
-        // The offset is worked out from the clock rather than animated, so restarting
-        // never leaves an earlier glide running on top of the new one.
-        TimelineView(.animation(paused: glideStart == nil)) { context in
-            NowPlayingMarqueeTrack(
-                offset: offset(at: context.date),
-                text: text,
-                font: font,
-                isExplicit: isExplicit,
-                showsSecondCopy: isScrolling,
-                onTextWidth: { textWidth = $0 },
-                onAvailableWidth: { availableWidth = $0 }
-            )
-        }
-        .task(id: scrollKey) {
-            await scroll()
+        Group {
+            if scrolls {
+                // The offset is worked out from the clock rather than animated, so restarting
+                // never leaves an earlier glide running on top of the new one.
+                TimelineView(.animation(paused: glideStart == nil || !isActive)) { context in
+                    NowPlayingMarqueeTrack(
+                        offset: offset(at: context.date),
+                        text: text,
+                        font: font,
+                        isExplicit: isExplicit,
+                        showsSecondCopy: isScrolling,
+                        showsFadeMask: isOverflowing,
+                        onTextWidth: { textWidth = $0 },
+                        onAvailableWidth: { availableWidth = $0 }
+                    )
+                }
+                .task(id: scrollKey) {
+                    await scroll()
+                }
+            } else {
+                NowPlayingMarqueeTrack(
+                    offset: 0,
+                    text: text,
+                    font: font,
+                    isExplicit: isExplicit,
+                    showsSecondCopy: false,
+                    showsFadeMask: isOverflowing,
+                    onTextWidth: { textWidth = $0 },
+                    onAvailableWidth: { availableWidth = $0 }
+                )
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: text))
@@ -105,6 +127,7 @@ private struct NowPlayingMarqueeTrack: View {
     let font: Font
     let isExplicit: Bool
     let showsSecondCopy: Bool
+    let showsFadeMask: Bool
     let onTextWidth: (CGFloat) -> Void
     let onAvailableWidth: (CGFloat) -> Void
 
@@ -119,7 +142,7 @@ private struct NowPlayingMarqueeTrack: View {
     }
 
     var body: some View {
-        Text(verbatim: " ")
+        let base = Text(verbatim: " ")
             .font(font)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -137,7 +160,8 @@ private struct NowPlayingMarqueeTrack: View {
                 }
                 .offset(x: offset)
             }
-            .mask {
+        if showsFadeMask {
+            base.mask {
                 HStack(spacing: 0) {
                     LinearGradient(colors: [.clear, .white], startPoint: .leading, endPoint: .trailing)
                         .frame(width: leadingFadeWidth)
@@ -147,6 +171,9 @@ private struct NowPlayingMarqueeTrack: View {
                         .frame(width: NowPlayingMarqueeText.fadeWidth)
                 }
             }
+        } else {
+            base
+        }
     }
 
     /// The explicit badge follows the title and scrolls with it, as in the live activity.

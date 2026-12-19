@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import CryptoKit
 import MediaRemoteAdapter
 import Observation
 import OSLog
@@ -11,6 +12,8 @@ import OSLog
 @MainActor
 @Observable
 final class NowPlayingSessionState: Identifiable {
+    fileprivate static let seekTimeout: TimeInterval = 2.5
+
     private struct PendingSeek {
         let position: TimeInterval
         let requestedAt: Date
@@ -42,8 +45,10 @@ final class NowPlayingSessionState: Identifiable {
     private(set) var isExplicit: Bool
 
     @ObservationIgnored private(set) var playerPathDataBase64: String
-    @ObservationIgnored private var artworkDataBase64: String?
+    @ObservationIgnored private var artworkDigest: SHA256.Digest?
     @ObservationIgnored private var pendingSeek: PendingSeek?
+    @ObservationIgnored private static var applicationIconCache: [String: NSImage] = [:]
+    @ObservationIgnored private static var missingApplicationIcons: Set<String> = []
 
     init?(payload: TrackInfo.Payload) {
         guard let id = payload.sessionIdentifier,
@@ -69,7 +74,7 @@ final class NowPlayingSessionState: Identifiable {
         }
         playbackRate = payload.playbackRate ?? (initialIsPlaying ? 1 : 0)
         artwork = payload.artwork
-        artworkDataBase64 = payload.artworkDataBase64
+        artworkDigest = Self.artworkDigest(for: payload.artworkDataBase64)
         self.playerPathDataBase64 = playerPathDataBase64
         isControllable = payload.isControllable ?? false
         isExplicit = payload.isExplicit ?? false
@@ -99,6 +104,12 @@ final class NowPlayingSessionState: Identifiable {
             requestedAt: date,
             expectedIsPlaying: isPlaying
         )
+    }
+
+    fileprivate func expireSeek(requestedAt: Date) -> Bool {
+        guard pendingSeek?.requestedAt == requestedAt else { return false }
+        pendingSeek = nil
+        return true
     }
 
     func update(from payload: TrackInfo.Payload) {
@@ -168,12 +179,15 @@ final class NowPlayingSessionState: Identifiable {
         }
         if trackDidChange,
            payload.artworkDataBase64 == nil {
-            artworkDataBase64 = nil
+            artworkDigest = nil
             artwork = nil
         } else if let artworkDataBase64 = payload.artworkDataBase64,
-                  artworkDataBase64 != self.artworkDataBase64 {
-            self.artworkDataBase64 = artworkDataBase64
-            artwork = payload.artwork
+                  !artworkDataBase64.isEmpty {
+            let nextDigest = Self.artworkDigest(for: artworkDataBase64)
+            if nextDigest != artworkDigest {
+                artworkDigest = nextDigest
+                artwork = payload.artwork
+            }
         }
     }
 
@@ -193,7 +207,7 @@ final class NowPlayingSessionState: Identifiable {
 
         let now = Date()
         let age = max(0, now.timeIntervalSince(pendingSeek.requestedAt))
-        if age >= 2.5 {
+        if age >= Self.seekTimeout {
             self.pendingSeek = nil
             return SeekReconciliation(
                 acceptsPosition: true,
@@ -270,14 +284,35 @@ final class NowPlayingSessionState: Identifiable {
         }
     }
 
+    private static func artworkDigest(for base64: String?) -> SHA256.Digest? {
+        guard let base64, !base64.isEmpty else { return nil }
+        var hasher = SHA256()
+        let hashed: Void? = base64.utf8.withContiguousStorageIfAvailable { buffer in
+            hasher.update(bufferPointer: UnsafeRawBufferPointer(buffer))
+        }
+        if hashed == nil {
+            hasher.update(data: Data(base64.utf8))
+        }
+        return hasher.finalize()
+    }
+
     private static func applicationIcon(for bundleIdentifier: String) -> NSImage? {
-        guard !bundleIdentifier.isEmpty,
-              let applicationURL = NSWorkspace.shared.urlForApplication(
-                withBundleIdentifier: bundleIdentifier
-              ) else {
+        guard !bundleIdentifier.isEmpty else { return nil }
+        if let cached = applicationIconCache[bundleIdentifier] {
+            return cached
+        }
+        if missingApplicationIcons.contains(bundleIdentifier) {
             return nil
         }
-        return NSWorkspace.shared.icon(forFile: applicationURL.path)
+        guard let applicationURL = NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: bundleIdentifier
+        ) else {
+            missingApplicationIcons.insert(bundleIdentifier)
+            return nil
+        }
+        let icon = NSWorkspace.shared.icon(forFile: applicationURL.path)
+        applicationIconCache[bundleIdentifier] = icon
+        return icon
     }
 }
 
@@ -285,13 +320,13 @@ final class NowPlayingSessionState: Identifiable {
 @Observable
 final class NowPlayingModel {
     private(set) var sessions: [NowPlayingSessionState] = []
+    private(set) var isPanelVisible = false
 
     @ObservationIgnored private let controller = MediaController()
     @ObservationIgnored private var sessionsByID: [String: NowPlayingSessionState] = [:]
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
     @ObservationIgnored private var hasStudioAccess = false
-    @ObservationIgnored private var isPanelVisible = false
     @ObservationIgnored private var isLockScreenActive = false
     @ObservationIgnored private var isListening = false
     @ObservationIgnored private var consecutiveRestarts = 0
@@ -453,12 +488,23 @@ final class NowPlayingModel {
             return
         }
         let target = min(max(0, position), duration)
-        session.applySeek(to: target, at: Date())
+        let requestedAt = Date()
+        session.applySeek(to: target, at: requestedAt)
         controller.setTime(
             seconds: target,
             sessionIdentifier: session.id,
             playerPathDataBase64: session.playerPathDataBase64
         )
+        // A rejected seek can leave the player reporting an identical, deduplicated
+        // snapshot. Only the latest unconfirmed seek needs a forced refresh.
+        Task { @MainActor [weak self, weak session] in
+            do {
+                try await Task.sleep(for: .seconds(NowPlayingSessionState.seekTimeout))
+            } catch { return }
+            guard let self, let session, sessionsByID[session.id] === session,
+                  session.expireSeek(requestedAt: requestedAt) else { return }
+            refresh()
+        }
     }
 
     func openApplication(for session: NowPlayingSessionState) {

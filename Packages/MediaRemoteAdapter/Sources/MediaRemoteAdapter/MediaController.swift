@@ -22,6 +22,9 @@ public class MediaController {
     private static let sigpipeIgnored: Void = {
         signal(SIGPIPE, SIG_IGN)
     }()
+    private static let newlineData = Data([0x0A])
+    private static let nilData = Data("NIL".utf8)
+    private let jsonDecoder = JSONDecoder()
 
     public var onTrackInfoReceived: ((TrackInfo?) -> Void)?
     public var onListenerTerminated: (() -> Void)?
@@ -232,9 +235,8 @@ public class MediaController {
 
                 self.dataBuffer.append(incomingData)
 
-                guard let newlineData = "\n".data(using: .utf8) else { return [] }
                 var extracted: [Data] = []
-                while let range = self.dataBuffer.firstRange(of: newlineData, in: self.dataBufferSearchStart..<self.dataBuffer.count) {
+                while let range = self.dataBuffer.firstRange(of: Self.newlineData, in: self.dataBufferSearchStart..<self.dataBuffer.count) {
                     guard range.lowerBound <= self.dataBuffer.count else {
                         break
                     }
@@ -247,9 +249,8 @@ public class MediaController {
                 return extracted
             }()
 
-            let nilData = Data("NIL".utf8)
             for lineData in lines {
-                if lineData == nilData {
+                if lineData == Self.nilData {
                     DispatchQueue.main.async {
                         self.onTrackInfoReceived?(nil)
                     }
@@ -258,7 +259,7 @@ public class MediaController {
 
                 if !lineData.isEmpty {
                     do {
-                        let trackInfo = try JSONDecoder().decode(TrackInfo.self, from: lineData)
+                        let trackInfo = try self.jsonDecoder.decode(TrackInfo.self, from: lineData)
                         DispatchQueue.main.async {
                             self.hasReceivedEvent = true
                             let emitted = self.preservingArtworkIfDowngrade(trackInfo)

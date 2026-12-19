@@ -28,6 +28,7 @@ struct NowPlayingSection: View {
                 NowPlayingRow(
                     session: session,
                     isExpanded: expandedSessionID == session.id,
+                    isPanelVisible: model.isPanelVisible,
                     topContentInset: session.id == model.sessions.first?.id ? topContentInset : nil,
                     onToggleExpanded: {
                         DiagnosticLog.shared.record("interface", "now_playing_expansion", fields: [
@@ -72,6 +73,7 @@ struct NowPlayingSection: View {
 private struct NowPlayingRow: View {
     let session: NowPlayingSessionState
     let isExpanded: Bool
+    let isPanelVisible: Bool
     let topContentInset: CGFloat?
     let onToggleExpanded: () -> Void
     let onOpenApplication: () -> Void
@@ -84,6 +86,7 @@ private struct NowPlayingRow: View {
         NowPlayingRowContent(
             session: session,
             isExpanded: isExpanded,
+            isPanelVisible: isPanelVisible,
             topContentInset: topContentInset,
             onToggleExpanded: onToggleExpanded,
             onOpenApplication: onOpenApplication,
@@ -109,6 +112,7 @@ private struct NowPlayingRowContent: View {
 
     let session: NowPlayingSessionState
     let isExpanded: Bool
+    let isPanelVisible: Bool
     let topContentInset: CGFloat?
     let onToggleExpanded: () -> Void
     let onOpenApplication: () -> Void
@@ -143,6 +147,7 @@ private struct NowPlayingRowContent: View {
                     subtitle: session.subtitle,
                     isExplicit: session.isExplicit,
                     showsSoundwave: isExpanded,
+                    isActive: isPanelVisible,
                     action: onToggleExpanded
                 )
 
@@ -182,7 +187,7 @@ private struct NowPlayingRowContent: View {
 
                 // Retain the slider through the transition. Its internal updates must
                 // not inherit expansion animation; animate only its fade.
-                NowPlayingProgress(session: session, isActive: isExpanded, onSeek: onSeek)
+                NowPlayingProgress(session: session, isActive: isExpanded && isPanelVisible, onSeek: onSeek)
                     .transaction { $0.animation = nil }
                     .opacity(isExpanded ? 1 : 0)
                     .allowsHitTesting(isExpanded)
@@ -190,7 +195,8 @@ private struct NowPlayingRowContent: View {
 
                 NowPlayingSoundwave(
                     artwork: session.artwork,
-                    isAnimating: isExpanded && session.isPlaying && session.playbackRate > 0.01
+                    isAnimating: isExpanded && isPanelVisible && session.isPlaying && session.playbackRate > 0.01,
+                    preparesTexture: isExpanded
                 )
                 .frame(width: 24, height: 24)
                 .scaleEffect(18.0 / 24.0)
@@ -331,6 +337,7 @@ private struct NowPlayingExpansionButton: View {
     let subtitle: String
     let isExplicit: Bool
     let showsSoundwave: Bool
+    let isActive: Bool
     let action: () -> Void
 
     var body: some View {
@@ -340,7 +347,8 @@ private struct NowPlayingExpansionButton: View {
                     title,
                     font: .body.weight(.medium),
                     scrolls: true,
-                    isExplicit: isExplicit
+                    isExplicit: isExplicit,
+                    isActive: isActive
                 )
                 if !subtitle.isEmpty {
                     // A concrete label colour: the marquee's fade mask flattens the
@@ -412,6 +420,7 @@ struct NowPlayingSoundwave: View {
 
     let artwork: NSImage?
     let isAnimating: Bool
+    var preparesTexture: Bool = true
 
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var colorScheme
@@ -422,6 +431,7 @@ struct NowPlayingSoundwave: View {
             artwork: artwork,
             isAnimating: isAnimating,
             isVisible: isVisible,
+            preparesTexture: preparesTexture,
             displayScale: displayScale,
             colorScheme: colorScheme
         )
@@ -471,6 +481,7 @@ private struct NowPlayingSoundwaveLayers: NSViewRepresentable {
     let artwork: NSImage?
     let isAnimating: Bool
     let isVisible: Bool
+    let preparesTexture: Bool
     let displayScale: CGFloat
     let colorScheme: ColorScheme
 
@@ -481,7 +492,7 @@ private struct NowPlayingSoundwaveLayers: NSViewRepresentable {
     func updateNSView(_ view: NowPlayingSoundwaveLayerView, context: Context) {
         view.configure(
             artwork: artwork, isAnimating: isAnimating, isVisible: isVisible,
-            displayScale: displayScale, colorScheme: colorScheme
+            preparesTexture: preparesTexture, displayScale: displayScale, colorScheme: colorScheme
         )
     }
 
@@ -493,7 +504,7 @@ private struct NowPlayingSoundwaveLayers: NSViewRepresentable {
 private final class NowPlayingSoundwaveLayerView: NSView {
     private let textureLayer = CALayer()
     private let maskLayer = CALayer()
-    private var barLayers: [CAShapeLayer] = []
+    private var barLayers: [CALayer] = []
     private var timer: Timer?
     private var heights = Array(repeating: CGFloat(2), count: 6)
     private var velocities = Array(repeating: CGFloat.zero, count: 6)
@@ -503,6 +514,7 @@ private final class NowPlayingSoundwaveLayerView: NSView {
     private var artworkID: ObjectIdentifier?
     private var renderedScale: CGFloat = 0
     private var renderedScheme: ColorScheme?
+    private var hasRenderedTexture = false
     private var windowObservers: [NSObjectProtocol] = []
 
     override init(frame frameRect: NSRect) {
@@ -513,10 +525,12 @@ private final class NowPlayingSoundwaveLayerView: NSView {
         textureLayer.mask = maskLayer
         layer?.addSublayer(textureLayer)
         for index in 0..<6 {
-            let bar = CAShapeLayer()
-            bar.frame = CGRect(x: 12 - 8.75 + CGFloat(index) * 3.5 - 1, y: 0, width: 2, height: 24)
-            bar.fillColor = NSColor.white.cgColor
-            bar.path = Self.path(height: 2)
+            let bar = CALayer()
+            bar.bounds = CGRect(x: 0, y: 0, width: 2, height: 2)
+            bar.position = CGPoint(x: 12 - 8.75 + CGFloat(index) * 3.5, y: 12)
+            bar.backgroundColor = NSColor.white.cgColor
+            bar.cornerRadius = 1
+            bar.cornerCurve = .circular
             maskLayer.addSublayer(bar)
             barLayers.append(bar)
         }
@@ -561,10 +575,29 @@ private final class NowPlayingSoundwaveLayerView: NSView {
 
     func configure(
         artwork: NSImage?, isAnimating: Bool, isVisible: Bool,
-        displayScale: CGFloat, colorScheme: ColorScheme
+        preparesTexture: Bool, displayScale: CGFloat, colorScheme: ColorScheme
     ) {
         let nextID = artwork.map(ObjectIdentifier.init)
-        if nextID != artworkID || displayScale != renderedScale || colorScheme != renderedScheme {
+        let needsTexture = preparesTexture || isAnimating || heights.contains(where: { abs($0 - 2) > 0.01 })
+        if artwork == nil {
+            if !hasRenderedTexture || artworkID != nil || colorScheme != renderedScheme {
+                var fallbackColor = NSColor.secondaryLabelColor.cgColor
+                let appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
+                appearance?.performAsCurrentDrawingAppearance {
+                    fallbackColor = NSColor.secondaryLabelColor.cgColor
+                }
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                textureLayer.contents = nil
+                textureLayer.backgroundColor = fallbackColor
+                CATransaction.commit()
+                artworkID = nil
+                renderedScale = displayScale
+                renderedScheme = colorScheme
+                hasRenderedTexture = true
+            }
+        } else if needsTexture,
+                  !hasRenderedTexture || nextID != artworkID || displayScale != renderedScale || colorScheme != renderedScheme {
             // Render the exact existing filtered fill once per artwork/appearance,
             // rather than re-evaluating its image, blur and blend every frame.
             let renderer = ImageRenderer(content:
@@ -575,12 +608,14 @@ private final class NowPlayingSoundwaveLayerView: NSView {
             renderer.scale = displayScale
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            textureLayer.backgroundColor = nil
             textureLayer.contents = renderer.cgImage
             textureLayer.contentsScale = displayScale
             CATransaction.commit()
             artworkID = nextID
             renderedScale = displayScale
             renderedScheme = colorScheme
+            hasRenderedTexture = true
         }
         self.isAnimating = isAnimating
         self.isVisible = isVisible
@@ -597,7 +632,7 @@ private final class NowPlayingSoundwaveLayerView: NSView {
         let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             self?.tick()
         }
-        timer.tolerance = 0.002
+        timer.tolerance = 0.005
         self.timer = timer
         RunLoop.main.add(timer, forMode: .common)
     }
@@ -611,7 +646,7 @@ private final class NowPlayingSoundwaveLayerView: NSView {
         CATransaction.setDisableActions(true)
         for bar in barLayers {
             bar.removeAllAnimations()
-            bar.path = Self.path(height: 2)
+            bar.bounds.size.height = 2
         }
         CATransaction.commit()
     }
@@ -652,29 +687,20 @@ private final class NowPlayingSoundwaveLayerView: NSView {
                 + frequency * (-displacement * sine + coefficient * cosine)
             ))
             let bar = barLayers[index]
-            let nextPath = Self.path(height: heights[index])
-            let animation = CABasicAnimation(keyPath: "path")
-            animation.fromValue = bar.presentation()?.path ?? bar.path
-            animation.toValue = nextPath
+            let nextHeight = max(2, heights[index])
+            let fromHeight = bar.presentation()?.bounds.size.height ?? bar.bounds.size.height
+            let animation = CABasicAnimation(keyPath: "bounds.size.height")
+            animation.fromValue = fromHeight
+            animation.toValue = nextHeight
             animation.duration = 1.0 / 30.0
             animation.timingFunction = CAMediaTimingFunction(name: .linear)
-            bar.path = nextPath
+            bar.bounds.size.height = nextHeight
             bar.add(animation, forKey: "height")
         }
         CATransaction.commit()
         if !isAnimating && zip(heights, velocities).allSatisfy({ abs($0.0 - 2) < 0.01 && abs($0.1) < 0.05 }) {
             stop()
         }
-    }
-
-    private static func path(height: CGFloat) -> CGPath {
-        let height = max(0, height)
-        return CGPath(
-            roundedRect: CGRect(x: 0, y: 12 - height * 0.5, width: 2, height: height),
-            cornerWidth: min(2, height) * 0.5,
-            cornerHeight: min(2, height) * 0.5,
-            transform: nil
-        )
     }
 }
 
@@ -828,15 +854,24 @@ private struct NowPlayingArtwork: View {
 /// The lock screen card's progress track, with the times beneath it brightening with
 /// it while hovered or dragged.
 private struct NowPlayingProgress: View {
+    @Environment(\.displayScale) private var displayScale
     @State private var seekFraction: Double?
     @State private var isHovering = false
+    @State private var trackWidth: CGFloat = 0
 
     let session: NowPlayingSessionState
     let isActive: Bool
     let onSeek: (TimeInterval) -> Void
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1, paused: !isActive || !session.isPlaying || seekFraction != nil)) { context in
+        TimelineView(
+            NowPlayingProgressSchedule(
+                session: session,
+                trackWidth: trackWidth,
+                displayScale: displayScale,
+                isPaused: !isActive || seekFraction != nil
+            )
+        ) { context in
             let duration = max(session.duration ?? 0, 0)
             let elapsed = min(session.elapsedTime(at: context.date), duration)
             let fraction = seekFraction ?? (duration > 0 ? elapsed / duration : 0)
@@ -859,6 +894,7 @@ private struct NowPlayingProgress: View {
                     }
                 )
                 .frame(height: 14)
+                .onGeometryChange(for: CGFloat.self, of: \.size.width) { trackWidth = $0 }
 
                 HStack {
                     Text(Duration.seconds(displayedElapsed), format: .time(pattern: .minuteSecond))

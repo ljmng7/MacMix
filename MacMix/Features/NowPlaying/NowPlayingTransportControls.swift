@@ -116,6 +116,101 @@ private struct NowPlayingTransportButtonStyle: ButtonStyle {
     }
 }
 
+/// Wakes a Now Playing progress bar only when its fill crosses a physical pixel
+/// or either time label crosses a rounding boundary, matching continuous updates
+/// without re-evaluating SwiftUI on every display frame.
+struct NowPlayingProgressSchedule: TimelineSchedule, Equatable {
+    private static let boundaryEpsilon: TimeInterval = 0.002
+    private static let minimumStep: TimeInterval = 1.0 / 60.0
+
+    let baseElapsed: TimeInterval
+    let anchorTimestamp: Date?
+    let duration: TimeInterval
+    let playbackRate: Double
+    let trackWidth: CGFloat
+    let displayScale: CGFloat
+    let isPaused: Bool
+
+    init(
+        session: NowPlayingSessionState,
+        trackWidth: CGFloat,
+        displayScale: CGFloat,
+        isPaused: Bool
+    ) {
+        let duration = max(session.duration ?? 0, 0)
+        self.duration = duration
+        self.baseElapsed = min(max(0, session.elapsedTime ?? 0), duration)
+        self.anchorTimestamp = session.timestamp
+        self.playbackRate = session.playbackRate
+        self.trackWidth = trackWidth
+        self.displayScale = displayScale
+        self.isPaused = isPaused
+            || !session.isPlaying
+            || !(session.playbackRate > 0 && session.playbackRate.isFinite)
+            || session.timestamp == nil
+            || !(duration > 0 && duration.isFinite)
+    }
+
+    func entries(from startDate: Date, mode: Mode) -> Entries {
+        Entries(schedule: self, startDate: startDate, mode: mode)
+    }
+
+    struct Entries: Sequence, IteratorProtocol {
+        let schedule: NowPlayingProgressSchedule
+        let mode: Mode
+        private var nextDate: Date?
+
+        init(schedule: NowPlayingProgressSchedule, startDate: Date, mode: Mode) {
+            self.schedule = schedule
+            self.mode = mode
+            self.nextDate = startDate
+        }
+
+        mutating func next() -> Date? {
+            guard let current = nextDate else { return nil }
+            nextDate = schedule.nextUpdate(after: current, mode: mode)
+            return current
+        }
+    }
+
+    func nextUpdate(after date: Date, mode: Mode) -> Date? {
+        guard !isPaused,
+              let anchorTimestamp,
+              playbackRate > 0, playbackRate.isFinite,
+              duration > 0, duration.isFinite else {
+            return nil
+        }
+        let referenceDate = max(date, anchorTimestamp)
+        let elapsed = min(
+            max(0, baseElapsed + referenceDate.timeIntervalSince(anchorTimestamp) * playbackRate),
+            duration
+        )
+        guard elapsed.isFinite, elapsed < duration else { return nil }
+
+        // `Duration.FormatStyle.time(pattern: .minuteSecond)` rounds to the
+        // nearest second, flipping at half-second boundaries.
+        let nextElapsedLabel = floor(elapsed + 0.5) + 0.5
+        let remaining = duration - elapsed
+        let nextRemainingLabel = ceil(remaining - 0.5) - 0.5
+        var nextElapsed = min(nextElapsedLabel, duration - nextRemainingLabel)
+
+        // SwiftUI snaps `Rectangle().frame(width:)` to the nearest physical pixel.
+        if mode == .normal,
+           trackWidth > 0, trackWidth.isFinite,
+           displayScale > 0, displayScale.isFinite {
+            let trackPixels = trackWidth * displayScale
+            let currentPixels = elapsed / duration * trackPixels
+            let nextBarElapsed = (floor(currentPixels + 0.5) + 0.5) / trackPixels * duration
+            nextElapsed = min(nextElapsed, nextBarElapsed)
+        }
+
+        nextElapsed = min(nextElapsed, duration)
+        let rawDelta = (nextElapsed - elapsed) / playbackRate
+        guard rawDelta.isFinite, rawDelta >= 0 else { return nil }
+        return referenceDate.addingTimeInterval(max(rawDelta + Self.boundaryEpsilon, Self.minimumStep))
+    }
+}
+
 /// A thumbless scrubber track drawn like the one in the system Now Playing live activity:
 /// a fixed-height track whose fill is clipped to the track's shape, grey at rest and
 /// brighter while hovered or dragged. SwiftUI's thumbless `Slider` is thinner and keeps

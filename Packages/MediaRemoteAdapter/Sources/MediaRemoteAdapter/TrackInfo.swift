@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ImageIO
 
 public struct TrackInfo: Codable {
     public let payload: Payload
@@ -176,7 +177,24 @@ public struct TrackInfo: Codable {
             }
         }
 
+        private static let maximumArtworkPixelSize = 384
+
         private static func decodeArtwork(_ data: Data) -> NSImage? {
+            if let source = CGImageSourceCreateWithData(data as CFData, nil) {
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceShouldCacheImmediately: true,
+                    kCGImageSourceThumbnailMaxPixelSize: maximumArtworkPixelSize,
+                ]
+                if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                    return NSImage(
+                        cgImage: cgImage,
+                        size: NSSize(width: cgImage.width, height: cgImage.height)
+                    )
+                }
+            }
+
             guard let representation = NSBitmapImageRep(data: data),
                   let cgImage = representation.cgImage else {
                 return NSImage(data: data)

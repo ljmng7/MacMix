@@ -283,7 +283,7 @@ private final class MacMixRuntime {
         audioModel.updateEqualizerAccess(entitlements.hasStudioAccess)
         let nowPlayingModel = NowPlayingModel(startsListening: false, defaults: defaults)
         nowPlayingModel.updateStudioAccess(entitlements.hasStudioAccess)
-        audioModel.interfaceVisibilityDidChange = { [weak nowPlayingModel] visible in
+        audioModel.menuBarPanelVisibilityDidChange = { [weak nowPlayingModel] visible in
             nowPlayingModel?.setPanelVisible(visible)
         }
         let systemAudioPermissionStatus = SystemAudioPermissionStatusModel()
