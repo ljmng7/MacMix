@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Where a build that sells Studio may show its own Studio UI.
 enum StudioPromptPlacement {
-    /// Above the title of the current-apps section on the Blacklist page.
-    case blacklistHeader
+    /// Above the first section on pages that require Studio.
+    case sectionHeader
     /// Below the Blacklist section.
     case blacklistFooter
     /// The Scenes page while Studio is unavailable.
@@ -111,11 +111,10 @@ final class OpenSourceEdition: AppEdition {
 
 /// A section header that shows the edition's Studio prompt, if any, above its title.
 struct StudioPromptHeader: View {
-    let placement: StudioPromptPlacement
     let title: LocalizedStringKey
 
     var body: some View {
-        if let prompt = Edition.shared.studioPrompt(placement) {
+        if let prompt = Edition.shared.studioPrompt(.sectionHeader) {
             VStack(alignment: .leading, spacing: 28) {
                 prompt
                     .frame(maxWidth: .infinity)

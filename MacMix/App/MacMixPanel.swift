@@ -1017,6 +1017,8 @@ private struct ControlPanelDetail: View {
                 Edition.shared.licensePage()?.content
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Color(nsColor: .windowBackgroundColor))
         .navigationSplitViewColumnWidth(
             min: ControlPanelLayout.detailMinWidth,
             ideal: ControlPanelLayout.detailIdealWidth
@@ -1680,7 +1682,7 @@ private struct CurrentAudioAppsBlacklistSection: View {
                 }
             }
         } header: {
-            StudioPromptHeader(placement: .blacklistHeader, title: "Current")
+            StudioPromptHeader(title: "Current")
         }
     }
 }
@@ -1890,10 +1892,10 @@ private struct ControlPanelPersonalizationPage: View {
                     selection: $accentColor,
                     customColorHex: $customAccentColorHex
                 )
+                .disabled(!hasStudioAccess)
             } header: {
-                StudioRequirementHeader(title: "Appearance")
+                StudioPromptHeader(title: "Appearance")
             }
-            .disabled(!hasStudioAccess)
 
             Section {
                 Toggle(isOn: $showsNowPlayingInPanel) {
@@ -1909,7 +1911,7 @@ private struct ControlPanelPersonalizationPage: View {
                 LockScreenNowPlayingPreviewPicker()
                 #endif
             } header: {
-                StudioRequirementHeader(title: "Now Playing")
+                Text("Now Playing")
             }
             .disabled(!hasStudioAccess)
         }
