@@ -14,7 +14,11 @@ struct NowPlayingSection: View {
     var body: some View {
         // One clock for every row, so one closing while another opens keeps
         // the rows below still.
-        PanelExpansionGroup(expanded: expandedSessionID) {
+        PanelExpansionGroup(
+            expanded: expandedSessionID,
+            heightChange: NowPlayingRowLayout.height(isExpanded: true, topContentInset: topContentInset)
+                - NowPlayingRowLayout.height(isExpanded: false, topContentInset: topContentInset)
+        ) {
             rows
         }
         .onAppear {
@@ -230,8 +234,7 @@ private struct NowPlayingRowLayout: Layout {
 
     struct Cache {
         var width: CGFloat = -1
-        var compactTitleHeight: CGFloat = 0
-        var expandedTitleHeight: CGFloat = 0
+        var titleHeight: CGFloat = 0
         var progressHeight: CGFloat = 0
     }
 
@@ -240,7 +243,6 @@ private struct NowPlayingRowLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width ?? 292
-        measure(width: width, subviews: subviews, cache: &cache)
         return CGSize(width: width, height: Self.height(isExpanded: isExpanded, topContentInset: topContentInset))
     }
 
@@ -264,7 +266,7 @@ private struct NowPlayingRowLayout: Layout {
         let expandedWidth = max(0, bounds.width - 128)
         let compactTitleWidth = Self.compactTitleWidth(in: bounds.width)
         let titleWidth = endpoint(compactTitleWidth, expandedWidth)
-        let titleHeight = endpoint(cache.compactTitleHeight, cache.expandedTitleHeight)
+        let titleHeight = cache.titleHeight
         let textX = bounds.minX + endpoint(48, 128)
         let contentTop = bounds.minY + endpoint(
             Self.topInset(isExpanded: false, topContentInset: topContentInset),
@@ -272,14 +274,14 @@ private struct NowPlayingRowLayout: Layout {
         // Keep detail-only controls anchored to the expanded top inset. The
         // compact row's extra 4 pt of padding must not move their fade-out.
         let expandedContentTop = bounds.minY + Self.topInset(isExpanded: true, topContentInset: topContentInset)
-        let stackHeight = cache.expandedTitleHeight + Self.controlHeight + cache.progressHeight + Self.stackGap * 2
+        let stackHeight = titleHeight + Self.controlHeight + cache.progressHeight + Self.stackGap * 2
         let stackTop = (116 - stackHeight) * 0.5
-        let titleY = contentTop + endpoint((38 - cache.compactTitleHeight) * 0.5, stackTop)
+        let titleY = contentTop + endpoint((38 - titleHeight) * 0.5, stackTop)
         let controlsCenterY = contentTop + endpoint(
             19,
-            stackTop + cache.expandedTitleHeight + Self.stackGap + Self.controlHeight * 0.5
+            stackTop + titleHeight + Self.stackGap + Self.controlHeight * 0.5
         )
-        let expandedControlsCenterY = expandedContentTop + stackTop + cache.expandedTitleHeight
+        let expandedControlsCenterY = expandedContentTop + stackTop + titleHeight
             + Self.stackGap + Self.controlHeight * 0.5
         let nextX = bounds.maxX - Self.skipInset
         subviews[0].place(at: CGPoint(x: bounds.minX, y: contentTop), anchor: .topLeading,
@@ -302,7 +304,7 @@ private struct NowPlayingRowLayout: Layout {
                           anchor: .topLeading,
                           proposal: ProposedViewSize(width: expandedWidth, height: cache.progressHeight))
         subviews[6].place(at: CGPoint(x: bounds.maxX - 9,
-                                      y: expandedContentTop + stackTop + cache.expandedTitleHeight * 0.5 + 2),
+                                      y: expandedContentTop + stackTop + titleHeight * 0.5 + 2),
                           anchor: .center, proposal: ProposedViewSize(width: 18, height: 18))
     }
 
@@ -313,10 +315,9 @@ private struct NowPlayingRowLayout: Layout {
     private func measure(width: CGFloat, subviews: Subviews, cache: inout Cache) {
         guard cache.width != width else { return }
         let expandedWidth = max(0, width - 128)
-        cache.compactTitleHeight = subviews[1].sizeThatFits(
-            ProposedViewSize(width: Self.compactTitleWidth(in: width), height: nil)
-        ).height
-        cache.expandedTitleHeight = subviews[1].sizeThatFits(
+        // Both lines are single-line overlays. Only the font and presence of a
+        // subtitle affect height, so one measurement serves both endpoints.
+        cache.titleHeight = subviews[1].sizeThatFits(
             ProposedViewSize(width: expandedWidth, height: nil)
         ).height
         cache.progressHeight = subviews[5].sizeThatFits(

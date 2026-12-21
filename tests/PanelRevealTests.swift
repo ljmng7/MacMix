@@ -180,7 +180,7 @@ struct PanelRevealTests {
             let onHeight: (CGFloat) -> Void
 
             var body: some View {
-                PanelExpansionGroup(expanded: expandedKey) {
+                PanelExpansionGroup(expanded: expandedKey, heightChange: 80) {
                     VStack(spacing: 0) {
                         PanelHeightMorph(key: "a", collapsedHeight: 40, expandedHeight: 120) {
                             Color.clear.frame(height: 120)
@@ -228,6 +228,16 @@ struct PanelRevealTests {
         for h in heights {
             precondition(abs(h - 160) <= 1, "switching PanelExpansionGroup keys must keep total height steady, got \(h)")
         }
+        heights.removeAll()
+        model.setExpandedKey?(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+        precondition(heights.last == 80 && heights.contains { $0 > 80 && $0 < 160 },
+                     "group must collapse through intermediate heights to 80")
+        heights.removeAll()
+        model.setExpandedKey?("a")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+        precondition(heights.last == 160 && heights.contains { $0 > 80 && $0 < 160 },
+                     "group must expand through intermediate heights to 160")
         window.close()
         print("PASS: PanelExpansionGroup keeps combined height steady while switching rows")
     }

@@ -24,7 +24,7 @@ struct NowPlayingMarqueeText: View {
     )
 
     @State private var textWidth: CGFloat = 0
-    @State private var availableWidth: CGFloat = 0
+    @State private var isOverflowing = false
     /// When the current glide began; nil while the line rests at its start.
     @State private var glideStart: Date?
 
@@ -43,10 +43,6 @@ struct NowPlayingMarqueeText: View {
         self.isExplicit = isExplicit
         self.isActive = isActive
         self.keepsFadeMask = keepsFadeMask
-    }
-
-    private var isOverflowing: Bool {
-        textWidth > availableWidth + 0.5
     }
 
     private var isScrolling: Bool {
@@ -76,8 +72,9 @@ struct NowPlayingMarqueeText: View {
                         showsSecondCopy: isScrolling,
                         // Keep the same text view as expansion crosses the overflow threshold.
                         showsFadeMask: keepsFadeMask || isOverflowing,
+                        textWidth: textWidth,
                         onTextWidth: { textWidth = $0 },
-                        onAvailableWidth: { availableWidth = $0 }
+                        onOverflow: { isOverflowing = $0 }
                     )
                 }
                 .task(id: scrollKey) {
@@ -90,9 +87,11 @@ struct NowPlayingMarqueeText: View {
                     font: font,
                     isExplicit: isExplicit,
                     showsSecondCopy: false,
+                    measuresWidth: !keepsFadeMask,
                     showsFadeMask: keepsFadeMask || isOverflowing,
+                    textWidth: textWidth,
                     onTextWidth: { textWidth = $0 },
-                    onAvailableWidth: { availableWidth = $0 }
+                    onOverflow: { isOverflowing = $0 }
                 )
             }
         }
@@ -131,11 +130,11 @@ private struct NowPlayingMarqueeTrack: View {
     let font: Font
     let isExplicit: Bool
     let showsSecondCopy: Bool
+    var measuresWidth = true
     let showsFadeMask: Bool
+    let textWidth: CGFloat
     let onTextWidth: (CGFloat) -> Void
-    let onAvailableWidth: (CGFloat) -> Void
-
-    @State private var textWidth: CGFloat = 0
+    let onOverflow: (Bool) -> Void
 
     private var leadingFadeWidth: CGFloat {
         guard showsSecondCopy else { return 0 }
@@ -146,24 +145,30 @@ private struct NowPlayingMarqueeTrack: View {
     }
 
     var body: some View {
-        let base = Text(verbatim: " ")
+        let line = Text(verbatim: " ")
             .font(font)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { onAvailableWidth($0) }
-            .overlay(alignment: .leading) {
-                HStack(spacing: NowPlayingMarqueeText.gap) {
-                    label
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                            textWidth = width
-                            onTextWidth(width)
+        let base = Group {
+            if measuresWidth {
+                line
+                    .onGeometryChange(for: Bool.self) { [textWidth] geometry in
+                        textWidth > geometry.size.width + 0.5
+                    } action: { onOverflow($0) }
+                    .overlay(alignment: .leading) {
+                        HStack(spacing: NowPlayingMarqueeText.gap) {
+                            label.onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                                onTextWidth($0)
+                            }
+                            if showsSecondCopy { label }
                         }
-                    if showsSecondCopy {
-                        label
+                        .offset(x: offset)
                     }
-                }
-                .offset(x: offset)
+            } else {
+                // A fixed mask and no scrolling need neither width measurement.
+                line.overlay(alignment: .leading) { label }
             }
+        }
         if showsFadeMask {
             base.mask {
                 HStack(spacing: 0) {

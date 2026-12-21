@@ -56,6 +56,7 @@ private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
     let expanded: Key?
     /// Off to switch at once, for Reduce Motion.
     var animates = true
+    let pixelSteps: Double?
     /// Gets the progress of each expansion that is not closed.
     @ViewBuilder let content: (_ progress: [Key: Double]) -> Content
 
@@ -63,10 +64,11 @@ private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
     /// so a transition after Reduce Motion is turned off starts from the right place.
     @State private var displayedProgress: [Key: Double]
 
-    init(expanded: Key?, animates: Bool = true,
+    init(expanded: Key?, animates: Bool = true, pixelSteps: Double? = nil,
          @ViewBuilder content: @escaping (_ progress: [Key: Double]) -> Content) {
         self.expanded = expanded
         self.animates = animates
+        self.pixelSteps = pixelSteps
         self.content = content
         _displayedProgress = State(initialValue: expanded.map { [$0: 1] } ?? [:])
     }
@@ -92,10 +94,15 @@ private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
                         // is the progress when this transition began.
                         PanelDisplayLink { fraction in
                             let transition = PanelExpansionTransition(from: from, to: target)
+                            // Snap the shared fraction, never individual rows: switching
+                            // players must keep the sum of their heights constant.
+                            let step = pixelSteps.map { (fraction * $0).rounded() / $0 } ?? fraction
+                            let next = transition.progress(after: step)
+                            guard next != displayedProgress else { return }
                             var noAnimation = Transaction(animation: nil)
                             noAnimation.disablesAnimations = true
                             withTransaction(noAnimation) {
-                                displayedProgress = transition.progress(after: fraction)
+                                displayedProgress = next
                             }
                         }
                         // A change of target starts a new link at the last delivered progress.
@@ -368,14 +375,14 @@ struct VerticalClip: Shape {
 /// `PanelHeightMorph` inside `content` with its own `key`.
 struct PanelExpansionGroup<Key: Hashable, Content: View>: View {
     let expanded: Key?
+    let heightChange: CGFloat
     @ViewBuilder let content: Content
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        PanelExpansionDriver(expanded: expanded) { progress in
-            // Only the morphs read this, so the rows themselves are not
-            // rebuilt on every frame.
-            content.environment(\.panelExpansionProgress,
-                                Dictionary(uniqueKeysWithValues: progress.map { (AnyHashable($0.key), $0.value) }))
+        let steps = max(1, (heightChange * displayScale).rounded())
+        PanelExpansionDriver(expanded: expanded.map(AnyHashable.init), pixelSteps: steps) { progress in
+            content.environment(\.panelExpansionProgress, progress)
         }
     }
 }
@@ -410,8 +417,8 @@ private struct MorphLayout: Layout {
     let height: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)).width
-        return CGSize(width: proposal.width ?? width ?? 0, height: height)
+        let width = proposal.width ?? subviews.first?.sizeThatFits(.unspecified).width ?? 0
+        return CGSize(width: width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
