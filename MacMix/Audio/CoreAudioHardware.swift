@@ -501,6 +501,10 @@ struct CoreAudioHardware {
             if output { activity.includeOutput(owner: owner, bundleID: bundle, triggers: triggers) }
             if input, let owner {
                 activity.inputAppIDs.insert(owner)
+                if let devices = audioObjectIDs(objectID: processID, selector: kAudioProcessPropertyDevices,
+                                                scope: kAudioObjectPropertyScopeInput) {
+                    activity.inputDeviceIDs.formUnion(devices)
+                }
             }
         }
         return activity

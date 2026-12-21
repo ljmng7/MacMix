@@ -236,7 +236,7 @@ nonisolated struct OutputRouteHealth: Equatable {
         return status == noErr ? value as String? : nil
     }
 
-    private static func translateUIDToDevice(_ uid: String) -> AudioObjectID? {
+    static func translateUIDToDevice(_ uid: String) -> AudioObjectID? {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
             mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var deviceID = AudioObjectID(kAudioObjectUnknown)

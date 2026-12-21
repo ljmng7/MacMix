@@ -49,6 +49,48 @@ struct AudioFocusTests {
         store.update(activity: .init(), appIDs: apps, now: 12)
         precondition(!store.isDucking && store.gain(for: music) == 1)
 
+        // The graph keeps its starting profile until it is replaced.
+        var media = BluetoothProfileWatch(.media)
+        precondition(!media.needsRebuild(.media, now: 0))
+        precondition(!media.needsRebuild(.call, now: 1))
+        precondition(!media.needsRebuild(.media, now: 1.5))
+        precondition(!media.needsRebuild(.call, now: 2))
+        precondition(!media.needsRebuild(nil, now: 2.5))
+        precondition(!media.needsRebuild(.call, now: 3))
+        precondition(!media.needsRebuild(.call, now: 3.5))
+        precondition(media.needsRebuild(.call, now: 4))
+        var call = BluetoothProfileWatch(.call)
+        precondition(!call.needsRebuild(.call, now: 10))
+        precondition(!call.needsRebuild(.media, now: 20))
+        precondition(!call.needsRebuild(.media, now: 20.5))
+        precondition(call.needsRebuild(.media, now: 21))
+        var unknown = BluetoothProfileWatch(nil)
+        precondition(!unknown.needsRebuild(nil, now: 0))
+        precondition(!unknown.needsRebuild(.call, now: 1))
+        precondition(!unknown.needsRebuild(.call, now: 2))
+
+        // Fallback only when the output does not expose avcp.
+        var recovery = FocusHeadsetRecovery()
+        func observe(_ time: Double, mic: Bool = false, uid: String = "A", generation: UInt64 = 1) -> Bool {
+            recovery.observe(outputUID: uid, routeGeneration: generation, usingHeadsetMic: mic, now: time)
+        }
+        // Replay the measured call. The old rebuild preceded A2DP by 1.67 s.
+        precondition(!observe(11.633, mic: true))
+        precondition(!observe(20.500))
+        precondition(!observe(21.725))
+        precondition(!observe(23.394))
+        precondition(observe(24))
+        precondition(!observe(25))
+        precondition(!observe(26, mic: true))
+        precondition(!observe(27))
+        precondition(!observe(30, mic: true))
+        precondition(!observe(31))
+        precondition(!observe(32))
+        precondition(!observe(35, uid: "B"))
+        precondition(!observe(36, mic: true))
+        precondition(!observe(37))
+        precondition(!observe(41, generation: 2))
+        precondition(!observe(45, generation: 2))
         print("Audio focus tests passed")
     }
 }

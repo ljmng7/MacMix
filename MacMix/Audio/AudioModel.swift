@@ -442,6 +442,7 @@ final class AudioModel: NSObject {
     let equalizerStore = AppEqualizerStore()
     let outputRoutingStore = AppOutputRoutingStore()
     let autoDuckingStore = AutoDuckingStore()
+    private var focusRecovery = FocusHeadsetRecovery()
     /// Multi-device output volumes. Connected in `init`; independent of per-app volume.
     let routedDeviceVolumes = RoutedDeviceVolumes()
     private var equalizerSampleRate: Double?
@@ -600,7 +601,27 @@ final class AudioModel: NSObject {
         scheduleMixerReconcile(requestAuthorizationIfDenied: false)
     }
 
+    private func observeFocusHeadset(_ activity: AudioProcessActivity) {
+        guard autoDuckingStore.isMicrophoneTriggerEnabled,
+              let output = currentOutputDevice, let address = output.bluetoothAddress,
+              !BluetoothAudioProfile.supported(on: output.id) else {
+            focusRecovery = FocusHeadsetRecovery()
+            return
+        }
+        let usingHeadset = !activity.inputAppIDs.isEmpty && inputState.devices.contains { device in
+            device.bluetoothAddress == address &&
+                (activity.inputDeviceIDs.isEmpty ? device.id == self.currentInputDevice?.id
+                                                : activity.inputDeviceIDs.contains(device.id))
+        }
+        guard focusRecovery.observe(outputUID: output.uid, routeGeneration: outputRouteGeneration,
+                                    usingHeadsetMic: usingHeadset, now: ProcessInfo.processInfo.systemUptime),
+              !isOutputRouteTransitioning else { return }
+        appAudioMixer.invalidateHeadsetOutput(output.uid)
+        scheduleMixerReconcile(requestAuthorizationIfDenied: false, validatesRouting: true)
+    }
+
     func updateAutoDuckingAccess(_ enabled: Bool) {
+        if !enabled { focusRecovery = FocusHeadsetRecovery() }
         autoDuckingStore.updateAccess(enabled)
     }
 
@@ -779,6 +800,7 @@ final class AudioModel: NSObject {
             let triggers = autoDuckingStore.isAppTriggerEnabled ? Set(autoDuckingStore.triggerApps.map(\.id)) : []
             let activity = hardware.audioActivity(apps: apps, triggers: triggers,
                                                   monitorInput: autoDuckingStore.isMicrophoneTriggerEnabled)
+            if let activity { observeFocusHeadset(activity) }
             // Don't open taps for idle clients merely registered with HAL.
             let playing = apps.compactMap { app in
                 !app.isMuted && app.volume > 0 && activity?.outputAppIDs.contains(app.id) == true ? app.id : nil
@@ -1184,6 +1206,11 @@ final class AudioModel: NSObject {
             return
         }
 
+        appAudioMixer.checkBluetoothProfiles { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.scheduleMixerReconcile(requestAuthorizationIfDenied: false, validatesRouting: true)
+            }
+        }
         if audioInterfaceIsVisible { scheduleBluetoothBatteryRefresh(for: outputState.devices) }
         let now = ProcessInfo.processInfo.systemUptime
         let isRecoveringRoute = outputAppRouteRecoveryDeadline.map { Date() < $0 } ?? false

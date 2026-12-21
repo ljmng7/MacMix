@@ -95,6 +95,7 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
         var generation: UInt64 = 0
         var lastDeferral: String?
         var invalidated = false
+        var profileChanged = false
         var stall = OutputStallDetector()
         var stallLimiter = OutputStallLimiter()
         var verifiesRender = false
@@ -151,6 +152,51 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
 
     func checkLifecycleWatchdog() {
         lifecycleWatchdog.poll()
+    }
+
+    // Called from the existing refresh tick, never from an audio callback.
+    // Keep HAL reads on the lifecycle queue and share each read across apps.
+    private let profileCheckPending = ManagedAtomic<Bool>(false)
+
+    func checkBluetoothProfiles(onChange: @escaping @Sendable () -> Void) {
+        guard hasActiveMixerWork, !isLifecycleStalled,
+              !profileCheckPending.exchange(true, ordering: .acquiringAndReleasing) else { return }
+        lifecycleQueue.async { [self] in
+            defer { profileCheckPending.store(false, ordering: .releasing) }
+            guard let group = engine as? AppGainEngineGroup else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            let devices = Set(group.members.values.flatMap { $0.profileWatches.keys })
+            guard !devices.isEmpty else { return }
+            var changed = 0
+            for device in devices {
+                let profile = BluetoothAudioProfile.read(device)
+                for (id, member) in group.members {
+                    guard let state = memberOutputRecovery[id], !state.profileChanged,
+                          member.profileWatches[device]?.needsRebuild(profile, now: now) == true else { continue }
+                    state.profileChanged = true
+                    changed += 1
+                    DiagnosticLog.shared.record("mixer", "bluetooth_profile_changed", fields: [
+                        "profile": profile == .call ? "tsco" : "tacl",
+                        "aggregate": member.aggregateDeviceIDs.first.map(String.init) ?? "none"])
+                }
+            }
+            if changed > 0 { onChange() }
+        }
+    }
+
+    // Queue before the next reconcile. Even if a gain step supersedes that
+    // command, the invalidation survives until the member is actually retired.
+    func invalidateHeadsetOutput(_ uid: String) {
+        lifecycleQueue.async { [self] in
+            guard let group = engine as? AppGainEngineGroup else { return }
+            var count = 0
+            for (id, member) in group.members where member.physicalOutputUIDs.contains(uid) {
+                guard let state = memberOutputRecovery[id] else { continue }
+                state.invalidated = true
+                count += 1
+            }
+            DiagnosticLog.shared.record("mixer", "headset_mic_released", fields: ["members": String(count)])
+        }
     }
 
     func noteProcessOutputStateChanged() {
@@ -708,12 +754,17 @@ nonisolated final class AppAudioMixer: @unchecked Sendable {
             guard isCurrent(command) else { return .superseded }
             let state = memberOutputRecovery[target.id] ?? MemberOutputRecovery()
             if target.outputDeviceUIDs != nil,
-               (state.invalidated || group.members[target.id] == nil) {
+               (state.invalidated || state.profileChanged || group.members[target.id] == nil) {
                 guard protectMemberRoute(target) else { failed = true; continue }
             }
-            if state.invalidated {
+            if state.invalidated || state.profileChanged {
                 retireMember(target.id, group: group)
                 state.invalidated = false
+                if state.profileChanged {
+                    state.profileChanged = false
+                    // Avoid playing two copies while the old helper mirror closes.
+                    guard waitForPendingAggregateRemoval(command: command) else { return .failed }
+                }
             }
             let now = ProcessInfo.processInfo.systemUptime
             if let member = group.members[target.id], let aggregate = member.aggregateDeviceIDs.first,
@@ -1689,10 +1740,6 @@ nonisolated private final class ProcessTapMuteGuard {
 
 @available(macOS 14.4, *)
 nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
-    private static let tapDescriptionUpdateTimeout: TimeInterval = 0.25
-    private static let tapPropertyQueue = DispatchQueue(
-        label: "MacMix.ProcessTap.PropertyConfirmation"
-    )
     private static let diagnosticsLogger = Logger(
         subsystem: "jazmin.MacMix",
         category: "AudioMixerDiagnostics"
@@ -1709,6 +1756,7 @@ nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
         audioIOContext.map { MacMixAudioIOContextRenderedFrames($0) } ?? 0
     }
 
+    var profileWatches: [AudioObjectID: BluetoothProfileWatch] = [:]
     nonisolated var primaryRoutedDeviceUID: String? { routedPhysicalUIDs.first }
     nonisolated var physicalOutputUIDs: [String] { usesOutputRouting ? routedPhysicalUIDs : [outputDeviceUID] }
 
@@ -2059,6 +2107,11 @@ nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
         let clockUID = preferredClockUID ?? outputDeviceUID
         let physicalUIDs = RoutedOutputClockOrder.ordered(outputRoutes.values.flatMap { $0 }, preferred: clockUID,
                                                           isAirPlay: Self.isAirPlayDevice)
+        for uid in physicalUIDs {
+            guard let id = OutputRouteHealth.translateUIDToDevice(uid),
+                  BluetoothAudioProfile.supported(on: id) else { continue }
+            profileWatches[id] = BluetoothProfileWatch(BluetoothAudioProfile.read(id))
+        }
         var tapRuntimes: [TapRuntime] = []
         var nextInputBufferOffset = 0
         for target in targets {
@@ -2491,44 +2544,6 @@ nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
             return false
         }
 
-        let notification = DispatchSemaphore(value: 0)
-        let listener: AudioObjectPropertyListenerBlock = { addressCount, addresses in
-            for index in 0..<Int(addressCount) {
-                if addresses[index].mSelector == kAudioTapPropertyDescription {
-                    notification.signal()
-                    return
-                }
-            }
-        }
-        let listenerStatus = AudioObjectAddPropertyListenerBlock(
-            binding.tapID,
-            &address,
-            tapPropertyQueue,
-            listener
-        )
-        guard listenerStatus == noErr else {
-            DiagnosticLog.shared.record("mixer", "tap_listener_add_failed", level: "error", fields: ["osStatus": String(listenerStatus)])
-            diagnosticsLogger.error(
-                "Failed to add tap description listener tap=\(binding.tapID) status=\(listenerStatus)"
-            )
-            return false
-        }
-        defer {
-            var removalAddress = propertyAddress(selector: kAudioTapPropertyDescription)
-            let removalStatus = AudioObjectRemovePropertyListenerBlock(
-                binding.tapID,
-                &removalAddress,
-                tapPropertyQueue,
-                listener
-            )
-            if !didDestroy(removalStatus) {
-                DiagnosticLog.shared.record("mixer", "tap_listener_remove_failed", level: "error", fields: ["osStatus": String(removalStatus)])
-                diagnosticsLogger.error(
-                    "Failed to remove tap description listener tap=\(binding.tapID) status=\(removalStatus)"
-                )
-            }
-        }
-
         binding.description.processes = audioObjectIDs
 
         var description = Unmanaged.passUnretained(binding.description).toOpaque()
@@ -2550,8 +2565,8 @@ nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
             return false
         }
 
-        let timeout = DispatchTime.now() + tapDescriptionUpdateTimeout
-        let notificationResult = notification.wait(timeout: timeout)
+        // Read HAL directly. A notification may arrive late or never arrive.
+        // Leave the graph unchanged on stale readback so the next reconcile retries.
         guard let appliedDescription = tapDescription(for: binding.tapID) else {
             binding.description.processes = previousAudioObjectIDs
             DiagnosticLog.shared.record("mixer", "tap_description_readback_failed", level: "error")
@@ -2568,14 +2583,6 @@ nonisolated private final class SharedProcessTapGainEngine: AppGainEngine {
             )
             return false
         }
-        if notificationResult != .success {
-            // The listener notification is advisory here. A successful property
-            // readback is the authoritative confirmation that HAL applied the change.
-            diagnosticsLogger.notice(
-                "Tap description listener timed out after successful readback tap=\(binding.tapID)"
-            )
-        }
-
         binding.audioObjectIDs = audioObjectIDs
         return true
     }

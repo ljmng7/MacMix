@@ -136,6 +136,20 @@ func testIndependentOutputRecovery() {
           "removing routing releases its guard after HAL allows stop")
     SharedProcessTapGainEngine.failingIDs = []
 
+    // An unchanged UID and sample rate do not imply an unchanged Bluetooth profile.
+    let bluetooth = Target(id: "headset", outputDeviceUIDs: ["usb"], audioObjectIDs: [29],
+                           volume: 0.3, equalizerGains: [4])
+    let pair = Command(revision: 2, outputDeviceUID: "speakers", targets: [healthy, bluetooth])
+    check(h.reconcileWithOutputHealth(pair) == .applied, "start second output")
+    let before = h.group!.members["headset"]!
+    h.memberOutputRecovery["headset"]?.profileChanged = true
+    check(h.reconcileWithOutputHealth(pair) == .applied, "rebuild on confirmed profile change")
+    let after = h.group!.members["headset"]!
+    check(before !== after && after.gain == 0.3 && after.equalizer == [4], "restore gain and EQ")
+    check(h.reconcileWithOutputHealth(pair) == .applied && h.group?.members["headset"] === after,
+          "unchanged profile does not rebuild twice")
+    check(h.group?.members["healthy"] === original, "unrelated app stays live")
+
     // One routed app keeps its remaining healthy destination when another fails.
     let multi = Target(id: "multi", outputDeviceUIDs: ["usb", "speakers"], audioObjectIDs: [33])
     let mixed = Command(revision: 2, outputDeviceUID: "speakers", targets: [healthy, multi])

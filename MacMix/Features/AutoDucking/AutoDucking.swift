@@ -14,6 +14,7 @@ import Observation
 nonisolated struct AudioProcessActivity: Sendable, Equatable {
     var inputAppIDs: Set<String> = []
     var outputAppIDs: Set<String> = []
+    var inputDeviceIDs: Set<UInt32> = []
 
     // Match the mixer row even when WebKit or a browser helper owns the IO.
     mutating func includeOutput(owner: String?, bundleID: String?, triggers: Set<String>) {
@@ -26,6 +27,43 @@ nonisolated struct AudioProcessActivity: Sendable, Equatable {
     }
 
     var outputAliases: [String: Set<String>] = [:]
+}
+
+/// The headset can return to stereo without changing its HAL device UID.
+/// Remember only the output used by the matching Bluetooth microphone.
+nonisolated struct FocusHeadsetRecovery {
+    private var pendingUID: String?
+    private var generation: UInt64 = 0
+    private var quietSince: TimeInterval?
+
+    // On AirPods, HAL can still report 48 kHz during a delayed HFP -> A2DP
+    // transition. Allow the transport to settle independently of the gain ramp.
+    private static let quietInterval: TimeInterval = 3.25
+
+    mutating func observe(outputUID: String?, routeGeneration: UInt64, usingHeadsetMic: Bool,
+                          now: TimeInterval) -> Bool {
+        guard let outputUID else {
+            self = Self()
+            return false
+        }
+        if usingHeadsetMic {
+            pendingUID = outputUID
+            generation = routeGeneration
+            quietSince = nil
+            return false
+        }
+        guard pendingUID == outputUID, generation == routeGeneration else {
+            self = Self()
+            return false
+        }
+        guard let quietSince else {
+            self.quietSince = now
+            return false
+        }
+        guard now - quietSince >= Self.quietInterval else { return false }
+        self = Self()
+        return true
+    }
 }
 
 struct AutoDuckingApp: Identifiable, Codable, Equatable, Sendable {
