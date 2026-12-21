@@ -18,14 +18,23 @@ struct AudioSceneStoreTests {
         let historySecond = AudioScenePreset(name: "Second", symbol: "ear", color: "red")
         let third = AudioScenePreset(name: "Third", symbol: "ear", color: "green")
         historyStore.add(first)
+        precondition(historyStore.selection == nil && AudioSceneStore(defaults: historyDefaults).selection == nil,
+                     "Creating the first scene must not activate it, even after relaunch")
+        historyStore.selection = historyStore.toggledSelection(for: first.id)
         historyStore.add(historySecond)
+        precondition(historyStore.selection == first.id, "Creating another scene keeps the active route")
+        historyStore.selection = historyStore.toggledSelection(for: historySecond.id)
+        precondition(historyStore.selection == historySecond.id, "Clicking another scene switches directly")
+        historyStore.selection = historyStore.toggledSelection(for: historySecond.id)
+        precondition(historyStore.selection == nil, "Clicking the enabled scene turns it off")
+        historyStore.selection = first.id
         historyStore.add(third)
         historyStore.delete(third.id)
-        precondition(historyStore.selection == historySecond.id, "Deletion returns to previous preset, not the first")
-        historyStore.selection = nil
+        precondition(historyStore.selection == first.id, "Deleting an inactive scene preserves the route")
         historyStore.selection = historySecond.id
         historyStore.delete(historySecond.id)
-        precondition(historyStore.selection == nil, "Deletion returns to default when it was previously used")
+        precondition(historyStore.selection == nil && AudioSceneStore(defaults: historyDefaults).selection == nil,
+                     "Deleting the enabled scene must not activate another preset")
         let unavailableScene = AudioScenePreset(name: "Offline", symbol: "headphones", color: "blue",
             output: AudioSceneDevice(uid: "output", name: "Headphones", volume: 0.5),
             input: AudioSceneDevice(uid: "input", name: "Microphone", volume: 0.5))

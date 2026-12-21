@@ -42,7 +42,7 @@ struct MacMixPanel: View {
                     // inset, which an expanded row gives up like every other row;
                     // the row overlaps the scene row's empty bottom margin by
                     // that much so a compact row sits where it did.
-                    ScenePanelSelectionRow(audio: audioModel, trailingEdgeExtension: 14, compact: true)
+                    ScenePanelSelectionRow(audio: audioModel, edgeExtension: 14, compact: true)
                         .padding(.bottom, showsNowPlayingSection ? -16 : -12)
                 }
                 if showsNowPlayingSection {
@@ -183,7 +183,7 @@ struct MenuBarPanelContent: View {
         .tint(accentColor.resolvedColor(hasStudioAccess: hasStudioAccess))
         .environment(\.hasStudioAccess, hasStudioAccess)
         .environment(\.usesMenuBarSegmentLayout, true)
-        .frame(width: coordinator.isTemporary && coordinator.sceneFeedback != nil ? 240 : 320)
+        .frame(width: coordinator.isTemporary && coordinator.sceneFeedback != nil ? ScenePanelFeedback.size.width : 320)
         .introspectMenuBarExtraWindow { window in
             coordinator.attachPanelWindow(window)
             audioModel.observeAudioInterfaceWindow(window, isMenuBarPanel: true)
@@ -242,8 +242,7 @@ private struct TemporarySceneFeedbackContent: View {
             .padding(.horizontal, 36)
             .frame(maxWidth: .infinity)
         }
-        .frame(height: 40)
-        .padding(.vertical, 10)
+        .frame(height: ScenePanelFeedback.size.height)
         .padding(.horizontal, 12)
         .accessibilityElement(children: .combine)
     }
@@ -834,7 +833,7 @@ private struct ControlPanelSearchResults: View {
                 "Full Panel", "Open Accessibility Settings", "Accessibility Permission Required"
             ]),
             (.scenes, "Scene", [
-                "Scene Presets", "New Scene", "Default", "Output", "Input", "Mix",
+                "Scene Presets", "New Scene", "Settings", "Output", "Input", "Mix",
                 "Show at Top of Panel", "Show Scene in Menu Bar Icon",
                 "Automatically Launch Mixed Apps", "1–9 activate scenes in order. 0 turns scenes off."
             ]),
@@ -1056,14 +1055,10 @@ private struct ControlPanelDetail: View {
 private struct ControlPanelToolbarTitle: View {
     let page: ControlPanelPage
 
-    private var title: LocalizedStringResource {
-        page == .scenes ? "Scene Presets" : page.sidebarTitle
-    }
-
     var body: some View {
         HStack(spacing: ControlPanelLayout.pageTitleSpacing) {
             ControlPanelSidebarIcon(page: page)
-            Text(title)
+            Text(page.sidebarTitle)
                 .font(.system(size: 15, weight: .semibold))
                 .lineLimit(1)
                 .fixedSize()
@@ -1134,7 +1129,7 @@ private struct ControlPanelTopEdgeFade: View {
 /// blur with the same settings, which pixel comparisons on macOS 26 match. They
 /// are private Core Animation classes, looked up by name; without them the fade
 /// keeps only its wash.
-private struct ControlPanelEdgeBlur: NSViewRepresentable {
+struct ControlPanelEdgeBlur: NSViewRepresentable {
     let toolbarHeight: CGFloat
 
     func makeNSView(context: Context) -> ControlPanelEdgeBlurView {
@@ -1146,7 +1141,7 @@ private struct ControlPanelEdgeBlur: NSViewRepresentable {
     }
 }
 
-private final class ControlPanelEdgeBlurView: NSView {
+final class ControlPanelEdgeBlurView: NSView {
     var toolbarHeight: CGFloat = 0 {
         didSet { if toolbarHeight != oldValue { needsLayout = true } }
     }

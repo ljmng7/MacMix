@@ -112,13 +112,13 @@ final class AudioSceneStore {
     var showsMenuBarScene: Bool { didSet { defaults.set(showsMenuBarScene, forKey: "MacMix.AudioScenes.ShowsMenuBarScene") } }
     var shortcutModifiers: Int { didSet { defaults.set(shortcutModifiers, forKey: "MacMix.AudioScenes.ShortcutModifiers") } }
     var presets: [AudioScenePreset] { didSet { persist() } }
+    // Selection is the requested route. Only a successful switch changes the active tint.
+    var appliedID: UUID?
     var selection: UUID? {
         didSet {
-            if oldValue != selection { selectionHistory.append(oldValue) }
             defaults.set(selection?.uuidString ?? Self.defaultSelection, forKey: Self.selectionKey)
         }
     }
-    private var selectionHistory: [UUID?] = []
     @ObservationIgnored private var defersAudioPersistence = false
     @ObservationIgnored private var persistenceTimer: Timer?
     @ObservationIgnored private var terminationObserver: NSObjectProtocol?
@@ -147,10 +147,12 @@ final class AudioSceneStore {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.flushPendingAudioEdits() }
         }
-        let savedSelection = defaults.string(forKey: Self.selectionKey)
-        let restoredSelection = savedSelection.flatMap(UUID.init(uuidString:))
-        selection = savedSelection == Self.defaultSelection ? nil
-            : (presets.first(where: { $0.id == restoredSelection })?.id ?? presets.first?.id)
+        let restoredSelection = defaults.string(forKey: Self.selectionKey).flatMap(UUID.init(uuidString:))
+        selection = presets.first { $0.id == restoredSelection }?.id
+    }
+
+    func toggledSelection(for id: UUID) -> UUID? {
+        selection == id ? nil : id
     }
 
     func add(output: AudioSceneDevice?, input: AudioSceneDevice?) {
@@ -170,21 +172,11 @@ final class AudioSceneStore {
         var preset = preset
         preset.commitName(preset.usesDefaultName == true ? "" : preset.name, at: presets.count)
         presets.append(preset)
-        selection = preset.id
     }
 
     func delete(_ id: UUID) {
         presets.removeAll { $0.id == id }
-        if selection == id { selection = previousSelection(excluding: id) }
-        selectionHistory.removeAll { $0 == id }
-    }
-
-    func previousSelection(excluding id: UUID) -> UUID? {
-        for previous in selectionHistory.reversed() {
-            guard let previous else { return nil }
-            if previous != id, presets.contains(where: { $0.id == previous }) { return previous }
-        }
-        return nil
+        if selection == id { selection = nil }
     }
 
     deinit {

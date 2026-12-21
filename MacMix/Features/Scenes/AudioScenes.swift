@@ -8,40 +8,25 @@ struct AudioScenesPage: View {
     let isStudioEnabled: Bool
     private var store: AudioSceneStore { audioModel.sceneStore }
 
-    @State private var creationWindow = SceneCreationWindowController()
-    @State private var creationAnchor: NSView?
-    @State private var scenePageAnchor: NSView?
-    @State private var showsActivationHelp = false
+    @State private var creationDraft: SceneCreationDraft?
     @State private var editingSceneID: UUID?
     @State private var pendingDeleteID: UUID?
     @State private var movesForward = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("MacMix.AudioScenes.HasShownActivationHelp") private var hasShownActivationHelp = false
     @ThemeAccentStorage private var accent
 
-    private var activeSelection: Binding<UUID?> {
-        Binding(get: { editingSceneID ?? store.selection }, set: selectScene)
-    }
-
     var body: some View {
-        @Bindable var store = store
         ZStack {
             Group {
-            if !isStudioEnabled {
-                Edition.shared.studioPrompt(.scenesPage)
-            } else {
-                if let id = editingSceneID ?? store.selection, let index = store.presets.firstIndex(where: { $0.id == id }) {
-                    AudioSceneEditor(scene: sceneBinding(id), sceneIndex: index, audio: audioModel, unavailableNames: missingDevices(store.presets[index]), onDelete: {
-                        deleteScene(id)
-                    })
-                        .id(id)
-                        .disabled(!isStudioEnabled)
-                } else {
+                if !isStudioEnabled {
+                    Edition.shared.studioPrompt(.scenesPage)
+                } else if let id = editingSceneID, let index = store.presets.firstIndex(where: { $0.id == id }) {
+                    AudioSceneEditor(scene: sceneBinding(id), sceneIndex: index, audio: audioModel,
+                                     unavailableNames: missingDevices(store.presets[index]),
+                                     onDelete: { pendingDeleteID = id })
+                } else if store.presets.isEmpty {
                     GeometryReader { geometry in
                         Form {
-                            if !store.presets.isEmpty {
-                                SceneGeneralSettings(audio: audioModel)
-                            }
                             Section {
                             } header: {
                                 VStack(spacing: 18) {
@@ -49,28 +34,21 @@ struct AudioScenesPage: View {
                                         .font(.system(size: 54, weight: .light))
                                         .foregroundStyle(.secondary)
                                     Text("Scene Presets").font(.title2.bold()).foregroundStyle(.primary)
-                                    if store.presets.isEmpty {
-                                        Text("Create your first scene").font(.body).foregroundStyle(.secondary)
-                                        creationButton(size: 68)
-                                            .padding(.top, 10)
-                                    } else {
-                                        Text("Scene presets are off. Go to the panel to control audio.")
-                                            .font(.body)
-                                            .foregroundStyle(.secondary)
-                                            .multilineTextAlignment(.center)
-                                            .padding(.horizontal, 24)
-                                    }
+                                    Text("Create your first scene").font(.body).foregroundStyle(.secondary)
+                                    creationButton(size: 68).padding(.top, 10)
                                 }
                                 .frame(maxWidth: .infinity)
-                                .padding(.top, max(32, (geometry.size.height - (store.presets.isEmpty ? 0 : 260)) * 0.20))
+                                .padding(.top, max(32, geometry.size.height * 0.20))
                             }
                         }
                         .formStyle(.grouped)
                     }
+                } else {
+                    Form { SceneGeneralSettings(audio: audioModel) }
+                        .formStyle(.grouped)
                 }
             }
-        }
-            .id(editingSceneID ?? store.selection)
+            .id(editingSceneID)
             .transition(reduceMotion ? .opacity : .asymmetric(
                 insertion: .modifier(active: ScenePageSlide(progress: 1, isInsertion: true),
                                      identity: ScenePageSlide(progress: 0, isInsertion: true)),
@@ -78,33 +56,38 @@ struct AudioScenesPage: View {
                                    identity: ScenePageSlide(progress: 0, isInsertion: false))))
         }
         .environment(\.scenePageMovesForward, movesForward)
-        .onChange(of: store.selection) { oldID, newID in
-            if editingSceneID == nil, oldID == nil || store.presets.contains(where: { $0.id == oldID }) {
-                setTransitionDirection(from: oldID, to: newID)
-            }
+        .onChange(of: store.presets.map(\.id)) { _, ids in
+            if let editingSceneID, !ids.contains(editingSceneID) { editScene(nil) }
         }
-        .animation(.smooth(duration: reduceMotion ? 0.16 : 0.32), value: editingSceneID ?? store.selection)
+        .animation(.smooth(duration: reduceMotion ? 0.16 : 0.32), value: editingSceneID)
         .safeAreaInset(edge: .top, spacing: 0) {
             if isStudioEnabled && !store.presets.isEmpty {
-                SceneSelectionRow(presets: store.presets, selection: activeSelection, onDelete: { pendingDeleteID = $0 }) {
-                        SceneDefaultButton(selection: activeSelection,
-                                           color: accent.resolvedColor(hasStudioAccess: isStudioEnabled))
-                            .popover(isPresented: $showsActivationHelp, arrowEdge: .bottom) {
-                                Text("Click a scene label to activate its preset.\nClick here to turn scene presets off.")
-                                    .multilineTextAlignment(.center)
-                                    .font(.body)
-                                    .padding(16)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: 320)
-                            }
-                } trailing: {
+                let editing = Binding(get: { editingSceneID }, set: editScene)
+                ZStack {
+                    SceneSelectionBar(audio: audioModel, editing: editing, onDelete: { pendingDeleteID = $0 })
+                    HStack {
+                        SceneSettingsButton(selection: editing, color: accent.resolvedColor(hasStudioAccess: isStudioEnabled))
+                        Spacer(minLength: 0)
                         creationButton(size: 36)
+                    }
                 }
+                .padding(.vertical, 4)
                 .padding(.horizontal, 16)
+                .zIndex(1)
             }
         }
-        .background(SceneWindowAnchor { scenePageAnchor = $0 })
-        .onDisappear { creationWindow.dismiss() }
+        .sheet(item: $creationDraft) { draft in
+            let color = accent.resolvedColor(hasStudioAccess: isStudioEnabled)
+            SceneCreationSheet(scene: draft.scene, defaultName: draft.defaultName,
+                               color: color, audio: audioModel, sceneIndex: draft.sceneIndex) { preset in
+                creationDraft = nil
+                guard isStudioEnabled, store.presets.count < AudioSceneStore.limit else { return }
+                store.add(preset)
+                editScene(preset.id)
+            }
+            .environment(\.hasStudioAccess, isStudioEnabled)
+            .tint(color)
+        }
         .onChange(of: audioModel.outputState.devices, initial: true) { _, devices in
             cacheDeviceIcons(devices, at: \.output)
         }
@@ -113,18 +96,12 @@ struct AudioScenesPage: View {
         }
         .onChange(of: isStudioEnabled) { _, enabled in
             if !enabled {
-                creationWindow.dismiss()
-                showsActivationHelp = false
-            }
-        }
-        .confirmationDialog("Delete Scene?", isPresented: Binding(
-            get: { pendingDeleteID != nil }, set: { if !$0 { pendingDeleteID = nil } })) {
-            Button("Delete", role: .destructive) {
-                if let id = pendingDeleteID { deleteScene(id) }
+                creationDraft = nil
                 pendingDeleteID = nil
             }
         }
-        .navigationTitle("Scene Presets")
+        .modifier(SceneDeletionConfirmation(audio: audioModel, pendingID: $pendingDeleteID))
+        .navigationTitle("Scene")
         .tint(accent.resolvedColor(hasStudioAccess: isStudioEnabled))
     }
 
@@ -134,26 +111,19 @@ struct AudioScenesPage: View {
             SceneLimitButton(size: size)
         } else {
             Button {
-                guard let creationAnchor else { return }
-                let draft = AudioScenePreset(
+                let index = store.presets.count
+                let preset = AudioScenePreset(
                     name: "",
                     symbol: AudioSceneAppearance.symbols.randomElement() ?? "headphones",
                     color: AudioSceneAppearance.colorIDs.randomElement() ?? "blue",
                     output: audioModel.currentOutputDevice.map { audioModel.sceneDevicePreset($0, direction: .output) },
                     input: audioModel.currentInputDevice.map { audioModel.sceneDevicePreset($0, direction: .input) }
                 )
-                creationWindow.present(from: creationAnchor, centeredIn: scenePageAnchor, scene: draft,
-                    defaultName: AudioScenePreset.defaultName(at: store.presets.count),
-                    color: accent.resolvedColor(hasStudioAccess: isStudioEnabled),
-                    audio: audioModel, sceneIndex: store.presets.count) { preset in
-                    let isFirstScene = store.presets.isEmpty
-                    store.add(preset)
-                    selectScene(preset.id)
-                    if isFirstScene && !hasShownActivationHelp {
-                        hasShownActivationHelp = true
-                        showsActivationHelp = true
-                    }
-                }
+                creationDraft = SceneCreationDraft(
+                    scene: preset,
+                    defaultName: AudioScenePreset.defaultName(at: index),
+                    sceneIndex: index
+                )
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: size * 0.4, weight: .medium))
@@ -164,35 +134,14 @@ struct AudioScenesPage: View {
             .modifier(SceneSurfaceShadow())
             .accessibilityLabel("New Scene")
             .disabled(!isStudioEnabled)
-            .background(SceneWindowAnchor { creationAnchor = $0 })
-            .opacity(creationWindow.isPresented ? 0 : 1)
-            .allowsHitTesting(!creationWindow.isPresented)
         }
     }
 
-    private func deleteScene(_ id: UUID) {
-        let wasSelected = store.selection == id || audioModel.activeSceneID == id
-        let target = wasSelected ? store.previousSelection(excluding: id) : store.selection
-        setTransitionDirection(from: editingSceneID ?? store.selection, to: target)
-        store.delete(id)
-        if editingSceneID == id { editingSceneID = nil }
-        if wasSelected { audioModel.selectScene(target) }
-    }
-
-    private func setTransitionDirection(from oldID: UUID?, to newID: UUID?) {
-        let oldIndex = store.presets.firstIndex(where: { $0.id == oldID }) ?? -1
-        let newIndex = store.presets.firstIndex(where: { $0.id == newID }) ?? -1
+    private func editScene(_ id: UUID?) {
+        let oldIndex = store.presets.firstIndex(where: { $0.id == editingSceneID }) ?? -1
+        let newIndex = store.presets.firstIndex(where: { $0.id == id }) ?? -1
         movesForward = newIndex > oldIndex
-    }
-
-    private func selectScene(_ id: UUID?) {
-        guard isStudioEnabled else { return }
-        showsActivationHelp = false
-        setTransitionDirection(from: editingSceneID ?? store.selection, to: id)
         editingSceneID = id
-        if let id, let scene = store.presets.first(where: { $0.id == id }),
-           !missingDevices(scene).isEmpty { return }
-        audioModel.selectScene(id)
     }
 
     private func missingDevices(_ scene: AudioScenePreset) -> [String] {
@@ -206,10 +155,10 @@ struct AudioScenesPage: View {
             guard let index = store.presets.firstIndex(where: { $0.id == id }) else { return }
             let previous = store.presets[index]
             store.presets[index] = updated
-            guard isStudioEnabled, (editingSceneID ?? store.selection) == id,
+            guard isStudioEnabled, store.selection == id, audioModel.activeSceneID == id,
                   missingDevices(updated).isEmpty,
                   !updated.hasSameAudioSettings(as: previous) else { return }
-            if !audioModel.applySceneEdits(updated, previous: previous) { selectScene(id) }
+            if !audioModel.applySceneEdits(updated, previous: previous) { audioModel.selectScene(id) }
         })
     }
 
@@ -230,6 +179,13 @@ struct AudioScenesPage: View {
     }
 }
 
+private struct SceneCreationDraft: Identifiable {
+    let scene: AudioScenePreset
+    let defaultName: String
+    let sceneIndex: Int
+    var id: UUID { scene.id }
+}
+
 private struct ScenePageDirectionKey: EnvironmentKey {
     static let defaultValue = true
 }
@@ -247,6 +203,7 @@ private struct ScenePageSlide: AnimatableModifier {
     var progress: CGFloat
     let isInsertion: Bool
     @Environment(\.scenePageMovesForward) private var movesForward
+    @Environment(\.displayScale) private var displayScale
 
     var animatableData: CGFloat {
         get { progress }
@@ -255,8 +212,16 @@ private struct ScenePageSlide: AnimatableModifier {
 
     func body(content: Content) -> some View {
         let direction: CGFloat = (movesForward == isInsertion) ? 1 : -1
-        content.visualEffect { effect, geometry in
-            effect.offset(x: geometry.size.width * direction * progress)
+        let pixel: CGFloat
+        if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
+            pixel = 0
+        } else {
+            pixel = 1 / displayScale
+        }
+        return content.visualEffect { effect, geometry in
+            let offset = geometry.size.width * direction * progress
+            // Settle the legacy form at its final origin before the transition is removed.
+            return effect.offset(x: abs(offset) < pixel ? 0 : offset)
                 .opacity(1 - progress)
         }
     }
@@ -305,51 +270,32 @@ private struct SceneGeneralSettings: View {
 
 struct ScenePanelSelectionRow: View {
     let audio: AudioModel
-    var trailingEdgeExtension: CGFloat = 16
+    var edgeExtension: CGFloat = 16
     var compact = false
     @Environment(\.hasStudioAccess) private var hasStudioAccess
-    @ThemeAccentStorage private var accent
+    @State private var pendingDeleteID: UUID?
 
     var body: some View {
         if hasStudioAccess && audio.sceneStore.showsInPanel && !audio.sceneStore.presets.isEmpty {
-            SceneSelectionRow(presets: audio.sceneStore.presets, selection: selection,
-                              hasTrailingAction: false, trailingEdgeExtension: trailingEdgeExtension) {
-                SceneDefaultButton(selection: selection, color: accent.resolvedColor(hasStudioAccess: true))
-            } trailing: {
-                EmptyView()
-            }
-            .environment(\.sceneButtonsAreCompact, compact)
+            SceneSelectionBar(audio: audio, onDelete: { pendingDeleteID = $0 })
+                .padding(.horizontal, -edgeExtension)
+                .padding(.vertical, 4)
+                .environment(\.sceneButtonsAreCompact, compact)
+                .modifier(SceneDeletionConfirmation(audio: audio, pendingID: $pendingDeleteID))
         }
-    }
-
-    private var selection: Binding<UUID?> {
-        Binding(get: { audio.sceneStore.selection }, set: { audio.selectScene($0) })
     }
 }
 
-// Both panels use the scene page's complete row; only the trailing action differs.
-private struct SceneSelectionRow<DefaultButton: View, Trailing: View>: View {
-    let presets: [AudioScenePreset]
-    @Binding var selection: UUID?
-    var onDelete: ((UUID) -> Void)? = nil
-    var hasTrailingAction = true
-    var trailingEdgeExtension: CGFloat = 0
-    @ViewBuilder let defaultButton: () -> DefaultButton
-    @ViewBuilder let trailing: () -> Trailing
+private struct SceneDeletionConfirmation: ViewModifier {
+    let audio: AudioModel
+    @Binding var pendingID: UUID?
 
-    var body: some View {
-        ZStack {
-            SceneSelectionBar(presets: presets, selection: $selection, onDelete: onDelete, hasTrailingAction: hasTrailingAction)
-                .padding(.trailing, -trailingEdgeExtension)
-            HStack {
-                defaultButton()
-                Spacer(minLength: 0)
-                trailing()
-            }
-            .zIndex(1)
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Delete Scene?", isPresented: Binding(
+            get: { pendingID != nil }, set: { if !$0 { pendingID = nil } }
+        ), presenting: pendingID) { id in
+            Button("Delete", role: .destructive) { audio.deleteScene(id) }
         }
-        .padding(.vertical, 4)
-        .zIndex(1)
     }
 }
 
@@ -390,9 +336,12 @@ private struct SceneDisabledPlus: View {
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
             } else {
-                Button {} label: { glyph }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.circle)
+                Button {} label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: size * 0.4, weight: .medium))
+                        .frame(width: size, height: size)
+                }
+                .buttonStyle(SceneActionButtonStyle(color: nil, circular: true))
             }
         }
         .controlSize(.large)
@@ -425,112 +374,136 @@ private extension EnvironmentValues {
     }
 }
 
-private struct SceneDefaultButton: View {
+private struct SceneSettingsButton: View {
     @Binding var selection: UUID?
     let color: Color
-    @Environment(\.sceneButtonsAreCompact) private var compact
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button { selection = nil } label: {
-            Image(systemName: "slider.horizontal.3")
-                .font(.system(size: compact ? 12 : 14, weight: .medium))
-                .frame(width: compact ? 30 : 36, height: compact ? 30 : 36)
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 36, height: 36)
                 .contentShape(Circle())
         }
         .buttonStyle(SceneActionButtonStyle(color: selection == nil ? color : nil, circular: true))
         .modifier(SceneSelectionShadow(color: color, progress: selection == nil ? 1 : 0))
-        .accessibilityLabel("Default")
+        .accessibilityLabel("Settings")
         .accessibilityAddTraits(selection == nil ? .isSelected : [])
-        .help("Default")
+        .help("Settings")
         .animation(.smooth(duration: reduceMotion ? 0.16 : 0.32), value: selection)
     }
 }
 
 private struct SceneSelectionBar: View {
-    let presets: [AudioScenePreset]
-    @Binding var selection: UUID?
-    var onDelete: ((UUID) -> Void)? = nil
-    var hasTrailingAction = true
+    let audio: AudioModel
+    // Only the editor owns a browsing selection. Panel clicks toggle the audio route.
+    var editing: Binding<UUID?>? = nil
+    let onDelete: (UUID) -> Void
     @Environment(\.sceneButtonsAreCompact) private var compact
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Environment(\.displayScale) private var displayScale
+    private var store: AudioSceneStore { audio.sceneStore }
+    private var expandedID: UUID? {
+        if let editing { return editing.wrappedValue }
+        return store.appliedID
+    }
+
     var body: some View {
+        let animation = Animation.smooth(duration: reduceMotion ? 0.16 : 0.32)
         ScrollView(.horizontal) {
-            SceneSelectionGroup(presets: presets, selection: $selection, onDelete: onDelete)
-            .padding(.leading, compact ? 48 : 54)
-            .padding(.trailing, hasTrailingAction ? 54 : 18)
+            Group {
+                if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
+                    GlassEffectContainer(spacing: 10) { HStack(spacing: 10) { buttons } }
+                } else {
+                    SceneButtonStripLayout(scale: displayScale) { buttons }
+                }
+            }
+            .padding(.horizontal, editing == nil ? 18 : 54)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
         .frame(height: compact ? 54 : 60)
-        .mask { SceneSelectionEdgeMask(hasTrailingAction: hasTrailingAction).padding(.vertical, -24) }
-        .animation(.smooth(duration: reduceMotion ? 0.16 : 0.32), value: selection)
-        .animation(.smooth(duration: reduceMotion ? 0.16 : 0.32), value: presets.map(\.id))
+        .mask { SceneSelectionEdgeMask(hasActions: editing != nil).padding(.vertical, -24) }
+        .animation(animation, value: expandedID)
+        .animation(animation, value: store.appliedID)
+        .animation(animation, value: store.presets.map(\.id))
+    }
+
+    private var buttons: some View {
+        ForEach(Array(store.presets.enumerated()), id: \.element.id) { index, scene in
+            SceneSelectionButton(name: scene.displayName(at: index), symbol: scene.symbol,
+                                 color: SceneAppearance.color(scene.color),
+                                 isSelected: expandedID == scene.id,
+                                 isActive: store.appliedID == scene.id,
+                                 progress: expandedID == scene.id ? 1 : 0,
+                                 tintProgress: store.appliedID == scene.id ? 1 : 0) {
+                if let editing { editing.wrappedValue = scene.id }
+                else { audio.toggleScene(scene.id) }
+            }
+            .contextMenu {
+                SceneToggleButton(audio: audio, id: scene.id)
+                Button("Delete", systemImage: "trash", role: .destructive) { onDelete(scene.id) }
+            }
+            .transition(.asymmetric(insertion: .opacity, removal: .identity))
+        }
+    }
+}
+
+// Align shared edges instead of rounding the growing and shrinking labels separately.
+private struct SceneButtonStripLayout: Layout {
+    let scale: CGFloat
+    private let spacing: CGFloat = 10
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let width = sizes.reduce(0) { $0 + $1.width } + CGFloat(max(0, sizes.count - 1)) * spacing
+        return CGSize(width: (width * scale).rounded() / scale, height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for view in subviews {
+            let start = (x * scale).rounded() / scale
+            x += view.sizeThatFits(.unspecified).width
+            let end = (x * scale).rounded() / scale
+            view.place(at: CGPoint(x: start, y: bounds.midY), anchor: .leading,
+                       proposal: ProposedViewSize(width: end - start, height: bounds.height))
+            x += spacing
+        }
     }
 }
 
 private struct SceneSelectionEdgeMask: View {
-    var hasTrailingAction = true
-    @Environment(\.sceneButtonsAreCompact) private var compact
+    let hasActions: Bool
+
     var body: some View {
         GeometryReader { geometry in
             let width = max(geometry.size.width, 1)
-            // Finish fading at the midpoint of each 36 pt floating button.
-            let fadeEnd = min(compact ? 30 : 36, width / 3)
+            let fadeEnd = min(hasActions ? 36 : 18, width / 3)
             let fadeStart = max(fadeEnd - 18, 0)
             LinearGradient(stops: [
-                .init(color: .clear, location: 0),
                 .init(color: .clear, location: fadeStart / width),
                 .init(color: .black, location: fadeEnd / width),
-                .init(color: .black, location: 1 - (hasTrailingAction ? fadeEnd : min(18, width / 3)) / width),
-                .init(color: .clear, location: hasTrailingAction ? 1 - fadeStart / width : 1),
-                .init(color: .clear, location: 1)
+                .init(color: .black, location: 1 - fadeEnd / width),
+                .init(color: .clear, location: 1 - fadeStart / width)
             ], startPoint: .leading, endPoint: .trailing)
         }
     }
 }
 
-private struct SceneSelectionGroup: View {
-    let presets: [AudioScenePreset]
-    @Binding var selection: UUID?
-    var onDelete: ((UUID) -> Void)? = nil
+private struct SceneToggleButton: View {
+    let audio: AudioModel
+    let id: UUID
 
     var body: some View {
-        if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
-            GlassEffectContainer(spacing: 10) {
-                SceneSelectionButtons(presets: presets, selection: $selection, onDelete: onDelete)
-            }
+        if audio.sceneStore.selection == id {
+            Button("Disable", systemImage: "power") { audio.toggleScene(id) }
         } else {
-            SceneSelectionButtons(presets: presets, selection: $selection, onDelete: onDelete)
-        }
-    }
-}
-
-private struct SceneSelectionButtons: View {
-    let presets: [AudioScenePreset]
-    @Binding var selection: UUID?
-    var onDelete: ((UUID) -> Void)? = nil
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ForEach(Array(presets.enumerated()), id: \.element.id) { index, scene in
-                SceneSelectionButton(name: scene.displayName(at: index), symbol: scene.symbol,
-                                     color: SceneAppearance.color(scene.color),
-                                     isSelected: selection == scene.id,
-                                     progress: selection == scene.id ? 1 : 0) {
-                    selection = scene.id
-                }
-                .contextMenu {
-                    if let onDelete {
-                        Button("Enable", systemImage: "checkmark.circle") { selection = scene.id }
-                        Button("Delete", systemImage: "trash", role: .destructive) { onDelete(scene.id) }
-                    }
-                }
-                .transition(.asymmetric(insertion: .opacity, removal: .identity))
-            }
+            Button("Enable", systemImage: "power") { audio.toggleScene(id) }
         }
     }
 }
@@ -542,7 +515,9 @@ private struct SceneSelectionButton: View {
     @AnimatableIgnored let symbol: String
     @AnimatableIgnored let color: Color
     @AnimatableIgnored let isSelected: Bool
+    @AnimatableIgnored let isActive: Bool
     var progress: CGFloat
+    var tintProgress: CGFloat
     @AnimatableIgnored let action: () -> Void
 
     var body: some View {
@@ -561,9 +536,10 @@ private struct SceneSelectionButton: View {
             .frame(height: compact ? 30 : 36)
             .contentShape(Capsule())
         }
-        .buttonStyle(SceneSelectionButtonStyle(color: color, progress: progress))
-        .modifier(SceneSelectionShadow(color: color, progress: progress))
+        .buttonStyle(SceneSelectionButtonStyle(color: color, progress: tintProgress))
+        .modifier(SceneSelectionShadow(color: color, progress: tintProgress))
         .accessibilityLabel(Text(verbatim: name))
+        .accessibilityValue(isActive ? Text("On") : Text("Off"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .help(name)
         // The enclosing Animatable view supplies each frame. Do not start separate
@@ -646,13 +622,19 @@ private struct SceneNameWidthLayout: Layout {
     }
 }
 
-// Receives the same interpolated progress as text opacity and the button surface.
+// Label width follows browsing selection independently of the active scene tint.
 private struct SceneLabelRevealLayout: Layout {
     var progress: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let size = subviews.first?.sizeThatFits(.unspecified) ?? .zero
-        return CGSize(width: size.width * progress, height: size.height)
+        let width = size.width * progress
+        if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
+            return CGSize(width: width, height: size.height)
+        }
+        // Report the unrounded ideal width for measurement, then use the aligned allocation.
+        guard let allocated = proposal.width, allocated.isFinite else { return CGSize(width: width, height: size.height) }
+        return CGSize(width: allocated, height: size.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -681,23 +663,39 @@ private struct SceneSelectionButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = Capsule()
-        Group {
-            if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
-                configuration.label
-                    .glassEffect(.regular.tint(color.opacity(progress)).interactive(), in: shape)
-            } else {
-                configuration.label
-                    .background {
-                        shape.fill(Color(nsColor: .controlBackgroundColor))
-                            .overlay { shape.fill(color.opacity(progress)) }
-                    }
-                    .overlay {
-                        shape.strokeBorder(.primary.opacity(0.12), lineWidth: 0.5)
-                    }
-            }
+        if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
+            configuration.label
+                .glassEffect(.regular.tint(color.opacity(progress)).interactive(), in: shape)
+                .foregroundStyle(foregroundColor)
+                .opacity(configuration.isPressed ? 0.8 : 1)
+        } else {
+            configuration.label
+                .background {
+                    shape.fill(SceneAppearance.neutralButtonFill(colorScheme))
+                        .overlay { shape.fill(color.opacity(progress)) }
+                }
+                .foregroundStyle(foregroundColor.opacity(0.88 + 0.12 * progress))
+                .opacity(configuration.isPressed ? 0.75 : 1)
         }
-        .foregroundStyle(foregroundColor)
-        .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+private struct SceneHeaderButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let destructive = configuration.role == .destructive
+        let neutral = SceneAppearance.neutralButtonFill(colorScheme)
+        return configuration.label
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(destructive ? Color.red : Color.primary.opacity(0.88))
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(height: 30)
+            .background(destructive ? Color.red.opacity(0.12) : neutral, in: Capsule())
+            .contentShape(Capsule())
+            .opacity(!isEnabled ? 0.45 : configuration.isPressed ? 0.75 : 1)
     }
 }
 
@@ -708,7 +706,6 @@ struct AudioSceneEditor: View {
     var isCreating = false
     var unavailableNames: [String] = []
     var onDelete: (() -> Void)? = nil
-    @State private var confirmDelete = false
 
     var body: some View {
         Form {
@@ -720,55 +717,29 @@ struct AudioSceneEditor: View {
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                     }
-                    SceneIdentityEditor(scene: $scene, sceneIndex: sceneIndex)
-                        .frame(maxWidth: .infinity)
-                        .foregroundStyle(.primary)
+                    HStack(spacing: 12) {
+                        SceneIdentityEditor(scene: $scene, sceneIndex: sceneIndex)
+                        Spacer(minLength: 4)
+                        SceneToggleButton(audio: audio, id: scene.id)
+                            .disabled(!unavailableNames.isEmpty && audio.sceneStore.selection != scene.id)
+                        if let onDelete {
+                            Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
+                        }
+                    }
+                    .buttonStyle(SceneHeaderButtonStyle())
+                    .foregroundStyle(.primary)
+                    .padding(.vertical, 4)
                 }
             }
             SceneDeviceSection(selection: $scene.input, direction: .input, audio: audio) {
                 EmptyView()
             }
-            SceneMixerSections(apps: $scene.apps, audio: audio, editsDraft: isCreating || !unavailableNames.isEmpty)
-            if !isCreating, onDelete != nil {
-                Section {
-                } footer: {
-                    SceneDeleteButton { confirmDelete = true }
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.vertical, 8)
-                }
-            }
+            SceneMixerSections(apps: $scene.apps, audio: audio,
+                               editsDraft: isCreating || !unavailableNames.isEmpty ||
+                                   audio.activeSceneID != scene.id || audio.sceneStore.selection != scene.id)
         }
         .formStyle(.grouped)
         .modifier(SceneCreationFormBackground(isCreating: isCreating))
-        .confirmationDialog("Delete Scene?", isPresented: $confirmDelete) {
-            Button("Delete", role: .destructive) { onDelete?() }
-        }
-    }
-}
-
-private struct SceneDeleteButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        if #available(macOS 26.0, *), AppAppearanceFeatures.usesLiquidGlass {
-            Button(role: .destructive, action: action) {
-                Text("Delete")
-                    .font(.body)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 10)
-                    .glassEffect(.regular.interactive(), in: Capsule())
-            }
-            .buttonStyle(.plain)
-        } else {
-            Button(role: .destructive, action: action) {
-                Text("Delete")
-                    .font(.body)
-                    .foregroundStyle(.red)
-            }
-            .buttonStyle(.bordered)
-            .tint(.secondary)
-        }
     }
 }
 
@@ -809,17 +780,17 @@ private struct SceneIdentityEditor: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        HStack(spacing: 14) {
             Button {
                 nameDraft = scene.usesDefaultName == true ? "" : scene.name
                 showsAppearance = true
             } label: {
                 Image(systemName: scene.symbol)
-                    .font(.system(size: 36, weight: .medium))
+                    .font(.system(size: 26, weight: .medium))
                     .foregroundStyle(.white)
-                    .frame(width: 80, height: 80)
-                    .background(SceneAppearance.color(scene.color).gradient, in: RoundedRectangle(cornerRadius: 20))
-                    .shadow(color: SceneAppearance.color(scene.color).opacity(0.35), radius: 14, y: 6)
+                    .frame(width: 56, height: 56)
+                    .background(SceneAppearance.color(scene.color).gradient, in: RoundedRectangle(cornerRadius: 14))
+                    .shadow(color: SceneAppearance.color(scene.color).opacity(0.35), radius: 8, y: 3)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Edit Scene")
@@ -829,10 +800,9 @@ private struct SceneIdentityEditor: View {
             }
             Text(scene.displayName(at: sceneIndex))
                 .font(.title2.bold())
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 320)
+                .lineLimit(2)
+                .truncationMode(.tail)
         }
-        .padding(.vertical, 16)
     }
 }
 
@@ -1044,11 +1014,11 @@ private struct SceneMixerSections: View {
                     .transition(.opacity)
             }
             ForEach(currentApps) { app in
-                SceneCurrentAppRow(app: app, maximum: maximum, audio: audio, editsDraft: editsDraft) { selectedApp in
+                SceneCurrentAppRow(app: app, maximum: maximum, audio: audio, editsDraft: editsDraft) { volume, isMuted in
                     withAnimation(Self.listTransitionAnimation) {
-                        apps.append(AudioSceneApp(id: selectedApp.bundleID, name: selectedApp.name,
-                            path: NSWorkspace.shared.urlForApplication(withBundleIdentifier: selectedApp.bundleID)?.path,
-                            volume: selectedApp.volume, isMuted: selectedApp.isMuted))
+                        apps.append(AudioSceneApp(id: app.bundleID, name: app.name,
+                            path: NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleID)?.path,
+                            volume: volume, isMuted: isMuted))
                     }
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -1090,31 +1060,37 @@ private struct SceneCurrentAppRow: View {
     let maximum: Double
     let audio: AudioModel
     let editsDraft: Bool
-    let onAdd: (AudioAppState) -> Void
-    @State private var draftApp: AudioAppState
+    let onAdd: (Double, Bool) -> Void
+    // Only the two editable values need a draft, not another observable app per row.
+    @State private var draft: (volume: Double, isMuted: Bool)
 
     init(app: AudioAppState, maximum: Double, audio: AudioModel, editsDraft: Bool,
-         onAdd: @escaping (AudioAppState) -> Void) {
+         onAdd: @escaping (Double, Bool) -> Void) {
         self.app = app
         self.maximum = maximum
         self.audio = audio
         self.editsDraft = editsDraft
         self.onAdd = onAdd
-        _draftApp = State(initialValue: AudioAppState(app: app.snapshot))
+        _draft = State(initialValue: (app.volume, app.isMuted))
     }
 
     var body: some View {
-        let displayedApp = editsDraft ? draftApp : app
+        let volume = editsDraft ? draft.volume : app.volume
+        let isMuted = editsDraft ? draft.isMuted : app.isMuted
         HStack(spacing: 12) {
-            AppVolumeRow(app: displayedApp, maximumVolume: maximum, layout: .controlPanel,
-                         onToggleMute: { target in
-                             if editsDraft { draftApp.isMuted.toggle() }
-                             else { audio.toggleAppMute(target) }
-                         }, onVolumeChange: { volume, target in
-                             if editsDraft { draftApp.volume = volume }
-                             else { audio.setAppVolume(volume, for: target) }
-                         })
-            SceneMixActionButton(isAdding: true) { onAdd(displayedApp) }
+            AppVolumeControls(name: app.name, icon: app.icon, volume: volume, isMuted: isMuted,
+                              maximumVolume: maximum, layout: .controlPanel,
+                              onToggleMute: {
+                                  if editsDraft { draft.isMuted.toggle() }
+                                  else { audio.toggleAppMute(app) }
+                              }, onVolumeChange: { value in
+                                  if editsDraft { draft.volume = value }
+                                  else { audio.setAppVolume(value, for: app) }
+                              })
+            SceneMixActionButton(isAdding: true) {
+                if editsDraft { onAdd(draft.volume, draft.isMuted) }
+                else { onAdd(app.volume, app.isMuted) }
+            }
         }
     }
 }
@@ -1124,6 +1100,12 @@ private struct SceneSavedAppRow: View {
     let maximum: Double
     let onRemove: () -> Void
     @State private var icon: NSImage?
+    // Switching editors recreates the rows. Avoid repeating workspace lookups on the main thread.
+    private static let icons: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 128
+        return cache
+    }()
 
     var body: some View {
         HStack(spacing: 12) {
@@ -1133,9 +1115,19 @@ private struct SceneSavedAppRow: View {
                               onVolumeChange: { app.volume = $0; app.isMuted = false })
             SceneMixActionButton(isAdding: false, action: onRemove)
         }
-        .task(id: app.path) {
-            if let path = app.path { icon = NSWorkspace.shared.icon(forFile: path) }
-            else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id) { icon = NSWorkspace.shared.icon(forFile: url.path) }
+        .task(id: app.path ?? app.id) {
+            let key = (app.path ?? app.id) as NSString
+            if let cached = Self.icons.object(forKey: key) {
+                icon = cached
+                return
+            }
+            guard let path = app.path ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id)?.path else {
+                icon = nil
+                return
+            }
+            let image = NSWorkspace.shared.icon(forFile: path)
+            Self.icons.setObject(image, forKey: key)
+            icon = image
         }
     }
 }

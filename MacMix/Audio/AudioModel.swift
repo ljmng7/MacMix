@@ -1732,7 +1732,7 @@ final class AudioModel: NSObject {
     private(set) var isApplyingScene = false
     let sceneStore = AudioSceneStore()
     let sceneShortcuts = SceneShortcutController()
-    private(set) var activeSceneID: UUID?
+    var activeSceneID: UUID? { sceneStore.appliedID }
     private let sceneNotice = SceneActivationNoticeController()
     var sceneDidSwitch: ((ScenePanelFeedback) -> Void)?
     private var sceneActivationTask: Task<Void, Never>?
@@ -1841,6 +1841,17 @@ final class AudioModel: NSObject {
         }
     }
 
+    func toggleScene(_ id: UUID) {
+        guard sceneStore.presets.contains(where: { $0.id == id }) else { return }
+        selectScene(sceneStore.toggledSelection(for: id))
+    }
+
+    func deleteScene(_ id: UUID) {
+        let shouldRestore = sceneStore.selection == id || activeSceneID == id
+        sceneStore.delete(id)
+        if shouldRestore { selectScene(nil) }
+    }
+
     func selectScene(_ id: UUID?, resynchronizesListeningMode: Bool = false) {
         guard id == nil || sceneAccessEnabled else { return }
         let diagnosticOperation = UUID().uuidString
@@ -1900,7 +1911,7 @@ final class AudioModel: NSObject {
             case .failed: diagnosticResult = "failed"
             }
             if result.succeeded {
-                activeSceneID = id
+                sceneStore.appliedID = id
                 if sceneStore.launchesMixedApps, let id,
                    let scene = sceneStore.presets.first(where: { $0.id == id }) {
                     launchMissingSceneApps(scene)
@@ -1923,7 +1934,10 @@ final class AudioModel: NSObject {
                     }
                 }
                 guard !Task.isCancelled, sceneStore.selection == id else { return }
-                sceneStore.selection = previousID
+                if let previousID, !sceneStore.presets.contains(where: { $0.id == previousID }) {
+                    sceneStore.appliedID = nil
+                }
+                sceneStore.selection = activeSceneID
             }
             if result != .applied { sceneNotice.present(message: result.message) }
             sceneActivationTask = nil
@@ -1958,7 +1972,7 @@ final class AudioModel: NSObject {
             inputUIDs: Set(inputState.devices.map(\.uid)))
         guard !missing.isEmpty else { return }
         // Preserve the saved device; the system's fallback is not a user edit.
-        activeSceneID = nil
+        sceneStore.appliedID = nil
         sceneStore.selection = nil
         sceneActivationTask = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled else { return }

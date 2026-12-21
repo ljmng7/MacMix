@@ -54,6 +54,7 @@ final class MenuBarPanelCoordinator {
         presentTemporary(mode: .systemVolume)
         guard isTemporary else { return }
         sceneFeedback = feedback
+        prepareSceneFeedbackWindow()
     }
 
     @ObservationIgnored private var hideTask: Task<Void, Never>?
@@ -103,6 +104,8 @@ final class MenuBarPanelCoordinator {
             return
         }
 
+        dismissalCleanupTask?.cancel()
+        dismissalCleanupTask = nil
         self.mode = mode
         isTemporary = true
         guard presentationTask == nil else { return }
@@ -114,7 +117,7 @@ final class MenuBarPanelCoordinator {
                 return
             }
 
-            guard let self else { return }
+            guard !Task.isCancelled, let self else { return }
             presentationTask = nil
 
             guard isTemporary else { return }
@@ -124,6 +127,7 @@ final class MenuBarPanelCoordinator {
             }
 
             guard isTemporary, !isPresented else { return }
+            prepareSceneFeedbackWindow()
             isPresented = true
         }
     }
@@ -131,6 +135,7 @@ final class MenuBarPanelCoordinator {
     func attachPanelWindow(_ window: NSWindow) {
         guard panelWindow !== window else { return }
         panelWindow = window
+        prepareSceneFeedbackWindow()
         panelWindowObservers = observeGeometry(of: window, trigger: "panel_geometry")
         if #unavailable(macOS 26.0) {
             panelWindowObservers.append(redrawOnResize(window))
@@ -154,14 +159,26 @@ final class MenuBarPanelCoordinator {
     /// SwiftUI is laying out that content, puts both in the same commit and
     /// leaves MenuBarExtra nothing to change.
     func panelHeightDidChange(_ height: CGFloat) {
-        guard let window = panelWindow, window.isVisible, height > 0 else { return }
+        guard mode == .fullPanel, let window = panelWindow, window.isVisible, height > 0 else { return }
+        let width = window.contentRect(forFrameRect: window.frame).width
+        resizePanel(window, to: CGSize(width: width, height: height))
+    }
+
+    // MenuBarExtra reuses the full panel's frame. Size the hidden window before ordering
+    // it in, and handle a late attachment or a switch from another temporary panel.
+    private func prepareSceneFeedbackWindow() {
+        guard isTemporary, sceneFeedback != nil, let window = panelWindow else { return }
+        resizePanel(window, to: ScenePanelFeedback.size)
+    }
+
+    private func resizePanel(_ window: NSWindow, to size: CGSize) {
+        guard !isApplyingPanelHeight else { return }
         let content = window.contentRect(forFrameRect: window.frame)
-        guard abs(content.height - height) >= 0.5 else { return }
-        let frame = window.frameRect(forContentRect: NSRect(x: content.minX, y: content.maxY - height,
-                                                            width: content.width, height: height))
+        guard abs(content.height - size.height) >= 0.5 || abs(content.width - size.width) >= 0.5 else { return }
+        let rect = NSRect(x: content.minX, y: content.maxY - size.height, width: size.width, height: size.height)
         isApplyingPanelHeight = true
-        window.setFrame(frame, display: false)
-        isApplyingPanelHeight = false
+        defer { isApplyingPanelHeight = false }
+        window.setFrame(window.frameRect(forContentRect: rect), display: false, animate: false)
     }
 
     private func observeScreenParameters() {
@@ -227,9 +244,10 @@ final class MenuBarPanelCoordinator {
 
     private func observeGeometry(of window: NSWindow, trigger: String) -> [NSObjectProtocol] {
         [NSWindow.didMoveNotification, NSWindow.didResizeNotification].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
                 MainActor.assumeIsolated {
                     guard let self, !self.isApplyingPanelHeight else { return }
+                    if window === self.panelWindow { self.prepareSceneFeedbackWindow() }
                     self.alignPanelToStatusItem(trigger: trigger)
                 }
             }
@@ -320,6 +338,7 @@ final class MenuBarPanelCoordinator {
             } catch {
                 return
             }
+            guard !Task.isCancelled else { return }
             self?.dismissTemporaryPanel()
         }
     }
@@ -378,7 +397,8 @@ final class MenuBarPanelCoordinator {
                 return
             }
 
-            guard let self, !isPresented else { return }
+            // Sleep may already have completed when a new presentation cancels this task.
+            guard !Task.isCancelled, let self, !isPresented, presentationTask == nil else { return }
             isTemporary = false
             mode = .fullPanel
             dismissalCleanupTask = nil
@@ -387,6 +407,8 @@ final class MenuBarPanelCoordinator {
 }
 
 struct ScenePanelFeedback {
+    static let size = CGSize(width: 240, height: 60)
+
     let name: String
     let symbol: String
     let color: String
