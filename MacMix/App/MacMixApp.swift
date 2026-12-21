@@ -267,6 +267,7 @@ private final class MacMixRuntime {
     func updateStudioAccess(_ enabled: Bool) {
         audioModel.updateSceneAccess(enabled)
         audioModel.updateEqualizerAccess(enabled)
+        audioModel.updateAutoDuckingAccess(enabled)
         audioModel.updateOutputRoutingAccess(enabled)
         audioModel.updateControlCenterConnectionAccess(enabled)
         nowPlayingModel.updateStudioAccess(enabled)
@@ -281,6 +282,7 @@ private final class MacMixRuntime {
         // Launch authorization, when a build needs it, has already resolved the entitlement.
         // Restore EQ now, rather than waiting for a menu-bar or window view to appear.
         audioModel.updateEqualizerAccess(entitlements.hasStudioAccess)
+        audioModel.updateAutoDuckingAccess(entitlements.hasStudioAccess)
         let nowPlayingModel = NowPlayingModel(startsListening: false, defaults: defaults)
         nowPlayingModel.updateStudioAccess(entitlements.hasStudioAccess)
         audioModel.menuBarPanelVisibilityDidChange = { [weak nowPlayingModel] visible in

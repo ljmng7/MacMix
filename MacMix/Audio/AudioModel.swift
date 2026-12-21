@@ -441,6 +441,7 @@ final class AudioModel: NSObject {
 
     let equalizerStore = AppEqualizerStore()
     let outputRoutingStore = AppOutputRoutingStore()
+    let autoDuckingStore = AutoDuckingStore()
     /// Multi-device output volumes. Connected in `init`; independent of per-app volume.
     let routedDeviceVolumes = RoutedDeviceVolumes()
     private var equalizerSampleRate: Double?
@@ -597,6 +598,10 @@ final class AudioModel: NSObject {
         equalizerStore.updateAccess(enabled)
         guard previouslyActive != equalizerStore.isFeatureActive else { return }
         scheduleMixerReconcile(requestAuthorizationIfDenied: false)
+    }
+
+    func updateAutoDuckingAccess(_ enabled: Bool) {
+        autoDuckingStore.updateAccess(enabled)
     }
 
     func maximumVolume(for bundleID: String) -> Double {
@@ -768,6 +773,21 @@ final class AudioModel: NSObject {
             }
         }
         restoreCachedSystemAudioPermissionRequirementState()
+        autoDuckingStore.activityProvider = { [weak self] in
+            guard let self else { return (nil, []) }
+            let apps = outputAppsState.apps
+            let triggers = autoDuckingStore.isAppTriggerEnabled ? Set(autoDuckingStore.triggerApps.map(\.id)) : []
+            let activity = hardware.audioActivity(apps: apps, triggers: triggers,
+                                                  monitorInput: autoDuckingStore.isMicrophoneTriggerEnabled)
+            // Don't open taps for idle clients merely registered with HAL.
+            let playing = apps.compactMap { app in
+                !app.isMuted && app.volume > 0 && activity?.outputAppIDs.contains(app.id) == true ? app.id : nil
+            }
+            return (activity, playing)
+        }
+        autoDuckingStore.onGainsChange = { [weak self] in
+            self?.scheduleMixerReconcile(requestAuthorizationIfDenied: false)
+        }
         nearbyAccessoryScanner.onChange = { [weak self] in self?.refreshNearbyAccessories() }
         airPlayReceiverBrowser.onChange = { [weak self] in
             // Receivers can name an AirPlay output that Core Audio leaves generic.
@@ -1171,6 +1191,7 @@ final class AudioModel: NSObject {
             || now - lastOutputAppsRefresh >= 2 {
             refreshOutputApps()
         }
+        if autoDuckingStore.isFeatureActive { autoDuckingStore.reevaluate() }
         if audioInterfaceIsVisible || pendingSceneControls != nil || !pendingSpatialAudioSelections.isEmpty
             || now - lastAccessoryRefresh >= 5 {
             lastAccessoryRefresh = now
@@ -2349,6 +2370,7 @@ final class AudioModel: NSObject {
             id: app.id,
             audioObjectIDs: app.audioObjectIDs,
             volume: app.isMuted ? 0 : min(maximumVolume(for: app.bundleID), app.volume)
+                * autoDuckingStore.gain(for: app.id)
         )
         target.outputDeviceUIDs = outputRoutingStore.resolvedUIDs(for: app.bundleID,
             availableDestinations: outputState.routingDestinations)
@@ -2665,6 +2687,7 @@ final class AudioModel: NSObject {
         // HAL process callbacks represent a real add/start/stop event, so additions can
         // be published and mixed immediately instead of waiting for a second timer poll.
         refreshOutputApps(stabilize: false)
+        if autoDuckingStore.isFeatureActive { autoDuckingStore.reevaluate() }
     }
 
     private func handleAudioServiceRestarted() {

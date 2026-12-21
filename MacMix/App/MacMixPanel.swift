@@ -489,7 +489,7 @@ private struct ControlPanelSidebar: View {
     /// The feature pages, then after a gap the app's own pages.
     private var groups: [[ControlPanelPage]] {
         [
-            [.panel, .scenes, .blacklist, .personalization],
+            [.panel, .scenes, .autoDucking, .blacklist, .personalization],
             [.settings, .about] + (Edition.shared.licensePage() == nil ? [] : [.license])
         ]
     }
@@ -837,6 +837,11 @@ private struct ControlPanelSearchResults: View {
                 "Show at Top of Panel", "Show Scene in Menu Bar Icon",
                 "Automatically Launch Mixed Apps", "1–9 activate scenes in order. 0 turns scenes off."
             ]),
+            (.autoDucking, "Audio Focus", [
+                "Lower Other Apps While the Microphone Is in Use",
+                "Lower Other Apps While Selected Apps Play Sound",
+                "Trigger Apps", "Lower To", "Ignored Apps"
+            ]),
             (.blacklist, "Blacklist", [
                 "Current", "Add Selected to Blacklist", "Remove Selected from Blacklist"
             ]),
@@ -880,7 +885,7 @@ private struct ControlPanelSearchResults: View {
                 entries += Edition.shared.aboutSearchLabels.map {
                     Entry(id: "label:\($0.key)", title: String(localized: $0))
                 }
-            case .settings, .personalization, .license:
+            case .autoDucking, .settings, .personalization, .license:
                 break
             }
             let matches = entries.filter { $0.title.localizedStandardContains(query) }
@@ -987,6 +992,8 @@ private struct ControlPanelDetail: View {
                 ControlPanelPanelPage(audioModel: audioModel)
             case .scenes:
                 AudioScenesPage(audioModel: audioModel, isStudioEnabled: hasStudioAccess)
+            case .autoDucking:
+                AutoDuckingPage(audioModel: audioModel, hasStudioAccess: hasStudioAccess)
             case .blacklist:
                 ControlPanelBlacklistPage(
                     audioModel: audioModel,
@@ -1235,6 +1242,7 @@ private struct ControlPanelVisibilityHeader: View {
 
 enum ControlPanelPage: Hashable {
     case scenes
+    case autoDucking
     case panel
     case blacklist
     case personalization
@@ -1246,6 +1254,7 @@ enum ControlPanelPage: Hashable {
         switch self {
         case .panel: "Panel"
         case .scenes: "Scene"
+        case .autoDucking: "Audio Focus"
         case .blacklist: "Blacklist"
         case .personalization: "Personalization"
         case .settings: "Settings"
@@ -1259,6 +1268,7 @@ enum ControlPanelPage: Hashable {
         switch self {
         case .panel: "SidebarPanel"
         case .scenes: "SidebarScene"
+        case .autoDucking: "SidebarAudioFocus"
         case .blacklist: "SidebarBlacklist"
         case .personalization: "SidebarPersonalization"
         case .settings: "SidebarSettings"

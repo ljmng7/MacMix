@@ -465,6 +465,47 @@ struct CoreAudioHardware {
         }
     }
 
+    /// App IDs (the same grouping keys as `runningOutputApps`) whose audio clients
+    /// currently run input or output IO. Clients without a regular owner app are skipped.
+    func audioActivity(apps: [AudioAppState], triggers: Set<String>, monitorInput: Bool) -> AudioProcessActivity? {
+        guard let processIDs = audioObjectIDs(
+            objectID: AudioObjectID(kAudioObjectSystemObject),
+            selector: kAudioHardwarePropertyProcessObjectList
+        ) else {
+            return nil
+        }
+
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let now = ProcessInfo.processInfo.systemUptime
+        var activity = AudioProcessActivity()
+        var owners: [AudioObjectID: String] = [:]
+        for app in apps {
+            for object in app.audioObjectIDs { owners[object] = app.id }
+        }
+        for processID in processIDs {
+            let input = monitorInput && boolProperty(processID, selector: kAudioProcessPropertyIsRunningInput)
+            let output = boolProperty(processID, selector: kAudioProcessPropertyIsRunningOutput)
+            guard input || output else { continue }
+            let bundle = stringProperty(processID, selector: kAudioProcessPropertyBundleID)
+            var owner = owners[processID]
+            if owner == nil {
+                guard let pid = pidProperty(processID), pid != ownPID else { continue }
+                if case .app(let cached)? = Self.outputAppIdentities.value(
+                    for: processID, pid: pid, bundleID: bundle, now: now
+                ) {
+                    owner = cached.bundleID
+                } else if let host = responsibleApplication(for: pid, audioBundleID: bundle) {
+                    owner = host.bundleIdentifier ?? bundle ?? "pid.\(host.processIdentifier)"
+                }
+            }
+            if output { activity.includeOutput(owner: owner, bundleID: bundle, triggers: triggers) }
+            if input, let owner {
+                activity.inputAppIDs.insert(owner)
+            }
+        }
+        return activity
+    }
+
     private func setSystemDevice(_ deviceID: AudioObjectID, selector: AudioObjectPropertySelector) {
         var address = propertyAddress(selector: selector)
         var mutableDeviceID = deviceID
@@ -1815,6 +1856,8 @@ nonisolated final class CoreAudioDeviceObserver: @unchecked Sendable {
         let processIDSet = Set(processIDs)
         for processID in Array(processOutputListeners.keys) where !processIDSet.contains(processID) {
             if let listener = processOutputListeners.removeValue(forKey: processID) {
+                var inputAddress = systemAddress(selector: kAudioProcessPropertyIsRunningInput)
+                _ = AudioObjectRemovePropertyListenerBlock(processID, &inputAddress, queue, listener)
                 var address = systemAddress(selector: kAudioProcessPropertyIsRunningOutput)
                 let status = AudioObjectRemovePropertyListenerBlock(
                     processID,
@@ -1850,6 +1893,11 @@ nonisolated final class CoreAudioDeviceObserver: @unchecked Sendable {
             )
             if status == noErr {
                 processOutputListeners[processID] = listener
+                // Microphone start/stop drives auto-ducking; share the same callback.
+                var inputAddress = systemAddress(selector: kAudioProcessPropertyIsRunningInput)
+                if AudioObjectHasProperty(processID, &inputAddress) {
+                    _ = AudioObjectAddPropertyListenerBlock(processID, &inputAddress, queue, listener)
+                }
             } else {
                 Self.logger.error(
                     "Failed to add process listener process=\(processID) status=\(status)"
@@ -1886,6 +1934,8 @@ nonisolated final class CoreAudioDeviceObserver: @unchecked Sendable {
                     "Failed to remove process listener process=\(processID) status=\(status)"
                 )
             }
+            var inputAddress = systemAddress(selector: kAudioProcessPropertyIsRunningInput)
+            _ = AudioObjectRemovePropertyListenerBlock(processID, &inputAddress, queue, listener)
         }
         processOutputListeners.removeAll()
     }
