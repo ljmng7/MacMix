@@ -33,13 +33,16 @@ struct NowPlayingMarqueeText: View {
     let scrolls: Bool
     let isExplicit: Bool
     let isActive: Bool
+    let keepsFadeMask: Bool
 
-    init(_ text: String, font: Font, scrolls: Bool, isExplicit: Bool = false, isActive: Bool = true) {
+    init(_ text: String, font: Font, scrolls: Bool, isExplicit: Bool = false, isActive: Bool = true,
+         keepsFadeMask: Bool = false) {
         self.text = text
         self.font = font
         self.scrolls = scrolls
         self.isExplicit = isExplicit
         self.isActive = isActive
+        self.keepsFadeMask = keepsFadeMask
     }
 
     private var isOverflowing: Bool {
@@ -71,7 +74,8 @@ struct NowPlayingMarqueeText: View {
                         font: font,
                         isExplicit: isExplicit,
                         showsSecondCopy: isScrolling,
-                        showsFadeMask: isOverflowing,
+                        // Keep the same text view as expansion crosses the overflow threshold.
+                        showsFadeMask: keepsFadeMask || isOverflowing,
                         onTextWidth: { textWidth = $0 },
                         onAvailableWidth: { availableWidth = $0 }
                     )
@@ -86,7 +90,7 @@ struct NowPlayingMarqueeText: View {
                     font: font,
                     isExplicit: isExplicit,
                     showsSecondCopy: false,
-                    showsFadeMask: isOverflowing,
+                    showsFadeMask: keepsFadeMask || isOverflowing,
                     onTextWidth: { textWidth = $0 },
                     onAvailableWidth: { availableWidth = $0 }
                 )

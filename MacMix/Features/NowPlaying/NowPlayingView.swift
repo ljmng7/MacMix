@@ -348,12 +348,13 @@ private struct NowPlayingExpansionButton: View {
                     font: .body.weight(.medium),
                     scrolls: true,
                     isExplicit: isExplicit,
-                    isActive: isActive
+                    isActive: isActive,
+                    keepsFadeMask: true
                 )
                 if !subtitle.isEmpty {
                     // A concrete label colour: the marquee's fade mask flattens the
                     // panel's vibrant `.secondary` to a faint grey before macOS 26.
-                    NowPlayingMarqueeText(subtitle, font: .subheadline, scrolls: false)
+                    NowPlayingMarqueeText(subtitle, font: .subheadline, scrolls: false, keepsFadeMask: true)
                         .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                 }
             }

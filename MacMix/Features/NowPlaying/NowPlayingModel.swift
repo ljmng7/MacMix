@@ -47,8 +47,11 @@ final class NowPlayingSessionState: Identifiable {
     @ObservationIgnored private(set) var playerPathDataBase64: String
     @ObservationIgnored private var artworkDigest: SHA256.Digest?
     @ObservationIgnored private var pendingSeek: PendingSeek?
-    @ObservationIgnored private static var applicationIconCache: [String: NSImage] = [:]
-    @ObservationIgnored private static var missingApplicationIcons: Set<String> = []
+    private struct IconCacheEntry {
+        let image: NSImage?
+        let expiresAt: ContinuousClock.Instant
+    }
+    @ObservationIgnored private static var applicationIconCache: [String: IconCacheEntry] = [:]
 
     init?(payload: TrackInfo.Payload) {
         guard let id = payload.sessionIdentifier,
@@ -74,7 +77,7 @@ final class NowPlayingSessionState: Identifiable {
         }
         playbackRate = payload.playbackRate ?? (initialIsPlaying ? 1 : 0)
         artwork = payload.artwork
-        artworkDigest = Self.artworkDigest(for: payload.artworkDataBase64)
+        artworkDigest = payload.artworkDigest
         self.playerPathDataBase64 = playerPathDataBase64
         isControllable = payload.isControllable ?? false
         isExplicit = payload.isExplicit ?? false
@@ -129,7 +132,10 @@ final class NowPlayingSessionState: Identifiable {
         if let bundleIdentifier = payload.bundleIdentifier,
            bundleIdentifier != self.bundleIdentifier {
             self.bundleIdentifier = bundleIdentifier
-            applicationIcon = Self.applicationIcon(for: bundleIdentifier)
+        }
+        let nextIcon = Self.applicationIcon(for: bundleIdentifier)
+        if nextIcon !== applicationIcon {
+            applicationIcon = nextIcon
         }
         if let processIdentifier = payload.PID,
            processIdentifier != self.processIdentifier {
@@ -155,14 +161,11 @@ final class NowPlayingSessionState: Identifiable {
         }
 
         if reconciliation.acceptsPlaybackState {
-            if let nextRate = payload.playbackRate,
-               playbackRate != nextRate {
+            let nextRate = payload.playbackRate ?? payload.isPlaying.map {
+                $0 ? (playbackRate > 0 ? playbackRate : 1) : 0
+            }
+            if let nextRate, nextRate != playbackRate {
                 playbackRate = nextRate
-            } else if let isPlaying = payload.isPlaying {
-                let nextRate = isPlaying ? max(playbackRate, 1) : 0
-                if playbackRate != nextRate {
-                    playbackRate = nextRate
-                }
             }
         }
         if let playerPath = payload.playerPathDataBase64,
@@ -181,13 +184,9 @@ final class NowPlayingSessionState: Identifiable {
            payload.artworkDataBase64 == nil {
             artworkDigest = nil
             artwork = nil
-        } else if let artworkDataBase64 = payload.artworkDataBase64,
-                  !artworkDataBase64.isEmpty {
-            let nextDigest = Self.artworkDigest(for: artworkDataBase64)
-            if nextDigest != artworkDigest {
-                artworkDigest = nextDigest
-                artwork = payload.artwork
-            }
+        } else if let nextDigest = payload.artworkDigest, nextDigest != artworkDigest {
+            artworkDigest = nextDigest
+            artwork = payload.artwork
         }
     }
 
@@ -284,34 +283,19 @@ final class NowPlayingSessionState: Identifiable {
         }
     }
 
-    private static func artworkDigest(for base64: String?) -> SHA256.Digest? {
-        guard let base64, !base64.isEmpty else { return nil }
-        var hasher = SHA256()
-        let hashed: Void? = base64.utf8.withContiguousStorageIfAvailable { buffer in
-            hasher.update(bufferPointer: UnsafeRawBufferPointer(buffer))
-        }
-        if hashed == nil {
-            hasher.update(data: Data(base64.utf8))
-        }
-        return hasher.finalize()
-    }
-
     private static func applicationIcon(for bundleIdentifier: String) -> NSImage? {
         guard !bundleIdentifier.isEmpty else { return nil }
-        if let cached = applicationIconCache[bundleIdentifier] {
-            return cached
+        let now = ContinuousClock.now
+        if let cached = applicationIconCache[bundleIdentifier], now < cached.expiresAt {
+            return cached.image
         }
-        if missingApplicationIcons.contains(bundleIdentifier) {
-            return nil
+        let workspace = NSWorkspace.shared
+        let icon = workspace.urlForApplication(withBundleIdentifier: bundleIdentifier).map {
+            workspace.icon(forFile: $0.path)
         }
-        guard let applicationURL = NSWorkspace.shared.urlForApplication(
-            withBundleIdentifier: bundleIdentifier
-        ) else {
-            missingApplicationIcons.insert(bundleIdentifier)
-            return nil
-        }
-        let icon = NSWorkspace.shared.icon(forFile: applicationURL.path)
-        applicationIconCache[bundleIdentifier] = icon
+        applicationIconCache[bundleIdentifier] = IconCacheEntry(
+            image: icon, expiresAt: now.advanced(by: .seconds(icon == nil ? 30 : 600))
+        )
         return icon
     }
 }

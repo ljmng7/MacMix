@@ -126,10 +126,13 @@ final class LockScreenNowPlayingController {
         }
     }
 
-    private var shouldPresent: Bool {
+    private var isScreenActive: Bool {
         (lockState.isLocked || previewsUnlocked)
             && !lockState.areDisplaysAsleep
-            && model.lockScreenSession != nil
+    }
+
+    private var shouldPresent: Bool {
+        isScreenActive && model.lockScreenSession != nil
     }
 
     private func observe() {
@@ -241,6 +244,8 @@ final class LockScreenNowPlayingController {
         if !lockState.isLocked {
             presentationFailed = false
         }
+        // Discover the first session even when there is no card to present yet.
+        model.setLockScreenActive(isScreenActive && isEnabled && hasStudioAccess)
         if shouldPresent, isEnabled, hasStudioAccess {
             schedulePresentation()
         } else {

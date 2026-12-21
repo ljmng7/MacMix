@@ -504,36 +504,14 @@ public class MediaController {
             return incoming
         }
 
-        let previousLen = previous.payload.artworkDataBase64?.count ?? 0
-        let incomingLen = incoming.payload.artworkDataBase64?.count ?? 0
+        let previousLen = previous.payload.artworkDataBase64?.utf8.count ?? 0
+        let incomingLen = incoming.payload.artworkDataBase64?.utf8.count ?? 0
         guard incomingLen < previousLen else {
             return incoming
         }
 
-        let p = incoming.payload
-        let merged = TrackInfo.Payload(
-            title: p.title,
-            artist: p.artist,
-            album: p.album,
-            isPlaying: p.isPlaying,
-            durationMicros: p.durationMicros,
-            elapsedTimeMicros: p.elapsedTimeMicros,
-            applicationName: p.applicationName,
-            bundleIdentifier: p.bundleIdentifier,
-            artworkDataBase64: previous.payload.artworkDataBase64,
-            artworkMimeType: previous.payload.artworkMimeType,
-            timestampEpochMicros: p.timestampEpochMicros,
-            PID: p.PID,
-            shuffleMode: p.shuffleMode,
-            repeatMode: p.repeatMode,
-            playbackRate: p.playbackRate,
-            sessionIdentifier: p.sessionIdentifier,
-            playerPathDataBase64: p.playerPathDataBase64,
-            isControllable: p.isControllable,
-            removed: p.removed,
-            isExplicit: p.isExplicit,
-            artwork: previous.payload.artwork
-        )
+        var merged = incoming.payload
+        merged.reuseArtwork(from: previous.payload)
         return TrackInfo(payload: merged)
     }
 }

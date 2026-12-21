@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import ImageIO
 
@@ -30,8 +31,8 @@ public struct TrackInfo: Codable {
         public let elapsedTimeMicros: Double?
         public let applicationName: String?
         public let bundleIdentifier: String?
-        public let artworkDataBase64: String?
-        public let artworkMimeType: String?
+        public private(set) var artworkDataBase64: String?
+        public private(set) var artworkMimeType: String?
         public let timestampEpochMicros: Double?
         public let PID: pid_t?
         public let shuffleMode: ShuffleMode?
@@ -43,7 +44,16 @@ public struct TrackInfo: Codable {
         public let removed: Bool?
         public let isExplicit: Bool?
 
-        public let artwork: NSImage?
+        public private(set) var artwork: NSImage?
+
+        public private(set) var artworkDigest: SHA256.Digest?
+
+        mutating func reuseArtwork(from previous: Payload) {
+            artworkDataBase64 = previous.artworkDataBase64
+            artworkMimeType = previous.artworkMimeType
+            artwork = previous.artwork
+            artworkDigest = previous.artworkDigest
+        }
 
         public var uniqueIdentifier: String {
             sessionIdentifier ?? "\(title ?? "")-\(artist ?? "")-\(album ?? "")"
@@ -122,6 +132,7 @@ public struct TrackInfo: Codable {
             self.removed = removed
             self.isExplicit = isExplicit
             self.artwork = artwork
+            self.artworkDigest = Self.artworkDigest(for: artworkDataBase64)
         }
 
         public init(from decoder: Decoder) throws {
@@ -169,12 +180,26 @@ public struct TrackInfo: Codable {
                 self.isPlaying = nil
             }
 
+            // Compute once on the decoder queue, before the main-thread session update.
+            self.artworkDigest = Self.artworkDigest(for: artworkDataBase64)
             if let base64String = self.artworkDataBase64,
                let data = Data(base64Encoded: base64String) {
                 self.artwork = Self.decodeArtwork(data)
             } else {
                 self.artwork = nil
             }
+        }
+
+        private static func artworkDigest(for base64: String?) -> SHA256.Digest? {
+            guard let base64, !base64.isEmpty else { return nil }
+            var hasher = SHA256()
+            let hashed: Void? = base64.utf8.withContiguousStorageIfAvailable { buffer in
+                hasher.update(bufferPointer: UnsafeRawBufferPointer(buffer))
+            }
+            if hashed == nil {
+                hasher.update(data: Data(base64.utf8))
+            }
+            return hasher.finalize()
         }
 
         private static let maximumArtworkPixelSize = 384
