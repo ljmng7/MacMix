@@ -10,151 +10,235 @@ import UniformTypeIdentifiers
 struct AutoDuckingPage: View {
     let audioModel: AudioModel
     let hasStudioAccess: Bool
+    @ThemeAccentStorage private var accentColor
+
+    static let listTransitionAnimation = Animation.smooth(duration: 0.22)
+
+    private var resolvedAccent: Color {
+        accentColor.resolvedColor(hasStudioAccess: hasStudioAccess)
+    }
 
     var body: some View {
         @Bindable var store = audioModel.autoDuckingStore
 
         Form {
             Section {
-                Toggle(isOn: $store.isMicrophoneTriggerEnabled) {
-                    Text(
-                        "Lower Other Apps While the Microphone Is in Use",
-                        comment: "Auto-ducking settings toggle: lowers all other apps while any app records from the microphone, such as during a call."
-                    )
-                }
-                .toggleStyle(.switch)
+                microphoneTriggerToggle(store: store)
+                    .disabled(!hasStudioAccess)
+            } header: {
+                StudioPromptHeader(title: "Trigger")
+            }
 
+            Section {
                 Toggle(isOn: $store.isAppTriggerEnabled) {
-                    Text(
-                        "Lower Other Apps While Selected Apps Play Sound",
-                        comment: "Auto-ducking settings toggle: lowers all other apps while one of the user's chosen trigger apps plays audio."
-                    )
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(
+                            "App Trigger",
+                            comment: "Auto-ducking settings toggle title: lowers other apps while selected apps play sound."
+                        )
+                        Text(
+                            "Automatically lowers other apps while selected apps play sound.",
+                            comment: "Auto-ducking settings toggle subtitle explaining the app trigger."
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
                 }
                 .toggleStyle(.switch)
 
                 if store.isAppTriggerEnabled {
-                    AutoDuckingAppList(
-                        title: Text(
-                            "Trigger Apps",
-                            comment: "Auto-ducking settings list title: apps that lower other apps while they play sound."
-                        ),
+                    AutoDuckingAppListRows(
                         emptyTitle: "No trigger apps",
                         apps: store.triggerApps,
                         candidates: audioModel.outputAppsState.apps,
+                        accentColor: resolvedAccent,
                         onAdd: store.addTriggerApps,
                         onRemove: store.removeTriggerApp
                     )
                 }
+            }
+            .disabled(!hasStudioAccess)
 
-                if store.isMicrophoneTriggerEnabled || store.isAppTriggerEnabled {
-                    AutoDuckingVolumeSlider(volume: $store.volume)
-                    AutoDuckingAppList(
-                        title: Text(
-                            "Ignored Apps",
-                            comment: "Auto-ducking settings list title: apps that are never lowered and whose microphone use does not lower other apps."
-                        ),
+            if store.isMicrophoneTriggerEnabled || store.isAppTriggerEnabled {
+                Section {
+                    ControlPanelVolumeRow(
+                        title: LocalizedStringKey("Lower To")
+                    ) {
+                        AutoDuckingVolumeSlider(
+                            volume: $store.volume,
+                            accentColor: resolvedAccent
+                        )
+                    }
+                } header: {
+                    Text(
+                        "Lower",
+                        comment: "Auto-ducking settings section header above the Lower To volume slider."
+                    )
+                }
+                .disabled(!hasStudioAccess)
+
+                Section {
+                    AutoDuckingAppListRows(
                         emptyTitle: "No ignored apps",
                         apps: store.ignoredApps,
                         candidates: audioModel.outputAppsState.apps,
+                        accentColor: resolvedAccent,
                         onAdd: store.addIgnoredApps,
                         onRemove: store.removeIgnoredApp
                     )
-                }
-            } header: {
-                HStack(spacing: 6) {
+                } header: {
                     Text(
-                        "Audio Focus",
-                        comment: "Title of the page that automatically lowers other apps during calls or while selected apps play sound."
+                        "Ignored Apps",
+                        comment: "Auto-ducking settings list title: apps that are never lowered and whose microphone use does not lower other apps."
                     )
-                    Edition.shared.studioPrompt(.requirementBadge)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } footer: {
-                Text(
-                    "Other apps play at this share of their own volume. Apps using the microphone, trigger apps, and ignored apps keep their volume. Volumes return shortly after the microphone or trigger app goes quiet.",
-                    comment: "Footer under the auto-ducking settings. The share refers to the Lower To percentage slider."
-                )
+                .disabled(!hasStudioAccess)
             }
-            .disabled(!hasStudioAccess)
         }
         .formStyle(.grouped)
-        .animation(.smooth(duration: 0.2), value: store.isMicrophoneTriggerEnabled)
-        .animation(.smooth(duration: 0.2), value: store.isAppTriggerEnabled)
+        .animation(Self.listTransitionAnimation, value: store.isMicrophoneTriggerEnabled)
+        .animation(Self.listTransitionAnimation, value: store.isAppTriggerEnabled)
+        .frame(
+            minWidth: ControlPanelLayout.detailMinWidth,
+            maxWidth: .infinity,
+            maxHeight: .infinity,
+            alignment: .topLeading
+        )
+        .navigationTitle("Audio Focus")
+    }
+
+    @ViewBuilder
+    private func microphoneTriggerToggle(store: AutoDuckingStore) -> some View {
+        @Bindable var store = store
+        Toggle(isOn: $store.isMicrophoneTriggerEnabled) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(
+                    "Microphone Trigger",
+                    comment: "Auto-ducking settings toggle title: lowers other apps while the microphone is in use."
+                )
+                Text(
+                    "Automatically lowers other apps while the microphone is in use.",
+                    comment: "Auto-ducking settings toggle subtitle explaining the microphone trigger."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+        }
+        .toggleStyle(.switch)
     }
 }
 
 private struct AutoDuckingVolumeSlider: View {
     @Binding var volume: Double
+    let accentColor: Color
+    @State private var lastNonZeroVolume = AutoDuckingStore.defaultVolume
+
+    private var isMuted: Bool {
+        volume <= 0.0001
+    }
+
+    private var stepIndex: Int {
+        Int((volume * 20).rounded())
+    }
 
     var body: some View {
-        LabeledContent {
-            HStack(spacing: 10) {
-                Slider(
-                    value: Binding(
-                        get: { volume },
-                        // Snap to 5 % steps without drawing a tick mark per step.
-                        set: { volume = ($0 * 20).rounded() / 20 }
-                    ),
-                    in: AutoDuckingStore.volumeRange
-                )
-                .frame(minWidth: 120, maxWidth: 200)
-                Text(volume, format: .percent.precision(.fractionLength(0)))
-                    .monospacedDigit()
-                    .frame(width: 40, alignment: .trailing)
+        HStack(spacing: 10) {
+            Button(action: toggleMute) {
+                DrawSwapSymbol(name: isMuted ? "speaker.slash.fill" : "speaker.fill") {
+                    SliderSymbol(name: $0, isMuted: isMuted)
+                }
+                .contentShape(Rectangle())
             }
-        } label: {
-            Text(
-                "Lower To",
-                comment: "Auto-ducking settings slider label: the percentage of their own volume that other apps keep while lowered."
+            .buttonStyle(TouchTargetButtonStyle(insets: EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 5)))
+            .help(isMuted ? String(localized: "Unmute") : String(localized: "Mute"))
+            .accessibilityLabel(
+                MuteAccessibility.label(
+                    isMuted: isMuted,
+                    name: String(localized: "Lower To", comment: "Auto-ducking settings slider label: the percentage of their own volume that other apps keep while lowered.")
+                )
             )
+
+            Slider(
+                value: Binding(
+                    get: { volume },
+                    set: { newValue in
+                        let snapped = (newValue * 20).rounded() / 20
+                        let clamped = min(
+                            max(snapped, AutoDuckingStore.volumeRange.lowerBound),
+                            AutoDuckingStore.volumeRange.upperBound
+                        )
+                        if clamped > 0.0001 {
+                            lastNonZeroVolume = clamped
+                        }
+                        volume = clamped
+                    }
+                ),
+                in: AutoDuckingStore.volumeRange,
+                step: 0.05
+            )
+            .tint(isMuted ? MacMixTint.gray : accentColor)
+            .sensoryFeedback(.levelChange, trigger: stepIndex)
+            .accessibilityLabel(
+                Text(
+                    "Lower To",
+                    comment: "Auto-ducking settings slider label: the percentage of their own volume that other apps keep while lowered."
+                )
+            )
+
+            SliderSymbol(name: "speaker.wave.3.fill")
+
+            PercentageText(value: volume)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 28)
+        .onAppear {
+            if volume > 0.0001 {
+                lastNonZeroVolume = volume
+            }
+        }
+    }
+
+    private func toggleMute() {
+        if isMuted {
+            volume = lastNonZeroVolume > 0.0001 ? lastNonZeroVolume : AutoDuckingStore.defaultVolume
+        } else {
+            lastNonZeroVolume = volume
+            volume = 0
         }
     }
 }
 
-private struct AutoDuckingAppList: View {
-    let title: Text
+private struct AutoDuckingAppListRows: View {
     let emptyTitle: LocalizedStringKey
     let apps: [AutoDuckingApp]
     let candidates: [AudioAppState]
+    let accentColor: Color
     let onAdd: ([AutoDuckingApp]) -> Void
     let onRemove: (AutoDuckingApp) -> Void
-    @State private var pickerAnchor: NSView?
+    @State private var emptyAddAnchor: NSView?
+    @State private var chooseButtonAnchor: NSView?
 
     var body: some View {
-        LabeledContent {
-            Menu {
-                let available = candidates.filter { candidate in
-                    !apps.contains { $0.id == candidate.id } && !candidate.bundleID.hasPrefix("pid.")
-                }
-                ForEach(available) { app in
-                    Button {
-                        onAdd([AutoDuckingApp(bundleID: app.bundleID, name: app.name)])
-                    } label: {
-                        Label {
-                            Text(verbatim: app.name)
-                        } icon: {
-                            if let icon = app.icon { Image(nsImage: icon) }
-                        }
-                    }
-                }
-                if !available.isEmpty { Divider() }
-                Button("Choose Other App…") { chooseApps() }
-            } label: {
-                Image(systemName: "plus")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel(Text("Add App", comment: "Auto-ducking settings button that adds an app to a list."))
-            .help(Text("Add App", comment: "Auto-ducking settings button that adds an app to a list."))
-        } label: {
-            title
-        }
-        .background(SceneWindowAnchor { pickerAnchor = $0 })
-
         if apps.isEmpty {
-            EmptyRow(iconName: "app.dashed", title: emptyTitle)
-                .padding(.vertical, 1)
+            HStack(spacing: 10) {
+                EmptyRow(iconName: "app.dashed", title: emptyTitle)
+
+                Button {
+                    presentAddMenu(from: emptyAddAnchor)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 20, height: 20)
+                        .background(accentColor, in: Circle())
+                }
+                .buttonStyle(TouchTargetButtonStyle())
+                .background(SceneWindowAnchor { emptyAddAnchor = $0 })
+                .accessibilityLabel(Text("Add App", comment: "Auto-ducking settings button that adds an app to a list."))
+                .help(Text("Add App", comment: "Auto-ducking settings button that adds an app to a list."))
+            }
+            .padding(.vertical, 1)
+            .transition(.opacity)
         } else {
             ForEach(apps) { app in
                 HStack(spacing: 10) {
@@ -164,18 +248,36 @@ private struct AutoDuckingAppList: View {
                         .lineLimit(1)
                     Spacer(minLength: 12)
                     Button {
-                        onRemove(app)
+                        withAnimation(AutoDuckingPage.listTransitionAnimation) {
+                            onRemove(app)
+                        }
                     } label: {
-                        Image(systemName: "minus.circle.fill")
-                            .symbolRenderingMode(.hierarchical)
-                            .font(.system(size: 16))
+                        Image(systemName: "minus")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 20, height: 20)
+                            .background(.red, in: Circle())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(TouchTargetButtonStyle())
                     .accessibilityLabel(Text("Remove", comment: "Auto-ducking settings button that removes an app from a list."))
                     .help(Text("Remove", comment: "Auto-ducking settings button that removes an app from a list."))
                 }
                 .padding(.vertical, 3)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
+        }
+
+        Button("Choose Other App…") {
+            presentAddMenu(from: chooseButtonAnchor)
+        }
+        .foregroundStyle(.primary)
+        .tint(.secondary)
+        .background(SceneWindowAnchor { chooseButtonAnchor = $0 })
+    }
+
+    private var availableCandidates: [AudioAppState] {
+        candidates.filter { candidate in
+            !apps.contains { $0.id == candidate.id } && !candidate.bundleID.hasPrefix("pid.")
         }
     }
 
@@ -183,7 +285,52 @@ private struct AutoDuckingAppList: View {
         candidates.first { $0.id == app.id }?.icon ?? AutoDuckingStore.icon(for: app.bundleID)
     }
 
-    private func chooseApps() {
+    private func presentAddMenu(from anchor: NSView?) {
+        guard let anchor else {
+            chooseApps(in: nil)
+            return
+        }
+
+        let target = AutoDuckingAppMenuTarget()
+        let menu = NSMenu()
+        let available = availableCandidates
+
+        for app in available {
+            let item = target.makeItem(title: app.name) {
+                withAnimation(AutoDuckingPage.listTransitionAnimation) {
+                    onAdd([AutoDuckingApp(bundleID: app.bundleID, name: app.name)])
+                }
+            }
+            if let icon = (app.icon ?? AutoDuckingStore.icon(for: app.bundleID))?.copy() as? NSImage {
+                icon.size = NSSize(width: 16, height: 16)
+                item.image = icon
+                if #available(macOS 27.0, *) {
+                    item.preferredImageVisibility = .visible
+                }
+            }
+            menu.addItem(item)
+        }
+
+        if !available.isEmpty {
+            menu.addItem(.separator())
+        }
+
+        let chooseTitle = String(localized: "Choose Other App…")
+        let window = anchor.window
+        menu.addItem(target.makeItem(title: chooseTitle) {
+            chooseApps(in: window)
+        })
+
+        let origin = NSPoint(
+            x: 0,
+            y: anchor.isFlipped ? anchor.bounds.maxY + 4 : anchor.bounds.minY - 4
+        )
+        withExtendedLifetime(target) {
+            menu.popUp(positioning: nil, at: origin, in: anchor)
+        }
+    }
+
+    private func chooseApps(in window: NSWindow?) {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.applicationBundle]
         panel.allowsMultipleSelection = true
@@ -191,12 +338,34 @@ private struct AutoDuckingAppList: View {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         let completion: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK else { return }
-            onAdd(panel.urls.compactMap(AutoDuckingStore.app(at:)))
+            withAnimation(AutoDuckingPage.listTransitionAnimation) {
+                onAdd(panel.urls.compactMap(AutoDuckingStore.app(at:)))
+            }
         }
-        if let window = pickerAnchor?.window {
+        if let window {
             panel.beginSheetModal(for: window, completionHandler: completion)
         } else {
             panel.begin(completionHandler: completion)
         }
+    }
+}
+
+@MainActor
+private final class AutoDuckingAppMenuTarget: NSObject {
+    private var actions: [Int: () -> Void] = [:]
+    private var nextTag = 1
+
+    func makeItem(title: String, action: @escaping () -> Void) -> NSMenuItem {
+        let tag = nextTag
+        nextTag += 1
+        actions[tag] = action
+        let item = NSMenuItem(title: title, action: #selector(handleSelection(_:)), keyEquivalent: "")
+        item.target = self
+        item.tag = tag
+        return item
+    }
+
+    @objc private func handleSelection(_ sender: NSMenuItem) {
+        actions[sender.tag]?()
     }
 }

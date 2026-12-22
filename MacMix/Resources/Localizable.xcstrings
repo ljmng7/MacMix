@@ -2196,6 +2196,119 @@
         }
       }
     },
+    "App Trigger" : {
+      "comment" : "Auto-ducking settings toggle title: lowers other apps while selected apps play sound.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تشغيل بالتطبيقات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App-Auslöser"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activación por apps"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déclencheur d’app"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ऐप ट्रिगर"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pemicu App"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attivazione app"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appトリガー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 트리거"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App-trigger"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyzwalacz aplikacji"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gatilho de app"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Триггер приложений"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "กระตุ้นด้วยแอป"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama Tetikleyici"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kích hoạt bằng ứng dụng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 触发"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 觸發"
+          }
+        }
+      }
+    },
     "Appearance" : {
       "comment" : "Settings section for visual appearance preferences.",
       "localizations" : {
@@ -3000,6 +3113,232 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自動啟動指定混音的 App"
+          }
+        }
+      }
+    },
+    "Automatically lowers other apps while selected apps play sound." : {
+      "comment" : "Auto-ducking settings toggle subtitle explaining the app trigger.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يخفض مستوى صوت التطبيقات الأخرى تلقائيًا أثناء تشغيل التطبيقات المحددة للصوت."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Senkt die Lautstärke anderer Apps automatisch, während ausgewählte Apps Ton wiedergeben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baja automáticamente el volumen de otras apps mientras las apps seleccionadas reproducen sonido."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baisse automatiquement le volume des autres apps lorsque les apps choisies émettent du son."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चुने गए ऐप्स के ध्वनि चलाने पर अन्य ऐप्स की आवाज़ अपने आप कम करता है।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menurunkan volume app lain secara otomatis saat app pilihan memutar suara."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbassa automaticamente il volume delle altre app mentre le app selezionate riproducono audio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択したAppが音声を再生している間、ほかのAppの音量を自動的に下げます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 앱이 소리를 재생할 때 다른 앱의 음량을 자동으로 낮춥니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verlaagt automatisch het volume van andere apps terwijl geselecteerde apps geluid afspelen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatycznie ścisza inne aplikacje, gdy wybrane aplikacje odtwarzają dźwięk."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reduz automaticamente o volume de outros apps enquanto os apps selecionados reproduzem som."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Автоматически снижает громкость других приложений, пока выбранные воспроизводят звук."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ลดระดับเสียงของแอปอื่นโดยอัตโนมัติเมื่อแอปที่เลือกเล่นเสียง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçili uygulamalar ses çalarken diğer uygulamaların sesini otomatik olarak kısar."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tự động giảm âm lượng các ứng dụng khác khi ứng dụng đã chọn phát âm thanh."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所选 App 播放声音时自动降低其他 App 音量"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所選 App 播放聲音時自動降低其他 App 音量"
+          }
+        }
+      }
+    },
+    "Automatically lowers other apps while the microphone is in use." : {
+      "comment" : "Auto-ducking settings toggle subtitle explaining the microphone trigger.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يخفض مستوى صوت التطبيقات الأخرى تلقائيًا أثناء استخدام الميكروفون."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Senkt die Lautstärke anderer Apps automatisch, während das Mikrofon verwendet wird."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baja automáticamente el volumen de otras apps mientras se usa el micrófono."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baisse automatiquement le volume des autres apps lorsque le micro est utilisé."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "माइक्रोफ़ोन उपयोग में होने पर अन्य ऐप्स की आवाज़ अपने आप कम करता है।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menurunkan volume app lain secara otomatis saat mikrofon digunakan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbassa automaticamente il volume delle altre app mentre il microfono è in uso."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マイクの使用中、ほかのAppの音量を自動的に下げます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마이크 사용 시 다른 앱의 음량을 자동으로 낮춥니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verlaagt automatisch het volume van andere apps terwijl de microfoon in gebruik is."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatycznie ścisza inne aplikacje, gdy mikrofon jest używany."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reduz automaticamente o volume de outros apps enquanto o microfone estiver em uso."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Автоматически снижает громкость других приложений при использовании микрофона."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ลดระดับเสียงของแอปอื่นโดยอัตโนมัติขณะใช้ไมโครโฟน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon kullanılırken diğer uygulamaların sesini otomatik olarak kısar."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tự động giảm âm lượng các ứng dụng khác khi micrô đang được dùng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用麦克风时自动降低其他 App 音量"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用麥克風時自動降低其他 App 音量"
           }
         }
       }
@@ -11839,228 +12178,115 @@
         }
       }
     },
-    "Lower Other Apps While Selected Apps Play Sound" : {
-      "comment" : "Auto-ducking settings toggle: lowers all other apps while one of the user's chosen trigger apps plays audio.",
+    "Lower" : {
+      "comment" : "Auto-ducking settings section header above the Lower To volume slider.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "خفض التطبيقات الأخرى أثناء تشغيل التطبيقات المحددة للصوت"
+            "value" : "خفض الصوت"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Andere Apps leiser, während ausgewählte Apps Ton wiedergeben"
+            "value" : "Absenken"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bajar otras apps mientras las apps seleccionadas reproducen sonido"
+            "value" : "Reducción"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Baisser les autres apps quand les apps choisies émettent du son"
+            "value" : "Atténuation"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "चुने गए ऐप्स की आवाज़ चलने पर अन्य ऐप्स धीमे करें"
+            "value" : "कम करें"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kecilkan app lain saat app pilihan memutar suara"
+            "value" : "Penurunan"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abbassa le altre app mentre le app selezionate riproducono audio"
+            "value" : "Riduzione"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選択したアプリの再生中はほかのアプリの音量を下げる"
+            "value" : "音量を下げる"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "선택한 앱에서 소리가 날 때 다른 앱 음량 낮추기"
+            "value" : "음량 낮추기"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Andere apps zachter terwijl geselecteerde apps geluid afspelen"
+            "value" : "Dempen"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ściszaj inne aplikacje, gdy wybrane aplikacje odtwarzają dźwięk"
+            "value" : "Ściszanie"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abaixar outros apps enquanto os apps selecionados reproduzem som"
+            "value" : "Redução"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Приглушать другие приложения, пока выбранные воспроизводят звук"
+            "value" : "Приглушение"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ลดเสียงแอปอื่นขณะแอปที่เลือกกำลังเล่นเสียง"
+            "value" : "ลดเสียง"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seçili uygulamalar ses çalarken diğerlerini kıs"
+            "value" : "Kısma"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Giảm âm lượng ứng dụng khác khi ứng dụng đã chọn phát âm thanh"
+            "value" : "Giảm âm lượng"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "所选 App 出声时调低其他 App"
+            "value" : "降低"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "所選 App 出聲時調低其他 App"
-          }
-        }
-      }
-    },
-    "Lower Other Apps While the Microphone Is in Use" : {
-      "comment" : "Auto-ducking settings toggle: lowers all other apps while any app records from the microphone, such as during a call.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "خفض التطبيقات الأخرى أثناء استخدام الميكروفون"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Andere Apps leiser, während das Mikrofon verwendet wird"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bajar otras apps mientras se usa el micrófono"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Baisser les autres apps quand le micro est utilisé"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "माइक्रोफ़ोन उपयोग में होने पर अन्य ऐप्स धीमे करें"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kecilkan app lain saat mikrofon digunakan"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abbassa le altre app mentre il microfono è in uso"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "マイク使用中はほかのアプリの音量を下げる"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "마이크 사용 중 다른 앱 음량 낮추기"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Andere apps zachter terwijl de microfoon in gebruik is"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ściszaj inne aplikacje, gdy mikrofon jest używany"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abaixar outros apps enquanto o microfone estiver em uso"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Приглушать другие приложения при использовании микрофона"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ลดเสียงแอปอื่นขณะใช้ไมโครโฟน"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mikrofon kullanılırken diğer uygulamaları kıs"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Giảm âm lượng ứng dụng khác khi micrô đang dùng"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "麦克风使用时调低其他 App"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "麥克風使用時調低其他 App"
+            "value" : "降低"
           }
         }
       }
@@ -12293,6 +12519,119 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "標記問題發生的時刻"
+          }
+        }
+      }
+    },
+    "Microphone Trigger" : {
+      "comment" : "Auto-ducking settings toggle title: lowers other apps while the microphone is in use.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تشغيل بالميكروفون"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon-Auslöser"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activación por micrófono"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déclencheur micro"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "माइक्रोफ़ोन ट्रिगर"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pemicu Mikrofon"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attivazione microfono"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マイクトリガー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마이크 트리거"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microfoontrigger"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyzwalacz mikrofonu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gatilho do microfone"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Триггер микрофона"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "กระตุ้นด้วยไมโครโฟน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon Tetikleyici"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kích hoạt bằng micrô"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麦克风触发"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麥克風觸發"
           }
         }
       }
@@ -16420,119 +16759,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "橙色"
-          }
-        }
-      }
-    },
-    "Other apps play at this share of their own volume. Apps using the microphone, trigger apps, and ignored apps keep their volume. Volumes return shortly after the microphone or trigger app goes quiet." : {
-      "comment" : "Footer under the auto-ducking settings. The share refers to the Lower To percentage slider.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تُشغَّل التطبيقات الأخرى بهذه النسبة من مستوى صوتها. وتحتفظ التطبيقات التي تستخدم الميكروفون والتطبيقات المشغِّلة والتطبيقات المتجاهلة بمستوى صوتها. وتعود المستويات بعد وقت قصير من توقف الميكروفون أو التطبيق المشغِّل."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Andere Apps spielen mit diesem Anteil ihrer eigenen Lautstärke. Apps, die das Mikrofon verwenden, auslösende Apps und ignorierte Apps behalten ihre Lautstärke. Die Lautstärke kehrt kurz nach dem Verstummen von Mikrofon oder auslösender App zurück."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las demás apps suenan a este porcentaje de su propio volumen. Las apps que usan el micrófono, las activadoras y las ignoradas mantienen su volumen. El volumen se recupera poco después de que el micrófono o la app activadora queden en silencio."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les autres apps jouent à cette part de leur propre volume. Les apps qui utilisent le micro, les apps déclencheuses et les apps ignorées gardent leur volume. Le volume revient peu après que le micro ou l’app déclencheuse se tait."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "अन्य ऐप्स अपनी आवाज़ के इतने हिस्से पर चलते हैं। माइक्रोफ़ोन इस्तेमाल करने वाले, ट्रिगर और अनदेखे ऐप्स की आवाज़ वैसी ही रहती है। माइक्रोफ़ोन या ट्रिगर ऐप के शांत होने के कुछ देर बाद आवाज़ लौट आती है।"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App lain diputar pada persentase ini dari volumenya sendiri. App yang menggunakan mikrofon, app pemicu, dan app yang diabaikan tetap pada volumenya. Volume kembali sesaat setelah mikrofon atau app pemicu diam."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le altre app suonano a questa percentuale del proprio volume. Le app che usano il microfono, le app di attivazione e quelle ignorate mantengono il loro volume. Il volume torna poco dopo che il microfono o l’app di attivazione si fermano."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ほかのアプリは元の音量に対してこの割合で再生されます。マイクを使用中のアプリ、トリガーアプリ、除外するアプリの音量はそのままです。マイクやトリガーアプリが静かになると、まもなく元の音量に戻ります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 앱은 원래 음량의 이 비율로 재생됩니다. 마이크를 사용하는 앱, 트리거 앱, 무시할 앱은 음량이 유지됩니다. 마이크나 트리거 앱이 조용해지면 잠시 후 음량이 돌아옵니다."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Andere apps spelen op dit deel van hun eigen volume. Apps die de microfoon gebruiken, activerende apps en genegeerde apps behouden hun volume. Het volume keert kort nadat de microfoon of activerende app stil wordt terug."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pozostałe aplikacje grają z takim odsetkiem własnej głośności. Aplikacje używające mikrofonu, wyzwalające i ignorowane zachowują głośność. Głośność wraca chwilę po ucichnięciu mikrofonu lub aplikacji wyzwalającej."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Os outros apps tocam nesta porcentagem do próprio volume. Apps que usam o microfone, apps de acionamento e apps ignorados mantêm o volume. O volume volta pouco depois que o microfone ou o app de acionamento silencia."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Остальные приложения звучат с этой долей своей громкости. Приложения, использующие микрофон, приложения-триггеры и исключения сохраняют громкость. Громкость возвращается вскоре после того, как микрофон или приложение-триггер затихнет."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "แอปอื่นจะเล่นที่สัดส่วนนี้ของระดับเสียงเดิม แอปที่ใช้ไมโครโฟน แอปที่เป็นตัวกระตุ้น และแอปที่ละเว้นจะคงระดับเสียงไว้ ระดับเสียงจะกลับมาไม่นานหลังจากไมโครโฟนหรือแอปตัวกระตุ้นเงียบลง"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diğer uygulamalar kendi ses düzeylerinin bu oranında çalar. Mikrofonu kullanan, tetikleyici ve yok sayılan uygulamalar ses düzeyini korur. Mikrofon veya tetikleyici uygulama sustuktan kısa süre sonra ses düzeyi geri döner."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Các ứng dụng khác phát ở mức này so với âm lượng của chính chúng. Ứng dụng đang dùng micrô, ứng dụng kích hoạt và ứng dụng bỏ qua giữ nguyên âm lượng. Âm lượng trở lại ngay sau khi micrô hoặc ứng dụng kích hoạt im lặng."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "其他 App 会降到各自原音量的这个比例。正在使用麦克风的 App、触发 App 和忽略的 App 保持原音量。麦克风或触发 App 安静后不久，音量会恢复。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "其他 App 會降到各自原音量的這個比例。正在使用麥克風的 App、觸發 App 和忽略的 App 維持原音量。麥克風或觸發 App 安靜後不久，音量會恢復。"
           }
         }
       }
@@ -30505,115 +30731,115 @@
         }
       }
     },
-    "Trigger Apps" : {
-      "comment" : "Auto-ducking settings list title: apps that lower other apps while they play sound.",
+    "Trigger" : {
+      "comment" : "Auto-ducking settings section header above the trigger switches.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "التطبيقات المشغِّلة"
+            "value" : "التشغيل"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auslösende Apps"
+            "value" : "Auslöser"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apps activadoras"
+            "value" : "Activación"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apps déclencheuses"
+            "value" : "Déclencheur"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ट्रिगर ऐप्स"
+            "value" : "ट्रिगर"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App Pemicu"
+            "value" : "Pemicu"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App di attivazione"
+            "value" : "Attivazione"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "トリガーアプリ"
+            "value" : "トリガー"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "트리거 앱"
+            "value" : "트리거"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activerende apps"
+            "value" : "Trigger"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aplikacje wyzwalające"
+            "value" : "Wyzwalacz"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apps de acionamento"
+            "value" : "Gatilho"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Приложения-триггеры"
+            "value" : "Триггер"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "แอปที่เป็นตัวกระตุ้น"
+            "value" : "ตัวกระตุ้น"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tetikleyici Uygulamalar"
+            "value" : "Tetikleyici"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ứng dụng kích hoạt"
+            "value" : "Kích hoạt"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "触发 App"
+            "value" : "触发"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "觸發 App"
+            "value" : "觸發"
           }
         }
       }

@@ -343,7 +343,7 @@ enum AccessoryDetailsVisibilityPreference {
     static let showsAccessoryDetails = "MacMix.ShowsAccessoryDetails"
 }
 
-private enum MacMixTint {
+enum MacMixTint {
     static let yellow = Color(nsColor: .systemYellow)
     static let gray = Color(nsColor: .systemGray)
 }
@@ -838,9 +838,11 @@ private struct ControlPanelSearchResults: View {
                 "Automatically Launch Mixed Apps", "1–9 activate scenes in order. 0 turns scenes off."
             ]),
             (.autoDucking, "Audio Focus", [
-                "Lower Other Apps While the Microphone Is in Use",
-                "Lower Other Apps While Selected Apps Play Sound",
-                "Trigger Apps", "Lower To", "Ignored Apps"
+                "Microphone Trigger",
+                "Automatically lowers other apps while the microphone is in use.",
+                "App Trigger",
+                "Automatically lowers other apps while selected apps play sound.",
+                "Lower To", "Ignored Apps"
             ]),
             (.blacklist, "Blacklist", [
                 "Current", "Add Selected to Blacklist", "Remove Selected from Blacklist"
@@ -1861,7 +1863,7 @@ private struct BlacklistRowSelectionTap: ViewModifier {
     }
 }
 
-private struct ControlPanelVolumeRow<Control: View>: View {
+struct ControlPanelVolumeRow<Control: View>: View {
     let title: LocalizedStringKey
     private let control: Control
 
@@ -4243,7 +4245,7 @@ private struct VolumeSliderRow: View {
     }
 }
 
-private struct PercentageText: View {
+struct PercentageText: View {
     let value: Double
 
     var body: some View {
@@ -4284,7 +4286,7 @@ struct TouchTargetButtonStyle: PrimitiveButtonStyle {
     }
 }
 
-private struct SliderSymbol: View {
+struct SliderSymbol: View {
     let name: String
     var isMuted = false
 
@@ -4299,7 +4301,7 @@ private struct SliderSymbol: View {
 
 /// Swaps symbols by drawing the old one off and the new one on; systems
 /// before macOS 26 fall back to the replace effect.
-private struct DrawSwapSymbol<Content: View>: View {
+struct DrawSwapSymbol<Content: View>: View {
     let name: String
     @ViewBuilder let content: (String) -> Content
 
