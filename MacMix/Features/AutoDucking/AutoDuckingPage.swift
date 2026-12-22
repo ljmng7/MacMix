@@ -158,6 +158,8 @@ private struct AutoDuckingVolumeSlider: View {
                 )
             )
 
+            // Snap to 5% steps in the binding without passing `step:`, so macOS 14/15
+            // keeps the filled round-knob volume slider instead of 19 legacy tick marks.
             Slider(
                 value: Binding(
                     get: { volume },
@@ -173,8 +175,7 @@ private struct AutoDuckingVolumeSlider: View {
                         volume = clamped
                     }
                 ),
-                in: AutoDuckingStore.volumeRange,
-                step: 0.05
+                in: AutoDuckingStore.volumeRange
             )
             .tint(isMuted ? MacMixTint.gray : accentColor)
             .sensoryFeedback(.levelChange, trigger: stepIndex)
@@ -326,7 +327,7 @@ private struct AutoDuckingAppListRows: View {
             y: anchor.isFlipped ? anchor.bounds.maxY + 4 : anchor.bounds.minY - 4
         )
         withExtendedLifetime(target) {
-            menu.popUp(positioning: nil, at: origin, in: anchor)
+            _ = menu.popUp(positioning: nil, at: origin, in: anchor)
         }
     }
 
