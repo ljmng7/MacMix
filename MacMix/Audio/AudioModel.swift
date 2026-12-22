@@ -34,6 +34,21 @@ enum OutputRow: Identifiable {
         }
     }
 
+    var hiddenPanelDevice: HiddenPanelDevice {
+        switch self {
+        case let .device(device):
+            HiddenPanelDevice(id: orderKey, name: device.name, iconName: device.iconName)
+        case let .nearby(accessory):
+            HiddenPanelDevice(
+                id: orderKey,
+                name: accessory.name,
+                iconName: AudioDeviceCatalog.shared.symbolName(forModelUID: accessory.modelUID) ?? "headphones"
+            )
+        case let .airPlay(receiver):
+            HiddenPanelDevice(id: orderKey, name: receiver.name, iconName: receiver.symbolName)
+        }
+    }
+
     static func orderKey(_ device: AudioDevice) -> String {
         device.bluetoothAddress.map { "bt:\($0)" } ?? device.selectionID
     }
@@ -55,6 +70,14 @@ extension AudioDevice {
         let address = NearbyAudioAccessoryMatcher.canonical(String(uid.split(separator: ":").first ?? ""))
         return address.count == 12 ? address : nil
     }
+
+    var panelInputKey: String {
+        OutputRow.orderKey(self)
+    }
+
+    var hiddenPanelInputDevice: HiddenPanelDevice {
+        HiddenPanelDevice(id: panelInputKey, name: name, iconName: iconName)
+    }
 }
 
 @MainActor
@@ -73,7 +96,8 @@ final class OutputAudioState {
     private(set) var rowOrder: [String] = []
 
     func recordRowOrder() {
-        let keys = devices.map(OutputRow.orderKey) + nearbyAccessories.map(OutputRow.orderKey)
+        let keys = devices.map(OutputRow.orderKey) + airPlayDestinations.map(OutputRow.orderKey)
+            + nearbyAccessories.map(OutputRow.orderKey)
             + discoveredAirPlayReceivers.map(OutputRow.orderKey)
         let known = Set(rowOrder)
         let added = keys.filter { !known.contains($0) }
@@ -166,7 +190,14 @@ final class OutputAudioState {
         }
     }
 
+    // Panel, menu bar and lock screen must agree on individual AirPlay
+    // source IDs. App routing still uses the connected group as a whole.
+    var panelRows: [OutputRow] {
+        orderedRows(for: selectionDevices)
+    }
+
     var selectionDevices: [AudioDevice] {
+        guard !airPlayDestinations.isEmpty else { return devices }
         let destinations = Dictionary(grouping: airPlayDestinations, by: \.uid)
         return devices.flatMap { device in
             guard let routes = destinations[device.uid] else { return [device] }
@@ -442,6 +473,7 @@ final class AudioModel: NSObject {
     let equalizerStore = AppEqualizerStore()
     let outputRoutingStore = AppOutputRoutingStore()
     let autoDuckingStore = AutoDuckingStore()
+    let panelOrganization = PanelItemOrganizationStore()
     private var focusRecovery = FocusHeadsetRecovery()
     /// Multi-device output volumes. Connected in `init`; independent of per-app volume.
     let routedDeviceVolumes = RoutedDeviceVolumes()
@@ -898,6 +930,7 @@ final class AudioModel: NSObject {
         let airPlayDestinations = hardware.airPlayDestinations(in: devices)
         if outputState.airPlayDestinations != airPlayDestinations {
             outputState.airPlayDestinations = airPlayDestinations
+            refreshDiscoveredAirPlayReceivers(destinationsChanged: true)
         }
         outputRoutingStore.bindLegacyAirPlayDestinations(outputState.routingDestinations)
         routedDeviceVolumes.prune(keeping: devices)
@@ -1106,6 +1139,15 @@ final class AudioModel: NSObject {
         didAddAppsToBlacklist(appIDs: appIDs)
     }
 
+    func addAppsToBlacklist(entries: [AudioAppBlacklistEntry]) {
+        let filtered = entries.filter { $0.bundleID != Bundle.main.bundleIdentifier }
+        guard audioAppBlacklistState.add(entries: filtered) else {
+            return
+        }
+
+        didAddAppsToBlacklist(appIDs: Set(filtered.map(\.id)))
+    }
+
     // App ids are bundle ids, so apps chosen on disk match once they play.
     func addApplicationsToBlacklist(at urls: [URL]) {
         let entries = urls.compactMap { url -> AudioAppBlacklistEntry? in
@@ -1120,14 +1162,11 @@ final class AudioModel: NSObject {
                 icon: NSWorkspace.shared.icon(forFile: url.path)
             )
         }
-        guard audioAppBlacklistState.add(entries: entries) else {
-            return
-        }
-
-        didAddAppsToBlacklist(appIDs: Set(entries.map(\.id)))
+        addAppsToBlacklist(entries: entries)
     }
 
     private func didAddAppsToBlacklist(appIDs: Set<String>) {
+        panelOrganization.unpinMixApps(appIDs)
         persistAudioAppBlacklist()
         pendingOutputApps?.removeAll { appIDs.contains($0.id) }
         retainedOutputAppsDuringRoute.removeAll { appIDs.contains($0.id) }
@@ -2836,12 +2875,16 @@ final class AudioModel: NSObject {
         return OutputAudioState.applying(links, to: devices)
     }
 
-    private func refreshDiscoveredAirPlayReceivers() {
+    private func refreshDiscoveredAirPlayReceivers(destinationsChanged: Bool = false) {
         let receivers = outputState.unlistedAirPlayReceivers(airPlayReceiverBrowser.receivers)
         logAirPlayReceiverRows(receivers)
-        guard outputState.discoveredAirPlayReceivers != receivers else { return }
-        outputState.discoveredAirPlayReceivers = receivers
+        if outputState.discoveredAirPlayReceivers != receivers {
+            outputState.discoveredAirPlayReceivers = receivers
+        } else if !destinationsChanged {
+            return
+        }
         outputState.recordRowOrder()
+        syncHiddenOutputMetadata()
     }
 
     // Rows hide only when a Core Audio output carries a receiver's name, so
@@ -3003,6 +3046,13 @@ final class AudioModel: NSObject {
             outputState.nearbyAccessories = accessories
         }
         outputState.recordRowOrder()
+        syncHiddenOutputMetadata()
+    }
+
+    private func syncHiddenOutputMetadata() {
+        guard !panelOrganization.hiddenOutputs.isEmpty else { return }
+        let snapshots = outputState.panelRows.map(\.hiddenPanelDevice)
+        panelOrganization.updateHiddenOutputMetadata(from: snapshots)
     }
 
     private func setInputDevicesIfChanged(_ devices: [AudioDevice]) {
@@ -3016,6 +3066,9 @@ final class AudioModel: NSObject {
             recordDiagnosticDeviceChanges(from: inputState.devices, to: devices, direction: "input")
         }
         inputState.devices = devices
+        if topologyChanged {
+            panelOrganization.updateHiddenInputMetadata(from: devices.map(\.hiddenPanelInputDevice))
+        }
     }
 
     private func setCurrentOutputDeviceVolume(_ volume: Double) {

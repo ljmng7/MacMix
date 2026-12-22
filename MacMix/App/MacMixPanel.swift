@@ -815,7 +815,7 @@ private struct ControlPanelSearchResults: View {
         let pages: [(ControlPanelPage, LocalizedStringResource, [LocalizedStringResource])] = [
             (.panel, "Panel", [
                 "System Volume", "Output", "Input", "Input Volume", "Mix",
-                "Listening Mode", "Spatial Audio"
+                "Listening Mode", "Spatial Audio", "Hidden"
             ]),
             (.personalization, "Personalization", [
                 "Appearance", "Theme Color", "Now Playing",
@@ -997,10 +997,7 @@ private struct ControlPanelDetail: View {
             case .autoDucking:
                 AutoDuckingPage(audioModel: audioModel, hasStudioAccess: hasStudioAccess)
             case .blacklist:
-                ControlPanelBlacklistPage(
-                    audioModel: audioModel,
-                    isStudioEnabled: hasStudioAccess
-                )
+                ControlPanelBlacklistPage(audioModel: audioModel)
             case .personalization:
                 ControlPanelPersonalizationPage(
                     accentColor: $accentColor,
@@ -1286,17 +1283,39 @@ private struct ControlPanelPanelPage: View {
     @AppStorage(PanelVisibilityPreference.showsMix) private var showsMixInPanel = true
     @AppStorage(PanelVisibilityPreference.showsInput) private var showsInputInPanel = true
     @AppStorage(MixVolumePreference.enables200PercentVolume) private var enables200PercentVolume = false
+    @ThemeAccentStorage private var accentColor
+    @Environment(\.hasStudioAccess) private var hasStudioAccess
+    @State private var isHiddenSectionExpanded = false
+    @State private var hiddenMixPickerAnchor: NSView?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var maximumAppVolume: Double {
         enables200PercentVolume ? 2 : 1
     }
 
+    private var resolvedAccent: Color {
+        accentColor.resolvedColor(hasStudioAccess: hasStudioAccess)
+    }
+
+    private var organization: PanelItemOrganizationStore {
+        audioModel.panelOrganization
+    }
+
     var body: some View {
+        let outputState = audioModel.outputState
+        let outputRows = outputState.panelRows
+        let outputSplit = organization.partitionedOutputs(outputRows, key: \.orderKey)
+        let mixApps = audioModel.outputAppsState.apps
+        let mixSplit = organization.partitionedMixApps(mixApps, id: \.id)
+        let inputDevices = audioModel.inputState.devices
+        let inputSplit = organization.partitionedInputs(inputDevices, key: \.panelInputKey)
+
         Form {
             Section {
                 ControlPanelVolumeRow(title: "System Volume") {
                     SystemVolumeControl(
-                        state: audioModel.outputState,
+                        state: outputState,
                         expandsToFill: true,
                         onVolumeChange: audioModel.setSystemOutputVolume,
                         onToggleMute: audioModel.toggleSystemOutputMute
@@ -1304,118 +1323,29 @@ private struct ControlPanelPanelPage: View {
                 }
             }
 
-            Section {
-                if !showsOutputInPanel {
-                    EmptyRow(iconName: "eye.slash", title: "Output Hidden in Panel")
-                } else {
-                    let state = audioModel.outputState
-                    if state.devices.isEmpty && state.nearbyAccessories.isEmpty && state.discoveredAirPlayReceivers.isEmpty {
-                        EmptyRow(iconName: "questionmark.circle", title: "No available devices")
-                    } else {
-                        ForEach(state.orderedRows(for: state.devices)) { row in
-                            switch row {
-                            case let .device(device):
-                                AudioDeviceRow(
-                                    device: device,
-                                    battery: state.batteryByDeviceUID[device.uid],
-                                    accessoryControls: state.accessoryControlsByDeviceUID[device.uid],
-                                    reservesAccessoryControlSpace: true,
-                                    onSelect: audioModel.selectOutputDevice,
-                                    onSetListeningMode: audioModel.setListeningMode,
-                                    onSetSpatialAudioMode: audioModel.setSpatialAudioMode
-                                )
-                            case let .nearby(accessory):
-                                NearbyAccessoryRow(
-                                    accessory: accessory,
-                                    state: state,
-                                    onConnect: audioModel.connectNearbyAccessory
-                                )
-                            case let .airPlay(receiver):
-                                AirPlayReceiverRow(
-                                    receiver: receiver,
-                                    reservesAccessoryControlSpace: true,
-                                    startControlCenterConnection: audioModel.startAirPlayConnectionThroughControlCenter
-                                )
-                            }
-                        }
-                    }
-                }
-            } header: {
-                ControlPanelVisibilityHeader(
-                    title: "Output",
-                    accessibilityLabel: "Show output in panel",
-                    isShown: $showsOutputInPanel
-                )
-            }
-
-            Section {
-                if !showsMixInPanel {
-                    EmptyRow(iconName: "eye.slash", title: "Mix Hidden in Panel")
-                } else {
-                    if audioModel.outputAppsState.needsSystemAudioPermission {
-                        PermissionRequestRow(action: audioModel.requestSystemAudioPermission)
-                    } else if audioModel.outputAppsState.apps.isEmpty {
-                        EmptyRow(iconName: "app.dashed", title: "No apps are playing audio")
-                    } else {
-                        ForEach(audioModel.outputAppsState.apps) { app in
-                            AppVolumeRow(
-                                app: app,
-                                maximumVolume: maximumAppVolume,
-                                audioModel: audioModel,
-                                layout: .controlPanel,
-                                onToggleMute: audioModel.toggleAppMute,
-                                onVolumeChange: { volume, app in
-                                    audioModel.setAppVolume(volume, for: app)
-                                }
-                            )
-                        }
-                    }
-                }
-            } header: {
-                ControlPanelVisibilityHeader(
-                    title: "Mix",
-                    accessibilityLabel: "Show mix in panel",
-                    isShown: $showsMixInPanel
-                )
-            }
-
-            Section {
-                if !showsInputInPanel {
-                    EmptyRow(iconName: "eye.slash", title: "Input Hidden in Panel")
-                } else {
-                    if audioModel.inputState.devices.isEmpty {
-                        EmptyRow(iconName: "questionmark.circle", title: "No available devices")
-                    } else {
-                        ForEach(audioModel.inputState.devices) { device in
-                            AudioDeviceRow(
-                                device: device,
-                                battery: nil,
-                                accessoryControls: nil,
-                                reservesAccessoryControlSpace: false,
-                                onSelect: audioModel.selectInputDevice
-                            )
-                        }
-                    }
-
-                    ControlPanelVolumeRow(title: "Input Volume") {
-                        InputVolumeControl(
-                            state: audioModel.inputState,
-                            showsPercentage: true,
-                            expandsToFill: true,
-                            onVolumeChange: audioModel.setInputVolume,
-                            onToggleMute: audioModel.toggleInputMute
-                        )
-                    }
-                }
-            } header: {
-                ControlPanelVisibilityHeader(
-                    title: "Input",
-                    accessibilityLabel: "Show input in panel",
-                    isShown: $showsInputInPanel
-                )
-            }
+            outputSections(
+                state: outputState,
+                pinned: outputSplit.pinned,
+                unpinned: outputSplit.unpinned,
+                naturalOrder: outputRows.map(\.id)
+            )
+            mixSections(
+                pinned: mixSplit.pinned,
+                unpinned: mixSplit.unpinned,
+                naturalOrder: mixApps.map(\.id)
+            )
+            inputSections(
+                pinned: inputSplit.pinned,
+                unpinned: inputSplit.unpinned,
+                naturalOrder: inputDevices.map(\.selectionID)
+            )
+            hiddenSections
         }
         .formStyle(.grouped)
+        .animation(reduceMotion ? nil : PanelExpansionTiming.animation, value: showsOutputInPanel)
+        .animation(reduceMotion ? nil : PanelExpansionTiming.animation, value: showsMixInPanel)
+        .animation(reduceMotion ? nil : PanelExpansionTiming.animation, value: showsInputInPanel)
+        .animation(reduceMotion ? nil : PanelExpansionTiming.animation, value: isHiddenSectionExpanded)
         .safeAreaInset(edge: .top, spacing: 0) {
             ScenePanelSelectionRow(audio: audioModel)
                 .padding(.horizontal, 16)
@@ -1431,6 +1361,625 @@ private struct ControlPanelPanelPage: View {
             ToolbarItem(id: "notification-sound", placement: .primaryAction) {
                 NotificationSoundMuteButton(controller: audioModel.notificationSound, inToolbar: true)
             }
+        }
+    }
+
+    private func outputSections(
+        state: OutputAudioState, pinned: [OutputRow], unpinned: [OutputRow], naturalOrder: [String]
+    ) -> some View {
+        PanelPinSections(
+            pinned: pinned, unpinned: unpinned, id: \.id,
+            naturalOrder: naturalOrder,
+            showRows: showsOutputInPanel && (!pinned.isEmpty || !unpinned.isEmpty),
+            togglePin: { organization.togglePinOutput($0.orderKey) }
+        ) {
+            outputHeader
+        } row: { row, isPinned, togglePin in
+            let canHide: Bool = switch row {
+            case let .device(device): !device.isCurrent
+            case .nearby, .airPlay: true
+            }
+            outputRowView(row, state: state)
+                .panelRowOrganizationActions(
+                    isPinned: isPinned,
+                    onTogglePin: togglePin,
+                    onHide: canHide ? { organization.hideOutput(row.hiddenPanelDevice) } : nil
+                )
+        } placeholder: {
+            if showsOutputInPanel {
+                EmptyRow(iconName: "app.dashed", title: "No available devices")
+            } else {
+                EmptyRow(iconName: "eye.slash", title: "Output Hidden in Panel")
+            }
+        } tail: {
+            EmptyView()
+        }
+    }
+
+    private var outputHeader: some View {
+        ControlPanelVisibilityHeader(
+            title: "Output",
+            accessibilityLabel: "Show output in panel",
+            isShown: $showsOutputInPanel
+        )
+    }
+
+    @ViewBuilder
+    private func outputRowView(_ row: OutputRow, state: OutputAudioState) -> some View {
+        switch row {
+        case let .device(device):
+            AudioDeviceRow(
+                device: device,
+                battery: state.batteryByDeviceUID[device.uid],
+                accessoryControls: state.accessoryControlsByDeviceUID[device.uid],
+                reservesAccessoryControlSpace: true,
+                onSelect: audioModel.selectOutputDevice,
+                onSetListeningMode: audioModel.setListeningMode,
+                onSetSpatialAudioMode: audioModel.setSpatialAudioMode
+            )
+        case let .nearby(accessory):
+            NearbyAccessoryRow(
+                accessory: accessory,
+                state: state,
+                onConnect: audioModel.connectNearbyAccessory
+            )
+        case let .airPlay(receiver):
+            AirPlayReceiverRow(
+                receiver: receiver,
+                reservesAccessoryControlSpace: true,
+                startControlCenterConnection: audioModel.startAirPlayConnectionThroughControlCenter
+            )
+        }
+    }
+
+    private func mixSections(
+        pinned: [AudioAppState], unpinned: [AudioAppState], naturalOrder: [String]
+    ) -> some View {
+        let needsPermission = audioModel.outputAppsState.needsSystemAudioPermission
+        return PanelPinSections(
+            pinned: pinned, unpinned: unpinned, id: \.id,
+            naturalOrder: naturalOrder,
+            showRows: showsMixInPanel && !needsPermission && (!pinned.isEmpty || !unpinned.isEmpty),
+            togglePin: { organization.togglePinMixApp($0.id) }
+        ) {
+            mixHeader
+        } row: { app, isPinned, togglePin in
+            mixRow(app, isPinned: isPinned, onTogglePin: togglePin)
+        } placeholder: {
+            if !showsMixInPanel {
+                EmptyRow(iconName: "eye.slash", title: "Mix Hidden in Panel")
+            } else if needsPermission {
+                PermissionRequestRow(action: audioModel.requestSystemAudioPermission)
+            } else {
+                EmptyRow(iconName: "app.dashed", title: "No apps are playing audio")
+            }
+        } tail: {
+            EmptyView()
+        }
+    }
+
+    private var mixHeader: some View {
+        ControlPanelVisibilityHeader(
+            title: "Mix",
+            accessibilityLabel: "Show mix in panel",
+            isShown: $showsMixInPanel
+        )
+    }
+
+    private func mixRow(
+        _ app: AudioAppState, isPinned: Bool, onTogglePin: @escaping () -> Void
+    ) -> some View {
+        AppVolumeRow(
+            app: app,
+            maximumVolume: maximumAppVolume,
+            audioModel: audioModel,
+            layout: .controlPanel,
+            isPinned: isPinned,
+            onTogglePin: onTogglePin,
+            onHide: {
+                PanelListMotion.perform(reduceMotion: reduceMotion) {
+                    audioModel.addAppToBlacklist(app)
+                }
+            },
+            onToggleMute: audioModel.toggleAppMute,
+            onVolumeChange: { volume, app in
+                audioModel.setAppVolume(volume, for: app)
+            }
+        )
+    }
+
+    private func inputSections(
+        pinned: [AudioDevice], unpinned: [AudioDevice], naturalOrder: [String]
+    ) -> some View {
+        PanelPinSections(
+            pinned: pinned, unpinned: unpinned, id: \.selectionID,
+            naturalOrder: naturalOrder,
+            showRows: showsInputInPanel && (!pinned.isEmpty || !unpinned.isEmpty),
+            togglePin: { organization.togglePinInput($0.panelInputKey) }
+        ) {
+            inputHeader
+        } row: { device, isPinned, togglePin in
+            AudioDeviceRow(
+                device: device,
+                battery: nil,
+                accessoryControls: nil,
+                reservesAccessoryControlSpace: false,
+                onSelect: audioModel.selectInputDevice
+            )
+            .panelRowOrganizationActions(
+                isPinned: isPinned,
+                onTogglePin: togglePin,
+                onHide: device.isCurrent ? nil : { organization.hideInput(device.hiddenPanelInputDevice) }
+            )
+        } placeholder: {
+            if showsInputInPanel {
+                EmptyRow(iconName: "app.dashed", title: "No available devices")
+            } else {
+                EmptyRow(iconName: "eye.slash", title: "Input Hidden in Panel")
+            }
+        } tail: {
+            if showsInputInPanel { inputVolumeRow }
+        }
+    }
+
+    private var inputHeader: some View {
+        ControlPanelVisibilityHeader(
+            title: "Input",
+            accessibilityLabel: "Show input in panel",
+            isShown: $showsInputInPanel
+        )
+    }
+
+    private var inputVolumeRow: some View {
+        ControlPanelVolumeRow(title: "Input Volume") {
+            InputVolumeControl(
+                state: audioModel.inputState,
+                showsPercentage: true,
+                expandsToFill: true,
+                onVolumeChange: audioModel.setInputVolume,
+                onToggleMute: audioModel.toggleInputMute
+            )
+        }
+    }
+
+    private var hiddenSectionToggleHeader: some View {
+        Button {
+            isHiddenSectionExpanded.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Text("Hidden")
+                DisclosureChevron(isExpanded: isHiddenSectionExpanded, font: .caption2.weight(.semibold))
+                    .frame(width: 16, height: 16)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TouchTargetButtonStyle(insets: EdgeInsets(), highlightsPress: true))
+        .accessibilityValue(isHiddenSectionExpanded ? Text("Expanded") : Text("Collapsed"))
+    }
+
+    @ViewBuilder
+    private var hiddenSections: some View {
+        Section {
+            if isHiddenSectionExpanded {
+                hiddenDevices(organization.hiddenOutputs, devices: audioModel.outputState.selectionDevices,
+                              key: { OutputRow.orderKey($0) }, remove: organization.unhideOutput)
+            }
+        } header: {
+            VStack(alignment: .leading, spacing: 14) {
+                hiddenSectionToggleHeader
+                if isHiddenSectionExpanded {
+                    Text("Output").foregroundStyle(.secondary)
+                }
+            }
+        }
+
+        if isHiddenSectionExpanded {
+            Section {
+                if audioModel.audioAppBlacklistState.apps.isEmpty {
+                    EmptyRow(iconName: "app.dashed", title: "No hidden apps")
+                        .transition(.opacity)
+                } else {
+                    ForEach(audioModel.audioAppBlacklistState.apps) { entry in
+                        HiddenPanelAppRow(
+                            name: entry.name,
+                            icon: entry.icon ?? PanelItemOrganizationStore.icon(for: entry.bundleID),
+                            accentColor: resolvedAccent
+                        ) {
+                            PanelListMotion.perform(reduceMotion: reduceMotion) {
+                                audioModel.removeAppFromBlacklist(entry)
+                            }
+                        }
+                        .transition(PanelListMotion.rowTransition(reduceMotion: reduceMotion))
+                    }
+                }
+                Button("Choose Other App…") {
+                    presentHiddenMixAppMenu()
+                }
+                .buttonStyle(.bordered)
+                .foregroundStyle(.primary)
+                .tint(.secondary)
+                .background(SceneWindowAnchor { hiddenMixPickerAnchor = $0 })
+            } header: {
+                Text("Mix").foregroundStyle(.secondary)
+            }
+
+            Section {
+                hiddenDevices(organization.hiddenInputs, devices: audioModel.inputState.devices,
+                              key: { $0.panelInputKey }, remove: organization.unhideInput)
+            } header: {
+                Text("Input").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func hiddenDevices(
+        _ entries: [HiddenPanelDevice], devices: [AudioDevice],
+        key: (AudioDevice) -> String, remove: @escaping (String) -> Void
+    ) -> some View {
+        if entries.isEmpty {
+            EmptyRow(iconName: "app.dashed", title: "No hidden devices")
+                .transition(.opacity)
+        } else {
+            let live = Dictionary(devices.map { (key($0), $0) }, uniquingKeysWith: { first, _ in first })
+            ForEach(entries) { entry in
+                HiddenPanelDeviceRow(
+                    name: entry.name,
+                    symbolName: live[entry.id]?.iconName ?? entry.iconName,
+                    systemIcon: live[entry.id]?.systemIcon,
+                    accentColor: resolvedAccent
+                ) {
+                    PanelListMotion.perform(reduceMotion: reduceMotion) { remove(entry.id) }
+                }
+                .transition(PanelListMotion.rowTransition(reduceMotion: reduceMotion))
+            }
+        }
+    }
+
+    private func presentHiddenMixAppMenu() {
+        let excludedIDs = Set(audioModel.audioAppBlacklistState.apps.map(\.id))
+        let candidates = QuickAddAppMenu.openAppCandidates(
+            excluding: excludedIDs,
+            audioApps: audioModel.outputAppsState.apps
+        )
+        QuickAddAppMenu.present(
+            from: hiddenMixPickerAnchor,
+            candidates: candidates,
+            onSelectCandidate: { candidate in
+                PanelListMotion.perform {
+                    audioModel.addAppsToBlacklist(entries: [
+                        AudioAppBlacklistEntry(
+                            id: candidate.id,
+                            bundleID: candidate.bundleID,
+                            name: candidate.name,
+                            icon: candidate.icon
+                        )
+                    ])
+                }
+            },
+            onChooseURLs: { urls in
+                PanelListMotion.perform {
+                    audioModel.addApplicationsToBlacklist(at: urls)
+                }
+            }
+        )
+    }
+}
+
+private extension View {
+
+    func panelRowOrganizationContextMenu(
+        isPinned: Bool,
+        onTogglePin: @escaping () -> Void,
+        onHide: (() -> Void)?
+    ) -> some View {
+        contextMenu {
+            Button(action: onTogglePin) {
+                Label(
+                    isPinned ? "Unpin" : "Pin",
+                    systemImage: isPinned ? "pin.slash" : "pin"
+                )
+            }
+            Button {
+                onHide?()
+            } label: {
+                Label("Hide", systemImage: "eye.slash")
+            }
+            .disabled(onHide == nil)
+        }
+    }
+
+    func panelRowOrganizationActions(
+        isPinned: Bool,
+        onTogglePin: @escaping () -> Void,
+        onHide: (() -> Void)?
+    ) -> some View {
+        let hideAction = onHide.map { action in
+            { PanelListMotion.perform { action() } }
+        }
+        return modifier(PanelRowOrganizationActions(isPinned: isPinned, onTogglePin: onTogglePin, onHide: hideAction))
+            // A menu inside the List draws AppKit's contextual row outline.
+            .panelRowOrganizationContextMenu(
+                isPinned: isPinned,
+                onTogglePin: onTogglePin,
+                onHide: hideAction
+            )
+    }
+}
+
+private struct PanelRowOrganizationActions: ViewModifier {
+    let isPinned: Bool
+    let onTogglePin: () -> Void
+    let onHide: (() -> Void)?
+
+    @State private var rowHeight: CGFloat = 28
+
+    func body(content: Content) -> some View {
+        // Keep Form's row insets and separators. A bare List gets special
+        // full-width treatment in a grouped Form, so wrap it in a stack.
+        HStack(spacing: 0) {
+            List {
+                swipeRow(content)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        if height > 0 { rowHeight = height }
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+            }
+            .listStyle(.plain)
+            .environment(\.defaultMinListRowHeight, 1)
+            .scrollContentBackground(.hidden)
+            .scrollDisabled(true)
+            .frame(height: rowHeight)
+            // Plain macOS table cells retain a 6 pt margin even with zero row insets.
+            .padding(.horizontal, -6)
+        }
+    }
+
+    private func swipeRow(_ content: Content) -> some View {
+        content
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                Button(action: onTogglePin) {
+                    Label(
+                        isPinned ? "Unpin" : "Pin",
+                        systemImage: isPinned ? "pin.slash.fill" : "pin.fill"
+                    )
+                }
+                .tint(.orange)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                if let onHide {
+                    Button(action: onHide) {
+                        Label("Hide", systemImage: "eye.slash.fill")
+                    }
+                    .tint(MacMixTint.gray)
+                }
+            }
+    }
+}
+
+private struct HiddenPanelDeviceRow: View {
+    let name: String
+    let symbolName: String
+    let systemIcon: NSImage?
+    let accentColor: Color
+    let onUnhide: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            DeviceIcon(
+                symbolName: symbolName,
+                systemIcon: systemIcon,
+                isCurrent: false
+            )
+
+            Text(verbatim: name)
+                .font(.body.weight(.medium))
+                .lineLimit(1)
+
+            Spacer(minLength: 12)
+
+            HiddenItemRemoveButton(
+                accentColor: accentColor,
+                accessibilityName: name,
+                action: onUnhide
+            )
+        }
+        .padding(.vertical, 3)
+    }
+}
+
+private struct HiddenPanelAppRow: View {
+    let name: String
+    let icon: NSImage?
+    let accentColor: Color
+    let onUnhide: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            AppIcon(image: icon, isMuted: false)
+
+            Text(verbatim: name)
+                .font(.body.weight(.medium))
+                .lineLimit(1)
+
+            Spacer(minLength: 12)
+
+            HiddenItemRemoveButton(
+                accentColor: accentColor,
+                accessibilityName: name,
+                action: onUnhide
+            )
+        }
+        .padding(.vertical, 3)
+    }
+}
+
+private struct HiddenItemRemoveButton: View {
+    let accentColor: Color
+    let accessibilityName: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "minus")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 20, height: 20)
+                .background(accentColor, in: Circle())
+        }
+        .buttonStyle(TouchTargetButtonStyle())
+        .accessibilityLabel(
+            Text(
+                "Unhide \(accessibilityName)",
+                comment: "Accessibility label for unhiding a hidden device or app in the Panel."
+            )
+        )
+        .help(Text("Unhide", comment: "Tooltip for removing an item from the Hidden list in the Panel."))
+    }
+}
+
+struct QuickAddAppCandidate: Identifiable {
+    let id: String
+    let bundleID: String
+    let name: String
+    let icon: NSImage?
+}
+
+@MainActor
+enum QuickAddAppMenu {
+    static func openAppCandidates(
+        excluding excludedIDs: Set<String>,
+        audioApps: [AudioAppState]
+    ) -> [QuickAddAppCandidate] {
+        let ownBundleID = Bundle.main.bundleIdentifier
+        var byBundleID: [String: QuickAddAppCandidate] = [:]
+
+        for app in audioApps {
+            guard !app.bundleID.hasPrefix("pid."),
+                  app.bundleID != ownBundleID,
+                  !excludedIDs.contains(app.id),
+                  !excludedIDs.contains(app.bundleID) else {
+                continue
+            }
+            byBundleID[app.bundleID] = QuickAddAppCandidate(
+                id: app.bundleID,
+                bundleID: app.bundleID,
+                name: app.name,
+                icon: app.icon ?? PanelItemOrganizationStore.icon(for: app.bundleID)
+            )
+        }
+
+        for running in NSWorkspace.shared.runningApplications where running.activationPolicy == .regular {
+            guard let bundleID = running.bundleIdentifier,
+                  !bundleID.isEmpty,
+                  bundleID != ownBundleID,
+                  !excludedIDs.contains(bundleID),
+                  byBundleID[bundleID] == nil else {
+                continue
+            }
+            let name = running.localizedName
+                ?? running.bundleURL.map { FileManager.default.displayName(atPath: $0.path) }
+                ?? bundleID
+            let icon = running.icon
+                ?? running.bundleURL.map { NSWorkspace.shared.icon(forFile: $0.path) }
+            byBundleID[bundleID] = QuickAddAppCandidate(
+                id: bundleID,
+                bundleID: bundleID,
+                name: name,
+                icon: icon
+            )
+        }
+
+        return byBundleID.values.sorted { lhs, rhs in
+            let order = lhs.name.localizedStandardCompare(rhs.name)
+            return order == .orderedSame ? lhs.bundleID < rhs.bundleID : order == .orderedAscending
+        }
+    }
+
+    static func present(
+        from anchor: NSView?,
+        candidates: [QuickAddAppCandidate],
+        onSelectCandidate: @escaping (QuickAddAppCandidate) -> Void,
+        onChooseURLs: @escaping ([URL]) -> Void
+    ) {
+        guard let anchor else {
+            chooseApps(in: nil, onChooseURLs: onChooseURLs)
+            return
+        }
+
+        let target = MenuTarget()
+        let menu = NSMenu()
+
+        for candidate in candidates {
+            let item = target.makeItem(title: candidate.name) {
+                onSelectCandidate(candidate)
+            }
+            if let icon = candidate.icon?.copy() as? NSImage {
+                icon.size = NSSize(width: 16, height: 16)
+                item.image = icon
+                if #available(macOS 27.0, *) {
+                    item.preferredImageVisibility = .visible
+                }
+            }
+            menu.addItem(item)
+        }
+
+        if !candidates.isEmpty {
+            menu.addItem(.separator())
+        }
+
+        let chooseTitle = String(localized: "Choose Other App…")
+        let window = anchor.window
+        menu.addItem(target.makeItem(title: chooseTitle) {
+            chooseApps(in: window, onChooseURLs: onChooseURLs)
+        })
+
+        let origin = NSPoint(
+            x: 0,
+            y: anchor.isFlipped ? anchor.bounds.maxY + 4 : anchor.bounds.minY - 4
+        )
+        withExtendedLifetime(target) {
+            _ = menu.popUp(positioning: nil, at: origin, in: anchor)
+        }
+    }
+
+    static func chooseApps(in window: NSWindow?, onChooseURLs: @escaping ([URL]) -> Void) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        let completion: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK else { return }
+            onChooseURLs(panel.urls)
+        }
+        if let window {
+            panel.beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            panel.begin(completionHandler: completion)
+        }
+    }
+
+    @MainActor
+    private final class MenuTarget: NSObject {
+        private var actions: [Int: () -> Void] = [:]
+        private var nextTag = 1
+
+        func makeItem(title: String, action: @escaping () -> Void) -> NSMenuItem {
+            let tag = nextTag
+            nextTag += 1
+            actions[tag] = action
+            let item = NSMenuItem(title: title, action: #selector(handleSelection(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = tag
+            return item
+        }
+
+        @objc private func handleSelection(_ sender: NSMenuItem) {
+            actions[sender.tag]?()
         }
     }
 }
@@ -1500,19 +2049,15 @@ private struct ControlCenterConnectionToggle: View {
 
 private struct ControlPanelBlacklistPage: View {
     let audioModel: AudioModel
-    let isStudioEnabled: Bool
     @State private var isEditing = false
     @State private var selectedCurrentAppIDs: Set<String> = []
     @State private var selectedBlacklistedAppIDs: Set<String> = []
-
-    private static let listTransitionAnimation = Animation.smooth(duration: 0.22)
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
                 CurrentAudioAppsBlacklistSection(
                     apps: audioModel.outputAppsState.apps,
-                    isStudioEnabled: isStudioEnabled,
                     isEditing: isEditing,
                     // Selection stays within one section, so only one batch action applies.
                     allowsSelection: selectedBlacklistedAppIDs.isEmpty,
@@ -1522,14 +2067,15 @@ private struct ControlPanelBlacklistPage: View {
                 )
                 BlacklistedAudioAppsSection(
                     apps: audioModel.audioAppBlacklistState.apps,
+                    audioApps: audioModel.outputAppsState.apps,
                     isEditing: isEditing,
                     allowsSelection: selectedCurrentAppIDs.isEmpty,
                     selectedAppIDs: selectedBlacklistedAppIDs,
                     onToggleSelection: toggleBlacklistedAppSelection,
                     onRemove: removeFromBlacklist,
-                    onChooseApps: chooseAppsForBlacklist
+                    onAddCandidate: addCandidateToBlacklist,
+                    onChooseApps: addApplicationsToBlacklist
                 )
-                .disabled(!isStudioEnabled)
             }
             .formStyle(.grouped)
         }
@@ -1548,7 +2094,7 @@ private struct ControlPanelBlacklistPage: View {
                     }
                     .labelStyle(.iconOnly)
                     .tint(.red)
-                    .disabled(!isStudioEnabled || selectedCurrentAppIDs.isEmpty)
+                    .disabled(selectedCurrentAppIDs.isEmpty)
                     .help("Add Selected to Blacklist")
 
                     Button(action: removeSelectedAppsFromBlacklist) {
@@ -1556,7 +2102,7 @@ private struct ControlPanelBlacklistPage: View {
                     }
                     .labelStyle(.iconOnly)
                     .tint(.green)
-                    .disabled(!isStudioEnabled || selectedBlacklistedAppIDs.isEmpty)
+                    .disabled(selectedBlacklistedAppIDs.isEmpty)
                     .help("Remove Selected from Blacklist")
                 }
 
@@ -1579,86 +2125,79 @@ private struct ControlPanelBlacklistPage: View {
                         )
                     }
                 }
-                .disabled(!isStudioEnabled)
             }
         }
     }
 
     private func addSelectedAppsToBlacklist() {
-        guard isStudioEnabled else { return }
-        withAnimation(Self.listTransitionAnimation) {
+        PanelListMotion.perform {
             audioModel.addAppsToBlacklist(appIDs: selectedCurrentAppIDs)
             selectedCurrentAppIDs.removeAll()
         }
     }
 
     private func removeSelectedAppsFromBlacklist() {
-        guard isStudioEnabled else { return }
-        withAnimation(Self.listTransitionAnimation) {
+        PanelListMotion.perform {
             audioModel.removeAppsFromBlacklist(appIDs: selectedBlacklistedAppIDs)
             selectedBlacklistedAppIDs.removeAll()
         }
     }
 
     private func toggleCurrentAppSelection(_ appID: String) {
-        guard isStudioEnabled else { return }
         if !selectedCurrentAppIDs.insert(appID).inserted {
             selectedCurrentAppIDs.remove(appID)
         }
     }
 
     private func toggleBlacklistedAppSelection(_ appID: String) {
-        guard isStudioEnabled else { return }
         if !selectedBlacklistedAppIDs.insert(appID).inserted {
             selectedBlacklistedAppIDs.remove(appID)
         }
     }
 
     private func addToBlacklist(_ app: AudioAppState) {
-        guard isStudioEnabled else { return }
-        withAnimation(Self.listTransitionAnimation) {
+        PanelListMotion.perform {
             selectedCurrentAppIDs.remove(app.id)
             audioModel.addAppToBlacklist(app)
         }
     }
 
+    private func addCandidateToBlacklist(_ candidate: QuickAddAppCandidate) {
+        PanelListMotion.perform {
+            selectedCurrentAppIDs.remove(candidate.id)
+            audioModel.addAppsToBlacklist(entries: [
+                AudioAppBlacklistEntry(
+                    id: candidate.id,
+                    bundleID: candidate.bundleID,
+                    name: candidate.name,
+                    icon: candidate.icon
+                )
+            ])
+        }
+    }
+
     private func removeFromBlacklist(_ app: AudioAppBlacklistEntry) {
-        guard isStudioEnabled else { return }
-        withAnimation(Self.listTransitionAnimation) {
+        PanelListMotion.perform {
             selectedBlacklistedAppIDs.remove(app.id)
             audioModel.removeAppFromBlacklist(app)
         }
     }
 
-    private func chooseAppsForBlacklist(in window: NSWindow?) {
-        guard isStudioEnabled else { return }
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        let completion: (NSApplication.ModalResponse) -> Void = { response in
-            guard response == .OK else { return }
-            withAnimation(Self.listTransitionAnimation) {
-                audioModel.addApplicationsToBlacklist(at: panel.urls)
-            }
-        }
-        if let window {
-            panel.beginSheetModal(for: window, completionHandler: completion)
-        } else {
-            panel.begin(completionHandler: completion)
+    private func addApplicationsToBlacklist(_ urls: [URL]) {
+        PanelListMotion.perform {
+            audioModel.addApplicationsToBlacklist(at: urls)
         }
     }
 }
 
 private struct CurrentAudioAppsBlacklistSection: View {
     let apps: [AudioAppState]
-    let isStudioEnabled: Bool
     let isEditing: Bool
     let allowsSelection: Bool
     let selectedAppIDs: Set<String>
     let onToggleSelection: (String) -> Void
     let onAdd: (AudioAppState) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Section {
@@ -1684,31 +2223,33 @@ private struct CurrentAudioAppsBlacklistSection: View {
                             onAdd(app)
                         }
                     )
-                    .disabled(!isStudioEnabled)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .transition(PanelListMotion.rowTransition(reduceMotion: reduceMotion))
                 }
             }
         } header: {
-            StudioPromptHeader(title: "Current")
+            Text("Current")
         }
     }
 }
 
 private struct BlacklistedAudioAppsSection: View {
     let apps: [AudioAppBlacklistEntry]
+    let audioApps: [AudioAppState]
     let isEditing: Bool
     let allowsSelection: Bool
     let selectedAppIDs: Set<String>
     let onToggleSelection: (String) -> Void
     let onRemove: (AudioAppBlacklistEntry) -> Void
-    let onChooseApps: (NSWindow?) -> Void
+    let onAddCandidate: (QuickAddAppCandidate) -> Void
+    let onChooseApps: ([URL]) -> Void
     @State private var pickerAnchor: NSView?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Section {
             if apps.isEmpty {
                 EmptyRow(
-                    iconName: "checkmark.shield.fill",
+                    iconName: "app.dashed",
                     title: "No blacklisted apps"
                 )
                 .padding(.vertical, 1)
@@ -1728,19 +2269,26 @@ private struct BlacklistedAudioAppsSection: View {
                             onRemove(app)
                         }
                     )
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .transition(PanelListMotion.rowTransition(reduceMotion: reduceMotion))
                 }
             }
             Button("Choose Other App…") {
-                onChooseApps(pickerAnchor?.window)
+                let candidates = QuickAddAppMenu.openAppCandidates(
+                    excluding: Set(apps.map(\.id)),
+                    audioApps: audioApps
+                )
+                QuickAddAppMenu.present(
+                    from: pickerAnchor,
+                    candidates: candidates,
+                    onSelectCandidate: onAddCandidate,
+                    onChooseURLs: onChooseApps
+                )
             }
             .foregroundStyle(.primary)
             .tint(.secondary)
             .background(SceneWindowAnchor { pickerAnchor = $0 })
         } header: {
             Text("Blacklist")
-        } footer: {
-            Edition.shared.studioPrompt(.blacklistFooter)
         }
     }
 }
@@ -2786,6 +3334,7 @@ private struct OutputSection: View {
             PanelReveal(isExpanded: isOutputExpanded, spacing: 12) {
                 OutputDeviceGroup(
                     state: audioModel.outputState,
+                    organization: audioModel.panelOrganization,
                     onSelect: audioModel.selectOutputDevice,
                     onSetListeningMode: audioModel.setListeningMode,
                     onSetSpatialAudioMode: audioModel.setSpatialAudioMode,
@@ -2809,6 +3358,7 @@ private struct InputSection: View {
                 VStack(alignment: .leading, spacing: 12) {
                     InputDeviceGroup(
                         state: audioModel.inputState,
+                        organization: audioModel.panelOrganization,
                         onSelect: audioModel.selectInputDevice
                     )
 
@@ -2850,6 +3400,7 @@ private struct SystemVolumeControl: View {
 
 private struct OutputDeviceGroup: View {
     let state: OutputAudioState
+    let organization: PanelItemOrganizationStore
     let onSelect: (AudioDevice) -> Void
     let onSetListeningMode: (ListeningMode, AudioDevice) -> Void
     let onSetSpatialAudioMode: (SpatialAudioMode, AudioDevice) -> Void
@@ -2857,33 +3408,57 @@ private struct OutputDeviceGroup: View {
     let startAirPlayConnection: (DiscoveredAirPlayReceiver) -> Task<Bool, Never>?
 
     var body: some View {
+        let visibleRows = organization.orderedVisibleOutputs(
+            state.panelRows,
+            key: \.orderKey
+        )
         VStack(alignment: .leading, spacing: 8) {
-            if state.selectionDevices.isEmpty && state.nearbyAccessories.isEmpty && state.discoveredAirPlayReceivers.isEmpty {
-                EmptyRow(iconName: "questionmark.circle", title: "No available devices")
+            if visibleRows.isEmpty {
+                EmptyRow(iconName: "app.dashed", title: "No available devices")
                     .panelRevealRow()
             } else {
-                ForEach(state.orderedRows(for: state.selectionDevices)) { row in
-                    switch row {
-                    case let .device(device):
-                        AudioDeviceRow(
-                            device: device,
-                            battery: state.batteryByDeviceUID[device.uid],
-                            accessoryControls: state.accessoryControlsByDeviceUID[device.uid],
-                            reservesAccessoryControlSpace: true,
-                            accessoryControlsPresentation: .menuBarPanel,
-                            onSelect: onSelect,
-                            onSetListeningMode: onSetListeningMode,
-                            onSetSpatialAudioMode: onSetSpatialAudioMode
-                        )
-                    case let .nearby(accessory):
-                        NearbyAccessoryRow(accessory: accessory, state: state, onConnect: onConnectNearby)
-                    case let .airPlay(receiver):
-                        AirPlayReceiverRow(
-                            receiver: receiver,
-                            reservesAccessoryControlSpace: true,
-                            startControlCenterConnection: startAirPlayConnection
-                        )
+                ForEach(visibleRows) { row in
+                    let isPinned = organization.isOutputPinned(row.orderKey)
+                    let canHide: Bool = switch row {
+                    case let .device(device): !device.isCurrent
+                    case .nearby, .airPlay: true
                     }
+                    Group {
+                        switch row {
+                        case let .device(device):
+                            AudioDeviceRow(
+                                device: device,
+                                battery: state.batteryByDeviceUID[device.uid],
+                                accessoryControls: state.accessoryControlsByDeviceUID[device.uid],
+                                reservesAccessoryControlSpace: true,
+                                accessoryControlsPresentation: .menuBarPanel,
+                                onSelect: onSelect,
+                                onSetListeningMode: onSetListeningMode,
+                                onSetSpatialAudioMode: onSetSpatialAudioMode
+                            )
+                        case let .nearby(accessory):
+                            NearbyAccessoryRow(accessory: accessory, state: state, onConnect: onConnectNearby)
+                        case let .airPlay(receiver):
+                            AirPlayReceiverRow(
+                                receiver: receiver,
+                                reservesAccessoryControlSpace: true,
+                                startControlCenterConnection: startAirPlayConnection
+                            )
+                        }
+                    }
+                    .panelRowOrganizationContextMenu(
+                        isPinned: isPinned,
+                        onTogglePin: {
+                            PanelListMotion.perform {
+                                organization.togglePinOutput(row.orderKey)
+                            }
+                        },
+                        onHide: canHide ? {
+                            PanelListMotion.perform {
+                                organization.hideOutput(row.hiddenPanelDevice)
+                            }
+                        } : nil
+                    )
                 }
             }
         }
@@ -3058,19 +3633,34 @@ private struct MixSection: View {
             CollapsibleHeader(title: "Mix", isExpanded: $isMixExpanded, animatesToggle: false)
 
             PanelReveal(isExpanded: isMixExpanded, spacing: 12) {
+                let visibleApps = audioModel.panelOrganization.orderedVisibleMixApps(
+                    audioModel.outputAppsState.apps,
+                    id: \.id
+                )
                 VStack(alignment: .leading, spacing: 12) {
                     if audioModel.outputAppsState.needsSystemAudioPermission {
                         PermissionRequestRow(action: audioModel.requestSystemAudioPermission)
                             .panelRevealRow()
-                    } else if audioModel.outputAppsState.apps.isEmpty {
+                    } else if visibleApps.isEmpty {
                         EmptyRow(iconName: "app.dashed", title: "No apps are playing audio")
                             .panelRevealRow()
                     } else {
-                        ForEach(audioModel.outputAppsState.apps) { app in
+                        ForEach(visibleApps) { app in
                             AppVolumeRow(
                                 app: app,
                                 maximumVolume: maximumVolume,
                                 audioModel: audioModel,
+                                isPinned: audioModel.panelOrganization.isMixAppPinned(app.id),
+                                onTogglePin: {
+                                    PanelListMotion.perform {
+                                        audioModel.panelOrganization.togglePinMixApp(app.id)
+                                    }
+                                },
+                                onHide: {
+                                    PanelListMotion.perform {
+                                        audioModel.addAppToBlacklist(app)
+                                    }
+                                },
                                 onToggleMute: audioModel.toggleAppMute,
                                 onVolumeChange: { volume, app in
                                     audioModel.setAppVolume(volume, for: app)
@@ -3086,17 +3676,40 @@ private struct MixSection: View {
 
 private struct InputDeviceGroup: View {
     let state: InputAudioState
+    let organization: PanelItemOrganizationStore
     let onSelect: (AudioDevice) -> Void
 
     var body: some View {
-        DeviceGroup(
-            title: nil,
-            devices: state.devices,
-            batteryByDeviceUID: [:],
-            accessoryControlsByDeviceUID: [:],
-            reservesAccessoryControlSpace: false,
-            onSelect: onSelect
-        )
+        let visibleDevices = organization.orderedVisibleInputs(state.devices, key: \.panelInputKey)
+        VStack(alignment: .leading, spacing: 8) {
+            if visibleDevices.isEmpty {
+                EmptyRow(iconName: "app.dashed", title: "No available devices")
+                    .panelRevealRow()
+            } else {
+                ForEach(visibleDevices, id: \.selectionID) { device in
+                    AudioDeviceRow(
+                        device: device,
+                        battery: nil,
+                        accessoryControls: nil,
+                        reservesAccessoryControlSpace: false,
+                        onSelect: onSelect
+                    )
+                    .panelRowOrganizationContextMenu(
+                        isPinned: organization.isInputPinned(device.panelInputKey),
+                        onTogglePin: {
+                            PanelListMotion.perform {
+                                organization.togglePinInput(device.panelInputKey)
+                            }
+                        },
+                        onHide: device.isCurrent ? nil : {
+                            PanelListMotion.perform {
+                                organization.hideInput(device.hiddenPanelInputDevice)
+                            }
+                        }
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -3265,7 +3878,7 @@ private struct DeviceGroup: View {
             }
 
             if devices.isEmpty {
-                EmptyRow(iconName: "questionmark.circle", title: "No available devices")
+                EmptyRow(iconName: "app.dashed", title: "No available devices")
                     .panelRevealRow()
             } else {
                 ForEach(devices, id: \.selectionID) { device in
@@ -3771,18 +4384,23 @@ struct AppVolumeRow: View {
     let maximumVolume: Double
     var audioModel: AudioModel? = nil
     var layout: AppVolumeRowLayout = .compact
+    var isPinned: Bool? = nil
+    var onTogglePin: (() -> Void)? = nil
+    var onHide: (() -> Void)? = nil
     let onToggleMute: (AudioAppState) -> Void
     let onVolumeChange: (Double, AudioAppState) -> Void
 
     var body: some View {
         if let audioModel {
             AppEqualizerRow(app: app, audioModel: audioModel, maximumVolume: maximumVolume, layout: layout,
+                isPinned: isPinned, onTogglePin: onTogglePin, onHide: onHide,
                 onToggleMute: { onToggleMute(app) }, onVolumeChange: { onVolumeChange($0, app) })
         } else { controls }
     }
     private var controls: some View {
         AppVolumeControls(name: app.name, icon: app.icon, volume: app.volume, isMuted: app.isMuted,
                           maximumVolume: maximumVolume, layout: layout,
+                          isPinned: isPinned, onTogglePin: onTogglePin, onHide: onHide,
                           onToggleMute: { onToggleMute(app) },
                           onVolumeChange: { onVolumeChange($0, app) })
     }
@@ -3796,6 +4414,9 @@ struct AppVolumeControls: View {
     let maximumVolume: Double
     var layout: AppVolumeRowLayout = .compact
     var audioControlsExpanded: Binding<Bool>? = nil
+    var isPinned: Bool? = nil
+    var onTogglePin: (() -> Void)? = nil
+    var onHide: (() -> Void)? = nil
     let onToggleMute: () -> Void
     let onVolumeChange: (Double) -> Void
     @State private var isAtUnity = false
@@ -3812,6 +4433,60 @@ struct AppVolumeControls: View {
     }
 
     var body: some View {
+        swipeableControls
+            .contextMenu {
+                Button(action: onToggleMute) {
+                    Label {
+                        isMuted ? Text("Unmute") : Text("Mute")
+                    } icon: {
+                        Image(systemName: isMuted ? "speaker.wave.2" : "speaker.slash")
+                    }
+                }
+                Button {
+                    restoreVolume()
+                } label: {
+                    Label(MixVolumeRestoreControl.restoreTitle, systemImage: "arrow.clockwise")
+                }
+                .disabled(abs(volume - 1) < 0.005)
+                if let audioControlsExpanded {
+                    Toggle(isOn: audioControlsExpanded) {
+                        Text("Audio Controls", tableName: "AppOutputRouting")
+                    }
+                }
+                if onTogglePin != nil || onHide != nil {
+                    Divider()
+                    if let onTogglePin {
+                        Button(action: onTogglePin) {
+                            Label(
+                                isPinned == true ? "Unpin" : "Pin",
+                                systemImage: isPinned == true ? "pin.slash" : "pin"
+                            )
+                        }
+                    }
+                    if let onHide {
+                        Button(action: onHide) {
+                            Label("Hide", systemImage: "eye.slash")
+                        }
+                    }
+                }
+            }
+            .sensoryFeedback(.alignment, trigger: isAtUnity) { _, isAtUnity in
+                isAtUnity
+            }
+    }
+
+    @ViewBuilder
+    private var swipeableControls: some View {
+        if layout == .controlPanel, let isPinned, let onTogglePin, let onHide {
+            controls.modifier(PanelRowOrganizationActions(
+                isPinned: isPinned, onTogglePin: onTogglePin, onHide: onHide
+            ))
+        } else {
+            controls
+        }
+    }
+
+    private var controls: some View {
         HStack(spacing: 10) {
             Button {
                 onToggleMute()
@@ -3862,30 +4537,6 @@ struct AppVolumeControls: View {
             maxWidth: layout == .controlPanel ? .infinity : nil
         )
         .panelRevealRow()
-        // Touch and hold reaches the row's small or hover-only controls.
-        .contextMenu {
-            Button(action: onToggleMute) {
-                Label {
-                    isMuted ? Text("Unmute") : Text("Mute")
-                } icon: {
-                    Image(systemName: isMuted ? "speaker.wave.2" : "speaker.slash")
-                }
-            }
-            Button {
-                restoreVolume()
-            } label: {
-                Label(MixVolumeRestoreControl.restoreTitle, systemImage: "arrow.clockwise")
-            }
-            .disabled(abs(volume - 1) < 0.005)
-            if let audioControlsExpanded {
-                Toggle(isOn: audioControlsExpanded) {
-                    Text("Audio Controls", tableName: "AppOutputRouting")
-                }
-            }
-        }
-        .sensoryFeedback(.alignment, trigger: isAtUnity) { _, isAtUnity in
-            isAtUnity
-        }
     }
 
     private func restoreVolume() {

@@ -7,6 +7,9 @@ struct AppEqualizerRow: View {
     let audioModel: AudioModel
     let maximumVolume: Double
     let layout: AppVolumeRowLayout
+    var isPinned: Bool? = nil
+    var onTogglePin: (() -> Void)? = nil
+    var onHide: (() -> Void)? = nil
     let onToggleMute: () -> Void
     let onVolumeChange: (Double) -> Void
     @AppStorage private var expanded: Bool
@@ -15,10 +18,16 @@ struct AppEqualizerRow: View {
     @AppStorage private var outputSectionExpanded: Bool
 
     init(app: AudioAppState, audioModel: AudioModel, maximumVolume: Double,
-         layout: AppVolumeRowLayout, onToggleMute: @escaping () -> Void,
+         layout: AppVolumeRowLayout,
+         isPinned: Bool? = nil,
+         onTogglePin: (() -> Void)? = nil,
+         onHide: (() -> Void)? = nil,
+         onToggleMute: @escaping () -> Void,
          onVolumeChange: @escaping (Double) -> Void) {
         self.app = app; self.audioModel = audioModel; self.maximumVolume = maximumVolume
-        self.layout = layout; self.onToggleMute = onToggleMute; self.onVolumeChange = onVolumeChange
+        self.layout = layout
+        self.isPinned = isPinned; self.onTogglePin = onTogglePin; self.onHide = onHide
+        self.onToggleMute = onToggleMute; self.onVolumeChange = onVolumeChange
         _expanded = AppStorage(wrappedValue: false, "MacMix.EQ.Expanded.\(app.bundleID)")
         _eqSectionExpanded = AppStorage(wrappedValue: true, "MacMix.EQ.SectionExpanded.\(app.bundleID)")
         _outputSectionExpanded = AppStorage(wrappedValue: false, "MacMix.OutputRouting.Expanded.\(app.bundleID)")
@@ -32,6 +41,7 @@ struct AppEqualizerRow: View {
             AppVolumeControls(name: app.name, icon: app.icon, volume: app.volume, isMuted: app.isMuted,
                 maximumVolume: maximumVolume,
                 layout: layout, audioControlsExpanded: showsEqualizer || showsOutput ? $expanded : nil,
+                isPinned: isPinned, onTogglePin: onTogglePin, onHide: onHide,
                 onToggleMute: onToggleMute, onVolumeChange: onVolumeChange)
             PanelReveal(isExpanded: (showsEqualizer || showsOutput) && expanded, spacing: 10) {
                 VStack(alignment: .leading, spacing: 8) {

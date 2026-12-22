@@ -12,7 +12,7 @@ enum PanelExpansionTiming {
     /// The same curve for views SwiftUI animates itself.
     static let animation = Animation.smooth(duration: response)
 
-    static func progress(after elapsed: TimeInterval) -> Double {
+    static func progress(after elapsed: TimeInterval, response: TimeInterval = response, settleDuration: TimeInterval = settleDuration) -> Double {
         guard elapsed > 0 else { return 0 }
         guard elapsed < settleDuration else { return 1 }
         let phase = 2 * .pi / response * elapsed
@@ -117,7 +117,9 @@ private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
 /// Drives the transition on the hosting window's display link so every step
 /// aligns with the screen's native refresh rate (including 120 Hz ProMotion)
 /// and cold layout work cannot steal time from the opening frames.
-private struct PanelDisplayLink: NSViewRepresentable {
+struct PanelDisplayLink: NSViewRepresentable {
+    var response: TimeInterval = PanelExpansionTiming.response
+    var settleDuration: TimeInterval = PanelExpansionTiming.settleDuration
     let update: (_ fraction: Double) -> Void
 
     func makeNSView(context: Context) -> HostView {
@@ -176,7 +178,11 @@ private struct PanelDisplayLink: NSViewRepresentable {
             let step = previousFrame.map { frame - $0 } ?? (frame - link.timestamp)
             elapsed += max(0, min(step, stepLimit))
             previousFrame = frame
-            let fraction = PanelExpansionTiming.progress(after: elapsed)
+            let fraction = PanelExpansionTiming.progress(
+                after: elapsed,
+                response: transition.response,
+                settleDuration: transition.settleDuration
+            )
             if fraction == 1 { stop() }
             transition.update(fraction)
         }

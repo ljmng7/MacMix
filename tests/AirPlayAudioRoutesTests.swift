@@ -126,11 +126,31 @@ nonisolated func MacMixAudioIOContextSetDestinationMask(_ context: Int, _ index:
         state.devices = [base]
         state.airPlayDestinations = [living, bedroom]
         precondition(state.selectionDevices.count == 2)
+        do {
+            let suite = "com.macmix.tests.airplay-panel.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = PanelItemOrganizationStore(defaults: defaults)
+            let rows = state.panelRows
+            precondition(rows.map(\.orderKey) == [living.selectionID, bedroom.selectionID])
+            store.togglePinOutput(bedroom.selectionID)
+            store.hideOutput(rows[0].hiddenPanelDevice)
+            let split = store.partitionedOutputs(state.panelRows, key: \.orderKey)
+            precondition(split.pinned.map(\.orderKey) == [bedroom.selectionID] && split.unpinned.isEmpty)
+            state.airPlayDestinations = [bedroom, living]
+            precondition(store.orderedVisibleOutputs(state.panelRows, key: \.orderKey).map(\.orderKey)
+                == [bedroom.selectionID])
+            store.unhideOutput(id: living.selectionID)
+            state.airPlayDestinations = [living, bedroom]
+            precondition(store.orderedVisibleOutputs(state.panelRows, key: \.orderKey).map(\.orderKey)
+                == [bedroom.selectionID, living.selectionID])
+        }
         precondition(state.selectionDevices[0].volume == nil)
         precondition(state.selectionDevices[1].volume == 0.5)
         state.devices[0].volume = 0.8
         precondition(state.selectionDevices[1].volume == 0.8, "Receiver rows reflect live hardware volume")
         state.airPlayDestinations = []
+        precondition(state.panelRows.map(\.orderKey) == [base.selectionID])
         precondition(state.selectionDevices == state.devices, "Missing data sources retain the HAL row")
 
         // Active group members remain highlighted, but clicking one must switch

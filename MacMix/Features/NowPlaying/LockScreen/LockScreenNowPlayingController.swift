@@ -150,7 +150,7 @@ final class LockScreenNowPlayingController {
         guard cardState.showsOutputs else {
             return LockScreenNowPlayingCard.size
         }
-        return LockScreenOutputMetrics.size(rowCount: audioModel.outputState.lockScreenOutputs.count)
+        return LockScreenOutputMetrics.size(rowCount: audioModel.lockScreenOutputs.count)
     }
 
     private func observeCardSize() {

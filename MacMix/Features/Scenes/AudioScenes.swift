@@ -827,7 +827,7 @@ private struct SceneDeviceSection<Header: View>: View {
             if let selection, !devices.contains(where: { $0.uid == selection.uid }) {
                 SceneUnavailableDeviceRow(selection: selection, direction: direction)
             } else if selection == nil && !isExpanded {
-                EmptyRow(iconName: "questionmark.circle", title: "Select Device")
+                EmptyRow(iconName: "app.dashed", title: "Select Device")
             }
             ForEach(visibleDevices, id: \.uid) { device in
                 SceneDeviceRow(selection: $selection, device: device, direction: direction, audio: audio) {
@@ -841,7 +841,7 @@ private struct SceneDeviceSection<Header: View>: View {
                 .transition(.opacity)
             }
             if isExpanded && devices.isEmpty {
-                EmptyRow(iconName: "questionmark.circle", title: "No available devices")
+                EmptyRow(iconName: "app.dashed", title: "No available devices")
             }
         } header: {
             VStack(alignment: .leading, spacing: 28) {

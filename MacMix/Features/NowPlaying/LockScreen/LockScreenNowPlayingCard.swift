@@ -32,7 +32,7 @@ struct LockScreenNowPlayingCard: View {
         ZStack(alignment: .bottom) {
             if let session = model.lockScreenSession {
                 if state.showsOutputs {
-                    let size = LockScreenOutputMetrics.size(rowCount: audioModel.outputState.lockScreenOutputs.count)
+                    let size = LockScreenOutputMetrics.size(rowCount: audioModel.lockScreenOutputs.count)
                     LockScreenOutputPicker(audioModel: audioModel, session: session, state: state)
                         .frame(width: size.width, height: size.height)
                         .transition(.lockScreenBlur)
@@ -41,7 +41,8 @@ struct LockScreenNowPlayingCard: View {
                     LockScreenNowPlayingContent(
                         model: model,
                         session: session,
-                        currentOutput: outputState.lockScreenOutputs.first(where: \.isCurrent),
+                        currentOutput: audioModel.lockScreenOutputs.first(where: \.isCurrent)
+                            ?? outputState.lockScreenOutputs.first(where: \.isCurrent),
                         volume: outputState.systemVolume.map { outputState.isSystemMuted ? 0 : $0 },
                         usesGlass: usesGlass,
                         onVolumeChange: { audioModel.setSystemOutputVolume($0) }

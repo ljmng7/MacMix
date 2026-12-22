@@ -4,8 +4,6 @@ import SwiftUI
 enum StudioPromptPlacement {
     /// Above the first section on pages that require Studio.
     case sectionHeader
-    /// Below the Blacklist section.
-    case blacklistFooter
     /// The Scenes page while Studio is unavailable.
     case scenesPage
     /// Next to the title of a setting that needs Studio.

@@ -54,12 +54,27 @@ extension OutputAudioState {
     /// and unconnected AirPlay receivers need the system picker, which cannot show above
     /// the lock screen.
     var lockScreenOutputs: [AudioDevice] {
-        orderedRows(for: selectionDevices).compactMap { row in
+        panelRows.compactMap { row in
             if case let .device(device) = row {
                 return device
             }
             return nil
         }
+    }
+}
+
+extension AudioModel {
+    /// The visible outputs the lock screen can switch to, in the panel's
+    /// pinned-first order and excluding hidden devices.
+    var lockScreenOutputs: [AudioDevice] {
+        panelOrganization
+            .orderedVisibleOutputs(outputState.panelRows, key: \.orderKey)
+            .compactMap { row in
+                if case let .device(device) = row {
+                    return device
+                }
+                return nil
+            }
     }
 }
 
@@ -102,7 +117,7 @@ struct LockScreenOutputPicker: View {
 
     var body: some View {
         let outputState = audioModel.outputState
-        let outputs = outputState.lockScreenOutputs
+        let outputs = audioModel.lockScreenOutputs
         let metrics = LockScreenOutputMetrics.self
 
         VStack(spacing: metrics.headerSpacing) {

@@ -30,5 +30,7 @@ mask = mixer[mixer.index('    private func destinationMask'):mixer.index('    pr
     + silence + mask + '\n}\n')
 PY
 xcrun swiftc -parse-as-library -module-cache-path "$AIRPLAY_TEST_DIR/ModuleCache" \
+  "$ROOT/MacMix/Devices/AudioDeviceCatalog.swift" \
+  "$ROOT/MacMix/Audio/PanelItemOrganization.swift" \
   "$AIRPLAY_TEST_DIR/Tests.swift" -o "$AIRPLAY_TEST_DIR/tests"
 "$AIRPLAY_TEST_DIR/tests"

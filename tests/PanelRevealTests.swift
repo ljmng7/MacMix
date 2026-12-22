@@ -1,6 +1,53 @@
 import AppKit
 import SwiftUI
 
+@MainActor
+@Observable
+private final class LivePinTestModel {
+    static let naturalOrder = ["Row A", "Row B", "Row C"]
+    var pinned: [String] = []
+    var unpinned: [String] = LivePinTestModel.naturalOrder
+    var hasTail = false
+    @ObservationIgnored var triggers: [String: () -> Void] = [:]
+
+    func toggle(_ item: String) {
+        if let idx = pinned.firstIndex(of: item) {
+            pinned.remove(at: idx)
+            unpinned = Self.naturalOrder.filter { !pinned.contains($0) }
+        } else {
+            pinned.append(item)
+            unpinned.removeAll { $0 == item }
+        }
+    }
+}
+
+/// Mirrors `PanelRowOrganizationActions`'s embedded swipe `List` wrapper so
+/// live layout tests catch grouped-`Form` sizing quirks on real panel rows.
+private struct SwipeListRowWrapper<Content: View>: View {
+    let content: Content
+    @State private var rowHeight: CGFloat = 28
+
+    var body: some View {
+        HStack(spacing: 0) {
+            List {
+                content
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        if height > 0 { rowHeight = height }
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+            }
+            .listStyle(.plain)
+            .environment(\.defaultMinListRowHeight, 1)
+            .scrollContentBackground(.hidden)
+            .scrollDisabled(true)
+            .frame(height: rowHeight)
+            .padding(.horizontal, -6)
+        }
+    }
+}
+
 @main
 struct PanelRevealTests {
     @MainActor static func main() {
@@ -9,10 +56,256 @@ struct PanelRevealTests {
         app.finishLaunching()
 
         testTimingCurve()
+        testPinGapPlans()
+        testLivePinGapAnimations()
         testTransitionInterpolationAndReversal()
         testLiveDisplayLinkAndWindowHeightSync()
         testLiveExpansionGroupHeightStability()
         print("All PanelReveal checks passed.")
+    }
+
+    private static func testPinGapPlans() {
+        let natural = ["a", "b", "c"]
+        func plan(
+            _ id: String,
+            pinned: [String],
+            unpinned: [String],
+            naturalOrder: [String] = natural
+        ) -> PanelPinGap? {
+            PanelPinGap.toggling(id, pinned: pinned, unpinned: unpinned, naturalOrder: naturalOrder)
+        }
+
+        // Scenario 1: all unpinned -> pin first row opens gap after it.
+        precondition(
+            plan("c", pinned: [], unpinned: ["c", "a", "b"], naturalOrder: ["c", "a", "b"])
+                == PanelPinGap(order: ["c", "a", "b"], boundary: 1, closing: false)
+        )
+        // Scenario 2: all pinned -> unpin last row opens gap before it (even if pin order differs from naturalOrder).
+        precondition(
+            plan("b", pinned: ["c", "a", "b"], unpinned: [], naturalOrder: ["a", "b", "c"])
+                == PanelPinGap(order: ["c", "a", "b"], boundary: 2, closing: false)
+        )
+        // Scenario 3a: single pinned row returns to natural first -> symmetric close.
+        precondition(
+            plan("a", pinned: ["a"], unpinned: ["b", "c"])
+                == PanelPinGap(order: ["a", "b", "c"], boundary: 1, closing: true)
+        )
+        // Scenario 3b: single pinned row moves back to middle -> reorder transition, not a gap close.
+        precondition(
+            plan("b", pinned: ["b"], unpinned: ["a", "c"]) == nil,
+            "unpinning a row that changes order must fall back to row transition"
+        )
+        // Scenario 4: last remaining unpinned row pinned -> symmetric close regardless of naturalOrder.
+        precondition(
+            plan("b", pinned: ["c", "a"], unpinned: ["b"], naturalOrder: ["a", "b", "c"])
+                == PanelPinGap(order: ["c", "a", "b"], boundary: 2, closing: true)
+        )
+        // Scenario 5: all unpinned -> pin non-first row changes order.
+        precondition(plan("b", pinned: [], unpinned: ["a", "b", "c"]) == nil)
+        // Scenario 6: all pinned -> unpin non-last row changes order.
+        precondition(plan("a", pinned: ["a", "b", "c"], unpinned: []) == nil)
+        // Scenario 7: already split -> stays split (even when order doesn't change).
+        precondition(plan("b", pinned: ["a"], unpinned: ["b", "c"]) == nil)
+        precondition(plan("b", pinned: ["a", "b"], unpinned: ["c"]) == nil)
+        // Scenario 8: single row or empty never splits or merges.
+        precondition(plan("a", pinned: [], unpinned: []) == nil)
+        precondition(plan("a", pinned: [], unpinned: ["a"]) == nil)
+        precondition(plan("a", pinned: ["a"], unpinned: []) == nil)
+        // Hidden items present in naturalOrder do not prevent a matching gap close.
+        precondition(
+            plan("a", pinned: ["a"], unpinned: ["b", "c"], naturalOrder: ["hidden1", "a", "hidden2", "b", "c"])
+                == PanelPinGap(order: ["a", "b", "c"], boundary: 1, closing: true)
+        )
+        // Missing from naturalOrder or unknown id safely returns nil.
+        precondition(plan("a", pinned: ["a"], unpinned: ["b", "c"], naturalOrder: ["b", "c"]) == nil)
+        precondition(plan("missing", pinned: [], unpinned: ["a", "b", "c"]) == nil)
+        print("PASS: PanelPinGap plans cover all split, merge, reorder, and edge cases")
+    }
+
+    @MainActor
+    private static func testLivePinGapAnimations() {
+        runLivePinGapSuite(wrapsRowsInSwipeList: false)
+        runLivePinGapSuite(wrapsRowsInSwipeList: true)
+        print("PASS: live PanelPinSections open, close, mid-flight reversal, and tail animations (plain + swipe List)")
+    }
+
+    @MainActor
+    private static func runLivePinGapSuite(wrapsRowsInSwipeList: Bool) {
+        struct Host: View {
+            let model: LivePinTestModel
+            let wrapsRowsInSwipeList: Bool
+            var body: some View {
+                Form {
+                    PanelPinSections(
+                        pinned: model.pinned,
+                        unpinned: model.unpinned,
+                        id: \.self,
+                        naturalOrder: LivePinTestModel.naturalOrder,
+                        showRows: true,
+                        togglePin: { model.toggle($0) }
+                    ) {
+                        Text("Output")
+                    } row: { item, _, onToggle in
+                        let _ = { model.triggers[item] = onToggle }()
+                        let base = Text(item)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: 28)
+                        if wrapsRowsInSwipeList {
+                            VStack(spacing: 0) {
+                                SwipeListRowWrapper(content: base)
+                            }
+                        } else {
+                            base
+                        }
+                    } placeholder: {
+                        EmptyView()
+                    } tail: {
+                        if model.hasTail {
+                            Text("Input Volume")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(height: 28)
+                        }
+                    }
+                }
+                .formStyle(.grouped)
+                .frame(width: 360, height: 340)
+            }
+        }
+
+        let tag = wrapsRowsInSwipeList ? "swipe" : "plain"
+        let model = LivePinTestModel()
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 400, width: 360, height: 340),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.isReleasedWhenClosed = false
+        let hosting = NSHostingView(rootView: Host(model: model, wrapsRowsInSwipeList: wrapsRowsInSwipeList))
+        hosting.frame = NSRect(x: 0, y: 0, width: 360, height: 340)
+        window.contentView = hosting
+        window.orderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        hosting.layoutSubtreeIfNeeded()
+
+        func documentHeight() -> CGFloat {
+            func find(_ view: NSView) -> CGFloat? {
+                if String(describing: type(of: view)).contains("DocumentView") { return view.frame.height }
+                for child in view.subviews { if let h = find(child) { return h } }
+                return nil
+            }
+            return find(hosting) ?? -1
+        }
+
+        func sampleTransition(_ trigger: () -> Void) -> [CGFloat] {
+            var samples: [CGFloat] = []
+            trigger()
+            hosting.layoutSubtreeIfNeeded()
+            samples.append(documentHeight())
+            for _ in 0..<12 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.024))
+                hosting.layoutSubtreeIfNeeded()
+                samples.append(documentHeight())
+            }
+            return samples
+        }
+
+        func assertNoTailSnap(_ samples: [CGFloat], target: CGFloat, label: String) {
+            // In the second half of the curve (after initial acceleration), consecutive
+            // 24 ms samples must not jump more than 2.5 pt (catches half-pull 4.5 pt snaps).
+            for (prev, next) in zip(samples.dropFirst(3), samples.dropFirst(4)) {
+                precondition(abs(next - prev) <= 2.5,
+                             "[\(tag)] \(label) snapped late (\(prev) -> \(next)): \(samples)")
+            }
+            precondition(abs(samples.last! - target) <= 0.5,
+                         "[\(tag)] \(label) did not settle at \(target): \(samples)")
+        }
+
+        // Scenario 1: all unpinned -> pin first (open gap +9 pt).
+        let baseHeight = documentHeight()
+        let openFirst = sampleTransition { model.triggers["Row A"]?() }
+        precondition(abs(openFirst.first! - baseHeight) <= 0.5, "[\(tag)] open-first frame 0 jumped: \(openFirst)")
+        precondition(openFirst.contains { $0 > baseHeight + 0.5 && $0 < baseHeight + 8.5 },
+                     "[\(tag)] open-first had no intermediate frames: \(openFirst)")
+        assertNoTailSnap(openFirst, target: baseHeight + 9, label: "open-first")
+
+        // Scenario 3: single pinned -> unpin first (close gap -9 pt).
+        let splitHeight = documentHeight()
+        let closeFirst = sampleTransition { model.triggers["Row A"]?() }
+        precondition(abs(closeFirst.first! - splitHeight) <= 0.5, "[\(tag)] close-first frame 0 jumped: \(closeFirst)")
+        precondition(closeFirst.contains { $0 > baseHeight + 0.5 && $0 < splitHeight - 0.5 },
+                     "[\(tag)] close-first had no intermediate frames: \(closeFirst)")
+        assertNoTailSnap(closeFirst, target: baseHeight, label: "close-first")
+
+        // Scenario 2: all pinned -> unpin last (open gap +9 pt).
+        model.pinned = ["Row A", "Row B", "Row C"]
+        model.unpinned = []
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        hosting.layoutSubtreeIfNeeded()
+        let allPinnedHeight = documentHeight()
+        let openLast = sampleTransition { model.triggers["Row C"]?() }
+        precondition(abs(openLast.first! - allPinnedHeight) <= 0.5, "[\(tag)] open-last frame 0 jumped: \(openLast)")
+        precondition(openLast.contains { $0 > allPinnedHeight + 0.5 && $0 < allPinnedHeight + 8.5 },
+                     "[\(tag)] open-last had no intermediate frames: \(openLast)")
+        assertNoTailSnap(openLast, target: allPinnedHeight + 9, label: "open-last")
+
+        // Scenario 4: last unpinned -> pin it (close gap -9 pt).
+        let splitLastHeight = documentHeight()
+        let closeLast = sampleTransition { model.triggers["Row C"]?() }
+        precondition(abs(closeLast.first! - splitLastHeight) <= 0.5, "[\(tag)] close-last frame 0 jumped: \(closeLast)")
+        precondition(closeLast.contains { $0 > allPinnedHeight + 0.5 && $0 < splitLastHeight - 0.5 },
+                     "[\(tag)] close-last had no intermediate frames: \(closeLast)")
+        assertNoTailSnap(closeLast, target: allPinnedHeight, label: "close-last")
+
+        // Mid-flight reversal: open -> reverse to close without snapping to full height.
+        model.pinned = []
+        model.unpinned = LivePinTestModel.naturalOrder
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+        hosting.layoutSubtreeIfNeeded()
+        model.triggers["Row A"]?()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.055))
+        hosting.layoutSubtreeIfNeeded()
+        let midOpenHeight = documentHeight()
+        precondition(midOpenHeight > baseHeight + 0.5 && midOpenHeight < baseHeight + 8.5,
+                     "[\(tag)] expected mid-flight open height, got \(midOpenHeight) vs base \(baseHeight)")
+        let reverseClose = sampleTransition { model.triggers["Row A"]?() }
+        precondition(abs(reverseClose.first! - midOpenHeight) <= 1.0,
+                     "[\(tag)] reverse-to-close snapped on reversal: mid=\(midOpenHeight) samples=\(reverseClose)")
+        assertNoTailSnap(reverseClose, target: baseHeight, label: "reverse-to-close")
+
+        // Mid-flight reversal: close -> reverse to open without snapping to joined height.
+        model.pinned = ["Row A"]
+        model.unpinned = ["Row B", "Row C"]
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+        hosting.layoutSubtreeIfNeeded()
+        model.triggers["Row A"]?()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.055))
+        hosting.layoutSubtreeIfNeeded()
+        let midCloseHeight = documentHeight()
+        precondition(midCloseHeight > baseHeight + 0.5 && midCloseHeight < splitHeight - 0.5,
+                     "[\(tag)] expected mid-flight close height, got \(midCloseHeight) vs split \(splitHeight)")
+        let reverseOpen = sampleTransition { model.triggers["Row A"]?() }
+        precondition(abs(reverseOpen.first! - midCloseHeight) <= 1.0,
+                     "[\(tag)] reverse-to-open snapped on reversal: mid=\(midCloseHeight) samples=\(reverseOpen)")
+        assertNoTailSnap(reverseOpen, target: splitHeight, label: "reverse-to-open")
+
+        // With tail row (like Input section): symmetric open and close preserve height delta.
+        model.pinned = []
+        model.unpinned = LivePinTestModel.naturalOrder
+        model.hasTail = true
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+        hosting.layoutSubtreeIfNeeded()
+        let tailBaseHeight = documentHeight()
+        let tailOpen = sampleTransition { model.triggers["Row A"]?() }
+        precondition(abs(tailOpen.first! - tailBaseHeight) <= 0.5, "[\(tag)] tail open frame 0 jumped: \(tailOpen)")
+        assertNoTailSnap(tailOpen, target: tailBaseHeight + 9, label: "tail-open")
+        let tailClose = sampleTransition { model.triggers["Row A"]?() }
+        precondition(abs(tailClose.first! - (tailBaseHeight + 9)) <= 0.5, "[\(tag)] tail close frame 0 jumped: \(tailClose)")
+        assertNoTailSnap(tailClose, target: tailBaseHeight, label: "tail-close")
+
+        window.close()
     }
 
     private static func testTimingCurve() {
