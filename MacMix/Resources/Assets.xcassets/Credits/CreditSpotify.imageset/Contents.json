@@ -1,0 +1,40 @@
+{
+  "images": [
+    {
+      "filename": "Spotify@1x.png",
+      "idiom": "mac",
+      "scale": "1x"
+    },
+    {
+      "filename": "Spotify@2x.png",
+      "idiom": "mac",
+      "scale": "2x"
+    },
+    {
+      "filename": "Spotify-Dark@1x.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "Spotify-Dark@2x.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

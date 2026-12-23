@@ -3035,6 +3035,7 @@ private struct ControlPanelAboutPage: View {
             }
 
             DiagnosticAboutSection()
+            AboutCredits()
         }
         .formStyle(.grouped)
         .frame(minWidth: ControlPanelLayout.detailMinWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

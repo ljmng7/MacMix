@@ -5426,6 +5426,124 @@
         }
       }
     },
+    "Contributors" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المساهمون"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitwirkende"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contributors"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colaboradores"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contributeurs"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "योगदानकर्ता"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontributor"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collaboratori"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貢献者"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기여자"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bijdragers"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Współtwórcy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colaboradores"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Участники проекта"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ผู้มีส่วนร่วม"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Katkıda bulunanlar"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Người đóng góp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "贡献者"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貢獻者"
+          }
+        }
+      }
+    },
     "Control Panel" : {
       "comment" : "Title for the main control panel window.",
       "localizations" : {
@@ -9736,6 +9854,478 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "平直（關閉）"
+          }
+        }
+      }
+    },
+    "About.Thanks.Rex" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أفضل تطبيق طرفية على Mac. دفعتني لمساته الذكية وتفاصيله الدقيقة إلى إعادة التفكير في بعض تفاصيل تصميماتي."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das beste Terminal für den Mac. Die vielen cleveren Ideen haben mich dazu gebracht, einige Details meiner eigenen Entwürfe zu überdenken."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The best terminal on the Mac. Its clever little touches made me rethink some details of my own designs."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El mejor terminal para Mac. Sus ingeniosos detalles me llevaron a replantearme algunos aspectos de mis propios diseños."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le meilleur terminal sur Mac. Ses petites trouvailles ingénieuses m’ont fait repenser certains détails de mes propres interfaces."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac का सबसे अच्छा टर्मिनल। इसकी छोटी-छोटी खूबियों और रचनात्मक सोच ने मुझे अपने डिज़ाइन की कुछ बारीकियों पर फिर से सोचने के लिए प्रेरित किया।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal terbaik di Mac. Berbagai sentuhan cerdasnya membuat saya memikirkan kembali beberapa detail desain saya sendiri."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il miglior terminale per Mac. Le sue tante piccole idee ingegnose mi hanno spinto a ripensare alcuni dettagli dei miei progetti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac で最高のターミナルです。随所に光る細やかな工夫に触れ、自分のデザインの細部を見直すきっかけになりました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 최고의 터미널입니다. 곳곳에 담긴 기발한 아이디어 덕분에 제 디자인의 세세한 부분도 다시 생각하게 되었습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De beste terminal voor de Mac. De vele slimme vondsten lieten me opnieuw nadenken over details in mijn eigen ontwerpen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Najlepszy terminal na Maca. Pomysłowe detale skłoniły mnie do ponownego przemyślenia niektórych szczegółów moich projektów."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O melhor terminal para Mac. Seus detalhes engenhosos me fizeram repensar alguns pontos dos meus próprios projetos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Лучший терминал для Mac. В нём столько изобретательных мелочей, что мне захотелось переосмыслить некоторые детали собственного дизайна."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เทอร์มินัลที่ดีที่สุดบน Mac เต็มไปด้วยรายละเอียดและลูกเล่นอันชาญฉลาดที่ทำให้ฉันกลับมาทบทวนรายละเอียดบางอย่างในงานออกแบบของตัวเอง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’teki en iyi terminal. İnce ayrıntıları ve zekice dokunuşları sayesinde kendi tasarımlarımdaki bazı detayları yeniden düşündüm."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ứng dụng đầu cuối tốt nhất trên Mac. Những chi tiết tinh tế và ý tưởng thông minh trong đó khiến tôi suy nghĩ lại về một số chi tiết trong thiết kế của mình."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 上最好的终端。充满细节与巧思，启发了我对一些设计细节的重新思考。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 上最好的終端機。處處充滿巧思，讓我重新思考了一些設計細節。"
+          }
+        }
+      }
+    },
+    "About.Thanks.Oskar" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يقدّم [Backdrop](https://cindori.com/backdrop) خلفيات متحركة رائعة لجهاز Mac. ومنه استلهمت تصميم شاشة الوصول إلى الميزات المدفوعة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) bringt wunderschöne animierte Hintergrundbilder auf den Mac. Es hat mich bei der Gestaltung der Paywall inspiriert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) brings beautiful live wallpapers to the Mac. It inspired the way I designed the paywall."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) trae al Mac preciosos fondos de pantalla animados. Me inspiró a la hora de diseñar la pantalla de acceso a las funciones de pago."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) offre au Mac de superbes fonds d’écran animés. Je m’en suis inspiré pour concevoir l’écran de déverrouillage des fonctions payantes."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) के खूबसूरत लाइव वॉलपेपर से Mac में जान आ जाती है। इससे मुझे पेवॉल के डिज़ाइन की प्रेरणा मिली।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) menghadirkan wallpaper animasi yang indah di Mac. Aplikasi ini menginspirasi saya saat merancang layar akses fitur berbayar."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) porta sul Mac splendidi sfondi animati. Mi ha ispirato nella progettazione della schermata di accesso alle funzioni a pagamento."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) は美しい動く壁紙で Mac を彩ります。ペイウォールのデザインは、このアプリから着想を得ました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop)은 Mac에 아름다운 움직이는 배경화면을 선사합니다. 유료 기능 안내 화면을 디자인할 때 이 앱에서 영감을 받았습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) brengt prachtige bewegende achtergronden naar de Mac. Het inspireerde me bij het ontwerpen van de betaalmuur."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) oferuje piękne animowane tapety na Maca. Ta aplikacja zainspirowała mnie przy projektowaniu ekranu dostępu do płatnych funkcji."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O [Backdrop](https://cindori.com/backdrop) traz lindos papéis de parede animados para o Mac. Ele me inspirou na criação da tela de acesso aos recursos pagos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) дарит Mac красивые живые обои. Это приложение вдохновило меня на дизайн экрана доступа к платным функциям."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) นำภาพพื้นหลังเคลื่อนไหวอันสวยงามมาสู่ Mac และเป็นแรงบันดาลใจให้ฉันออกแบบหน้าปลดล็อกฟีเจอร์แบบชำระเงิน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop), Mac’e birbirinden güzel hareketli duvar kâğıtları getiriyor. Ücretli özelliklere erişim ekranını tasarlarken bu uygulamadan ilham aldım."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) mang đến những hình nền động tuyệt đẹp cho Mac. Ứng dụng này đã truyền cảm hứng cho tôi khi thiết kế màn hình mở khóa các tính năng trả phí."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) 为 Mac 带来精美的动态壁纸，启发了我对付费墙的设计。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Backdrop](https://cindori.com/backdrop) 為 Mac 帶來精美的動態桌布，也啟發了我對付費牆的設計。"
+          }
+        }
+      }
+    },
+    "About.Thanks.Spotify" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا أستطيع العيش من دون الموسيقى. فقد أصبحت جزءًا من كل جانب من جوانب حياتي. ألهمني Spotify Wrapped 2026 لإعادة تصميم الهوية البصرية للعلامة التجارية."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne Musik kann ich nicht leben. Sie ist ein fester Bestandteil aller Bereiche meines Lebens. Spotify Wrapped 2026 hat mich dazu inspiriert, den visuellen Auftritt der Marke neu zu gestalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I can’t live without music. It’s woven into every part of my life. Spotify Wrapped 2026 inspired me to redesign the brand’s visual identity."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No puedo vivir sin música. Forma parte de todos los aspectos de mi vida. Spotify Wrapped 2026 me inspiró para rediseñar la identidad visual de la marca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je ne peux pas vivre sans musique. Elle fait partie de chaque aspect de ma vie. Spotify Wrapped 2026 m’a donné envie de repenser l’identité visuelle de la marque."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "संगीत के बिना मेरी ज़िंदगी अधूरी है। यह मेरे जीवन के हर पहलू में घुल चुका है। Spotify Wrapped 2026 ने मुझे ब्रांड की दृश्य पहचान को नए सिरे से डिज़ाइन करने की प्रेरणा दी।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saya tak bisa hidup tanpa musik. Musik sudah menyatu dengan setiap sisi kehidupan saya. Spotify Wrapped 2026 menginspirasi saya untuk merancang ulang identitas visual merek ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non posso vivere senza musica. Fa parte di ogni aspetto della mia vita. Spotify Wrapped 2026 mi ha ispirato a ridisegnare l’identità visiva del marchio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音楽なしでは生きていけません。音楽は私の暮らしの隅々にまで溶け込んでいます。Spotify Wrapped 2026 に触発され、ブランドのビジュアルを一新しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음악 없이는 살 수 없습니다. 음악은 이미 제 삶의 모든 순간에 스며들어 있습니다. Spotify Wrapped 2026에서 영감을 받아 브랜드의 시각적 정체성을 새롭게 디자인했습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ik kan niet zonder muziek. Muziek is verweven met elk aspect van mijn leven. Spotify Wrapped 2026 inspireerde me om de visuele identiteit van het merk te vernieuwen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie potrafię żyć bez muzyki. Przenika ona każdy aspekt mojego życia. Spotify Wrapped 2026 zainspirowało mnie do odświeżenia identyfikacji wizualnej marki."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não consigo viver sem música. Ela faz parte de todos os aspectos da minha vida. O Spotify Wrapped 2026 me inspirou a redesenhar a identidade visual da marca."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не могу жить без музыки. Она давно пронизывает всю мою жизнь. Spotify Wrapped 2026 вдохновил меня на обновление визуального стиля бренда."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ฉันอยู่ไม่ได้ถ้าขาดเสียงเพลง ดนตรีกลายเป็นส่วนหนึ่งของชีวิตฉันในทุกด้านมานานแล้ว Spotify Wrapped 2026 เป็นแรงบันดาลใจให้ฉันออกแบบอัตลักษณ์ทางภาพของแบรนด์ใหม่"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Müziksiz yaşayamam. Müzik çoktan hayatımın her alanına işledi. Spotify Wrapped 2026, markanın görsel kimliğini yeniden tasarlamam için bana ilham verdi."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tôi không thể sống thiếu âm nhạc. Âm nhạc từ lâu đã hòa vào mọi mặt trong cuộc sống của tôi. Spotify Wrapped 2026 đã truyền cảm hứng cho tôi thiết kế lại bộ nhận diện hình ảnh của thương hiệu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有音乐就无法生活，音乐早已融入我生活的方方面面。Spotify Wrapped 2026 启发了我对品牌视觉的重新设计。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我無法想像沒有音樂的生活。音樂早已融入我生活的各個角落。Spotify Wrapped 2026 啟發了我重新設計品牌的視覺形象。"
+          }
+        }
+      }
+    },
+    "About.Thanks.Henrik" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مصمم استثنائي ومعلّم نبيل وصديق متواضع. أراني كم يمكن للبرامج أن تكون ممتعة وغنية بالتفاصيل. تطبيقات [Alcove](https://tryalcove.com) و[Klack](https://tryklack.com) و[Canapé](https://trycanape.com) جواهر لا ينبغي أن تفوت أي مستخدم لجهاز Mac."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein herausragender Designer, ein großherziger Lehrer und ein bescheidener Freund. Er hat mir gezeigt, wie viel Spaß Software machen kann und wie viel Liebe zum Detail in ihr stecken kann. [Alcove](https://tryalcove.com), [Klack](https://tryklack.com) und [Canapé](https://trycanape.com) sind Perlen, die auf keinem Mac fehlen sollten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An exceptional designer, a generous teacher, and a humble friend. He showed me how much fun software can be and how much detail it can hold. [Alcove](https://tryalcove.com), [Klack](https://tryklack.com), and [Canapé](https://trycanape.com) are gems no Mac user should miss."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un diseñador excepcional, un maestro generoso y un amigo humilde. Me enseñó que el software puede ser muy divertido y estar lleno de detalles. [Alcove](https://tryalcove.com), [Klack](https://tryklack.com) y [Canapé](https://trycanape.com) son joyas imprescindibles en el Mac."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un designer exceptionnel, un professeur généreux et un ami humble. Il m’a montré à quel point un logiciel pouvait être ludique et riche en détails. [Alcove](https://tryalcove.com), [Klack](https://tryklack.com) et [Canapé](https://trycanape.com) sont des pépites incontournables sur Mac."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "एक बेहतरीन डिज़ाइनर, एक उदार शिक्षक और एक विनम्र दोस्त। उन्होंने मुझे दिखाया कि सॉफ़्टवेयर कितना मज़ेदार हो सकता है और उसमें कितनी बारीकियाँ हो सकती हैं। Mac पर [Alcove](https://tryalcove.com), [Klack](https://tryklack.com) और [Canapé](https://trycanape.com) ज़रूर आज़माएँ।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desainer luar biasa, guru yang berhati mulia, dan teman yang rendah hati. Ia menunjukkan betapa menyenangkan dan kayanya detail sebuah perangkat lunak. [Alcove](https://tryalcove.com), [Klack](https://tryklack.com), dan [Canapé](https://trycanape.com) adalah karya istimewa yang wajib dicoba di Mac."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un designer straordinario, un maestro generoso e un amico umile. Mi ha mostrato quanto un software possa essere divertente e ricco di dettagli. [Alcove](https://tryalcove.com), [Klack](https://tryklack.com) e [Canapé](https://trycanape.com) sono gioielli da non perdere su Mac."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "優れたデザイナーであり、尊敬する先生であり、謙虚な友人です。ソフトウェアはこんなにも楽しく、細部までこだわれるものなのだと教えてくれました。[Alcove](https://tryalcove.com)、[Klack](https://tryklack.com)、[Canapé](https://trycanape.com) はどれも Mac でぜひ使ってほしい逸品です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "뛰어난 디자이너이자 존경하는 스승이며 겸손한 친구입니다. 소프트웨어가 이토록 재미있고 섬세할 수 있다는 걸 알려 주었습니다. [Alcove](https://tryalcove.com), [Klack](https://tryklack.com), [Canapé](https://trycanape.com)는 Mac에서 놓치기 아까운 명작입니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een uitzonderlijke ontwerper, een gulle leermeester en een bescheiden vriend. Hij liet me zien hoe leuk software kan zijn en hoeveel oog voor detail erin kan zitten. [Alcove](https://tryalcove.com), [Klack](https://tryklack.com) en [Canapé](https://trycanape.com) zijn pareltjes die je op de Mac niet mag missen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybitny projektant, szlachetny nauczyciel i skromny przyjaciel. Pokazał mi, ile radości może dawać oprogramowanie i jak wiele detali może w sobie kryć. [Alcove](https://tryalcove.com), [Klack](https://tryklack.com) i [Canapé](https://trycanape.com) to perełki, których nie można przegapić na Macu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um designer excepcional, um professor generoso e um amigo humilde. Ele me mostrou como um software pode ser divertido e rico em detalhes. [Alcove](https://tryalcove.com), [Klack](https://tryklack.com) e [Canapé](https://trycanape.com) são joias imperdíveis no Mac."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выдающийся дизайнер, благородный учитель и скромный друг. Он показал мне, насколько увлекательными и богатыми деталями могут быть программы. [Alcove](https://tryalcove.com), [Klack](https://tryklack.com) и [Canapé](https://trycanape.com) — настоящие жемчужины, которые стоит попробовать на Mac."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "นักออกแบบที่ยอดเยี่ยม ครูผู้มีน้ำใจ และเพื่อนผู้ถ่อมตัว เขาทำให้ฉันเห็นว่าซอฟต์แวร์สนุกและเปี่ยมด้วยรายละเอียดได้มากเพียงใด [Alcove](https://tryalcove.com), [Klack](https://tryklack.com) และ [Canapé](https://trycanape.com) เป็นผลงานชั้นเยี่ยมบน Mac ที่ไม่ควรพลาด"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Olağanüstü bir tasarımcı, gönlü yüce bir öğretmen ve alçakgönüllü bir dost. Yazılımın ne kadar eğlenceli ve ayrıntılarla dolu olabileceğini bana o gösterdi. [Alcove](https://tryalcove.com), [Klack](https://tryklack.com) ve [Canapé](https://trycanape.com), Mac’te kaçırılmaması gereken birer mücevher."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Một nhà thiết kế xuất sắc, một người thầy cao quý và một người bạn khiêm nhường. Anh cho tôi thấy phần mềm có thể thú vị và giàu chi tiết đến thế nào. [Alcove](https://tryalcove.com), [Klack](https://tryklack.com) và [Canapé](https://trycanape.com) là những viên ngọc không thể bỏ qua trên Mac."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一位杰出的设计师、高尚的老师与谦逊的朋友。他让我认识到软件可以如此有趣、细节丰富。[Alcove](https://tryalcove.com)、[Klack](https://tryklack.com)、[Canapé](https://trycanape.com) 都是 Mac 上不可错过的精品。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一位傑出的設計師、高尚的老師與謙遜的朋友。他讓我見識到軟體可以如此有趣、細節如此豐富。[Alcove](https://tryalcove.com)、[Klack](https://tryklack.com)、[Canapé](https://trycanape.com) 都是 Mac 上不可錯過的精品。"
           }
         }
       }
@@ -28992,6 +29582,124 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "空間化立體聲"
+          }
+        }
+      }
+    },
+    "Special Thanks" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "شكر خاص"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Besonderer Dank"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Special Thanks"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agradecimientos especiales"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remerciements particuliers"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "विशेष धन्यवाद"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terima kasih khusus"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ringraziamenti speciali"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スペシャルサンクス"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "특별히 감사드리는 분들"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speciale dank"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Specjalne podziękowania"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agradecimentos especiais"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Особая благодарность"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ขอขอบคุณเป็นพิเศษ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özel teşekkürler"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lời cảm ơn đặc biệt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "特别感谢"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "特別感謝"
           }
         }
       }
