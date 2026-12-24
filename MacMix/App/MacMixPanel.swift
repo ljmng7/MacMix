@@ -819,7 +819,7 @@ private struct ControlPanelSearchResults: View {
             ]),
             (.personalization, "Personalization", [
                 "Appearance", "Theme Color", "Now Playing",
-                "Show Now Playing Media in Menu Bar", "Show Now Playing Media on Lock Screen"
+                "Show at Top of Menu Bar Panel", "Show on Lock Screen"
             ]),
             (.settings, "Settings", [
                 "General", "Open at Login", "Show in Menu Bar",
@@ -2467,20 +2467,28 @@ private struct ControlPanelPersonalizationPage: View {
             Section {
                 Toggle(isOn: $showsNowPlayingInPanel) {
                     Text(
-                        "Show Now Playing Media in Menu Bar",
-                        comment: "Settings toggle that controls whether current media sessions appear in the menu bar menu."
+                        "Show at Top of Menu Bar Panel",
+                        comment: "Settings toggle that controls whether current media sessions appear at the top of the menu bar panel."
                     )
                 }
                 .toggleStyle(.switch)
+                .disabled(!hasStudioAccess)
 
                 LockScreenNowPlayingSettingsToggle()
+                    .disabled(!hasStudioAccess)
                 #if DEBUG
                 LockScreenNowPlayingPreviewPicker()
+                    .disabled(!hasStudioAccess)
                 #endif
             } header: {
-                Text("Now Playing")
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Now Playing")
+                    LockScreenNowPlayingInteractivePreview()
+                        // Grouped form headers inset content 10 pt beyond the 20 pt card margin.
+                        .padding(.horizontal, -10)
+                }
+                .padding(.bottom, 6)
             }
-            .disabled(!hasStudioAccess)
         }
         .formStyle(.grouped)
         .frame(
@@ -2624,7 +2632,7 @@ private struct LockScreenNowPlayingSettingsToggle: View {
     var body: some View {
         Toggle(isOn: $isEnabled) {
             Text(
-                "Show Now Playing Media on Lock Screen",
+                "Show on Lock Screen",
                 comment: "Settings toggle that controls whether a Now Playing card with media controls appears on the lock screen."
             )
         }

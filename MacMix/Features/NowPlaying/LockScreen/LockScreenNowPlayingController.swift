@@ -418,7 +418,7 @@ final class LockScreenNowPlayingController {
         return container
     }
 
-    private static var usesGlass: Bool {
+    static var usesGlass: Bool {
         if #available(macOS 26.0, *), !forcesLegacyStyle {
             return true
         }

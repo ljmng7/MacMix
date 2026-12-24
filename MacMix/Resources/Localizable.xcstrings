@@ -27640,6 +27640,125 @@
         }
       }
     },
+    "Show at Top of Menu Bar Panel" : {
+      "comment" : "Settings toggle that controls whether current media sessions appear at the top of the menu bar panel.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إظهار أعلى لوحة شريط القوائم"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oben im Menüleistenpanel anzeigen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show at Top of Menu Bar Panel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar arriba del panel de la barra de menús"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher en haut du panneau de la barre des menus"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "मेनू बार पैनल के शीर्ष पर दिखाएँ"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tampilkan di Atas Panel Bar Menu"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra in cima al pannello della barra dei menu"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メニューバーパネルの上部に表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메뉴 막대 패널 상단에 표시"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bovenaan menubalkpaneel tonen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż u góry panelu paska menu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar no topo do painel da barra de menus"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывать вверху панели строки меню"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "แสดงที่ด้านบนของแผงแถบเมนู"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menü Çubuğu Panelinin Üstünde Göster"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiển thị ở đầu bảng thanh menu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在菜单栏面板顶部显示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在選單列面板頂部顯示"
+          }
+        }
+      }
+    },
     "Show at Top of Panel" : {
       "localizations" : {
         "ar" : {
@@ -28443,230 +28562,121 @@
         }
       }
     },
-    "Show Now Playing Media in Menu Bar" : {
-      "comment" : "Settings toggle that controls whether current media sessions appear in the menu bar menu.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إظهار الوسائط قيد التشغيل في شريط القوائم"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aktuell wiedergegebene Medien in der Menüleiste anzeigen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostrar contenido en reproducción en la barra de menús"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Afficher le média en cours de lecture dans la barre des menus"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "मेनू बार में अभी चल रहा मीडिया दिखाएँ"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tampilkan media yang sedang diputar di bar menu"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostra i contenuti in riproduzione nella barra dei menu"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再生中のメディアをメニューバーに表示"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "메뉴 막대에 현재 재생 중인 미디어 표시"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toon nu afgespeelde media in de menubalk"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pokazuj odtwarzane multimedia na pasku menu"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostrar mídia em reprodução na barra de menus"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Показывать воспроизводимые медиа в строке меню"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "แสดงสื่อที่กำลังเล่นในแถบเมนู"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Şu an çalınan medyayı menü çubuğunda göster"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hiển thị nội dung đang phát trên thanh menu"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在菜单栏中显示正在播放的媒体"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在選單列中顯示正在播放的媒體"
-          }
-        }
-      }
-    },
-    "Show Now Playing Media on Lock Screen" : {
+    "Show on Lock Screen" : {
       "comment" : "Settings toggle that controls whether a Now Playing card with media controls appears on the lock screen.",
-      "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "إظهار الوسائط قيد التشغيل على شاشة القفل"
+            "value" : "إظهار على شاشة القفل"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aktuell wiedergegebene Medien auf dem Sperrbildschirm anzeigen"
+            "value" : "Auf dem Sperrbildschirm anzeigen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show on Lock Screen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar contenido en reproducción en la pantalla de bloqueo"
+            "value" : "Mostrar en la pantalla de bloqueo"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Afficher le média en cours de lecture sur l’écran verrouillé"
+            "value" : "Afficher sur l’écran verrouillé"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "लॉक स्क्रीन पर अभी चल रहा मीडिया दिखाएँ"
+            "value" : "लॉक स्क्रीन पर दिखाएँ"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tampilkan media yang sedang diputar di layar kunci"
+            "value" : "Tampilkan di Layar Kunci"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra i contenuti in riproduzione nella schermata di blocco"
+            "value" : "Mostra sulla schermata di blocco"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "再生中のメディアをロック画面に表示"
+            "value" : "ロック画面に表示"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "잠금 화면에 현재 재생 중인 미디어 표시"
+            "value" : "잠금 화면에 표시"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toon media die nu worden afgespeeld op het toegangsscherm"
+            "value" : "Op toegangsscherm tonen"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pokazuj odtwarzane multimedia na ekranie blokady"
+            "value" : "Pokaż na ekranie blokady"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar mídia em reprodução na tela de bloqueio"
+            "value" : "Mostrar na Tela Bloqueada"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Показывать воспроизводимое на экране блокировки"
+            "value" : "Показывать на экране блокировки"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "แสดงสื่อที่กำลังเล่นบนหน้าจอล็อก"
+            "value" : "แสดงบนหน้าจอล็อก"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Şu an çalan medyayı kilit ekranında göster"
+            "value" : "Kilit Ekranında Göster"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hiển thị nội dung đang phát trên màn hình khóa"
+            "value" : "Hiển thị trên màn hình khóa"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在锁屏界面中显示正在播放的媒体"
+            "value" : "在锁屏界面上显示"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在鎖定畫面中顯示正在播放的媒體"
+            "value" : "在鎖定畫面上顯示"
           }
         }
       }
