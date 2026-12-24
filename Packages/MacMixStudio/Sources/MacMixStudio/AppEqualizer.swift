@@ -109,7 +109,7 @@ public final class AppEqualizerStore {
     public var isFeatureActive: Bool { hasAccess && isEnabled }
     private static let enabledKey = "MacMix.CustomEqualizer.Enabled"
     private static let savedBoostKey = "MacMix.CustomEqualizer.PreviousBoost"
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private var terminationObserver: NSObjectProtocol?
     @ObservationIgnored private var entries: [String: EqualizerConfigurationEntry] = [:]
     @ObservationIgnored private var saveTimer: Timer?
@@ -117,6 +117,14 @@ public final class AppEqualizerStore {
     @ObservationIgnored private var presetsDirty = false
     private static let settingsKey = "MacMix.AppEqualizer.Configurations.v1"
     private static let presetsKey = "MacMix.AppEqualizer.Presets.v1"
+    /// An isolated editor with no persisted settings or audio target.
+    public init(transientConfiguration configuration: EqualizerConfiguration, for bundleID: String) {
+        defaults = nil
+        configurations = [bundleID: configuration]
+        presets = []
+        isEnabled = true
+    }
+
     public init(defaults: UserDefaults = .standard, boostPreferenceKey: String = "MacMix.Enables200PercentVolume") {
         self.defaults = defaults
         // Custom EQ used to turn off 200% volume and stash the previous choice.
@@ -153,7 +161,7 @@ public final class AppEqualizerStore {
     public func setFeatureEnabled(_ enabled: Bool) {
         guard !enabled || hasAccess else { return }
         isEnabled = enabled
-        defaults.set(enabled, forKey: Self.enabledKey)
+        defaults?.set(enabled, forKey: Self.enabledKey)
     }
 
     private func entry(for bundleID: String) -> EqualizerConfigurationEntry {
@@ -178,6 +186,7 @@ public final class AppEqualizerStore {
             if entry.isEnabled != normalized.isEnabled { entry.isEnabled = normalized.isEnabled }
             entry.value = normalized
         }
+        guard defaults != nil else { return }
         configurationsDirty = true
         // Reuse one debounce timer rather than creating/canceling a Task per event.
         if let saveTimer { saveTimer.fireDate = Date().addingTimeInterval(0.25) }
@@ -190,6 +199,7 @@ public final class AppEqualizerStore {
         }
     }
     public func flush() {
+        guard let defaults else { return }
         saveTimer?.invalidate()
         saveTimer = nil
         if configurationsDirty, let data = try? JSONEncoder().encode(configurations) {

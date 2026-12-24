@@ -139,7 +139,7 @@ final class AutoDuckingStore {
     @ObservationIgnored private var lastTriggerAt: TimeInterval?
     @ObservationIgnored private var lastTriggerAppIDs: Set<String> = []
     @ObservationIgnored private var rampTask: Task<Void, Never>?
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let defaults: UserDefaults?
 
     // A call app reconnecting must not let other apps jump up between attempts.
     private static let microphoneReleaseDelay: TimeInterval = 1
@@ -156,6 +156,20 @@ final class AutoDuckingStore {
         static let triggerApps = "MacMix.AutoDucking.AppTrigger.Apps"
         static let volume = "MacMix.AutoDucking.Volume"
         static let ignoredApps = "MacMix.AutoDucking.IgnoredApps"
+    }
+
+    init(
+        transientTriggerApps: [AutoDuckingApp] = [],
+        transientIgnoredApps: [AutoDuckingApp],
+        isMicrophoneTriggerEnabled: Bool = true,
+        isAppTriggerEnabled: Bool = false
+    ) {
+        defaults = nil
+        self.isMicrophoneTriggerEnabled = isMicrophoneTriggerEnabled
+        self.isAppTriggerEnabled = isAppTriggerEnabled
+        triggerApps = transientTriggerApps
+        volume = Self.defaultVolume
+        ignoredApps = transientIgnoredApps
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -303,6 +317,7 @@ final class AutoDuckingStore {
     }
 
     private func persist() {
+        guard let defaults else { return }
         defaults.set(isMicrophoneTriggerEnabled, forKey: Key.microphoneEnabled)
         defaults.set(isAppTriggerEnabled, forKey: Key.appTriggerEnabled)
         defaults.set(try? JSONEncoder().encode(triggerApps), forKey: Key.triggerApps)

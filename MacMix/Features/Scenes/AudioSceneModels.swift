@@ -107,25 +107,36 @@ struct AudioScenePreset: Codable, Identifiable, Equatable {
 @MainActor @Observable
 final class AudioSceneStore {
     static let limit = 9
-    var launchesMixedApps: Bool { didSet { defaults.set(launchesMixedApps, forKey: "MacMix.AudioScenes.LaunchesMixedApps") } }
-    var showsInPanel: Bool { didSet { defaults.set(showsInPanel, forKey: "MacMix.AudioScenes.ShowsInPanel") } }
-    var showsMenuBarScene: Bool { didSet { defaults.set(showsMenuBarScene, forKey: "MacMix.AudioScenes.ShowsMenuBarScene") } }
-    var shortcutModifiers: Int { didSet { defaults.set(shortcutModifiers, forKey: "MacMix.AudioScenes.ShortcutModifiers") } }
+    var launchesMixedApps: Bool { didSet { defaults?.set(launchesMixedApps, forKey: "MacMix.AudioScenes.LaunchesMixedApps") } }
+    var showsInPanel: Bool { didSet { defaults?.set(showsInPanel, forKey: "MacMix.AudioScenes.ShowsInPanel") } }
+    var showsMenuBarScene: Bool { didSet { defaults?.set(showsMenuBarScene, forKey: "MacMix.AudioScenes.ShowsMenuBarScene") } }
+    var shortcutModifiers: Int { didSet { defaults?.set(shortcutModifiers, forKey: "MacMix.AudioScenes.ShortcutModifiers") } }
     var presets: [AudioScenePreset] { didSet { persist() } }
     // Selection is the requested route. Only a successful switch changes the active tint.
     var appliedID: UUID?
     var selection: UUID? {
         didSet {
-            defaults.set(selection?.uuidString ?? Self.defaultSelection, forKey: Self.selectionKey)
+            defaults?.set(selection?.uuidString ?? Self.defaultSelection, forKey: Self.selectionKey)
         }
     }
     @ObservationIgnored private var defersAudioPersistence = false
     @ObservationIgnored private var persistenceTimer: Timer?
     @ObservationIgnored private var terminationObserver: NSObjectProtocol?
-    private let defaults: UserDefaults
+    private let defaults: UserDefaults?
     private static let key = "MacMix.AudioScenes.v1"
     private static let selectionKey = "MacMix.AudioScenes.Selection"
     private static let defaultSelection = "default"
+
+    init(transientPresets: [AudioScenePreset]) {
+        defaults = nil
+        launchesMixedApps = false
+        showsInPanel = true
+        showsMenuBarScene = false
+        shortcutModifiers = 0
+        presets = transientPresets
+        selection = transientPresets.first?.id
+        appliedID = selection
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -203,11 +214,11 @@ final class AudioSceneStore {
     }
 
     private func persist() {
-        guard !defersAudioPersistence else { return }
+        guard defaults != nil, !defersAudioPersistence else { return }
         persistenceTimer?.invalidate()
         persistenceTimer = nil
         guard let data = try? JSONEncoder().encode(presets) else { return }
-        defaults.set(data, forKey: Self.key)
+        defaults?.set(data, forKey: Self.key)
     }
 }
 

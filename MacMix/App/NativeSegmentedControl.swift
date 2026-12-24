@@ -66,7 +66,31 @@ struct NativeSegmentedControl: NSViewRepresentable {
         control.isEnabled = isEnabled
         control.setAccessibilityLabel(accessibilityTitle)
         if control.selectedSegment != selectedIndex {
-            control.selectedSegment = selectedIndex
+            if #available(macOS 26.0, *),
+               AppAppearanceFeatures.usesLiquidGlass,
+               context.transaction.animation != nil,
+               control.window != nil,
+               control.selectedSegment >= 0 {
+                let targetIndex = selectedIndex
+                coordinator.pendingAnimatedSelection = targetIndex
+                DispatchQueue.main.async { [weak control, weak coordinator] in
+                    guard let control, let coordinator,
+                          coordinator.pendingAnimatedSelection == targetIndex,
+                          control.selectedSegment != targetIndex else { return }
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(false)
+                    NSAnimationContext.runAnimationGroup { animContext in
+                        animContext.allowsImplicitAnimation = true
+                        animContext.duration = 0.28
+                        control.selectedSegment = targetIndex
+                        control.layoutSubtreeIfNeeded()
+                    }
+                    CATransaction.commit()
+                }
+            } else {
+                coordinator.pendingAnimatedSelection = nil
+                control.selectedSegment = selectedIndex
+            }
         }
     }
 
@@ -100,6 +124,7 @@ struct NativeSegmentedControl: NSViewRepresentable {
         weak var control: NSSegmentedControl?
         var selectedIndex: Binding<Int>
         var segments: [Segment] = []
+        var pendingAnimatedSelection: Int?
 
         init(selectedIndex: Binding<Int>) {
             self.selectedIndex = selectedIndex
@@ -107,6 +132,7 @@ struct NativeSegmentedControl: NSViewRepresentable {
 
         @objc
         func selectionChanged(_ sender: NSSegmentedControl) {
+            pendingAnimatedSelection = nil
             let index = sender.selectedSegment
             guard segments.indices.contains(index), selectedIndex.wrappedValue != index else { return }
             selectedIndex.wrappedValue = index

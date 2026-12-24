@@ -1359,7 +1359,7 @@ private struct ControlPanelPanelPage: View {
         .navigationTitle("Panel")
         .toolbar {
             ToolbarItem(id: "notification-sound", placement: .primaryAction) {
-                NotificationSoundMuteButton(controller: audioModel.notificationSound, inToolbar: true)
+                NotificationSoundMuteButton(isMuted: audioModel.notificationSound.isMuted, toggleMute: audioModel.notificationSound.toggleMute, inToolbar: true)
             }
         }
     }
@@ -2411,9 +2411,21 @@ private struct BlacklistRowSelectionTap: ViewModifier {
     }
 }
 
+private struct CompactSettingsLayoutKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var usesCompactSettingsLayout: Bool {
+        get { self[CompactSettingsLayoutKey.self] }
+        set { self[CompactSettingsLayoutKey.self] = newValue }
+    }
+}
+
 struct ControlPanelVolumeRow<Control: View>: View {
     let title: LocalizedStringKey
     private let control: Control
+    @Environment(\.usesCompactSettingsLayout) private var compactSettings
 
     init(title: LocalizedStringKey, @ViewBuilder control: () -> Control) {
         self.title = title
@@ -2421,11 +2433,11 @@ struct ControlPanelVolumeRow<Control: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: compactSettings ? 12 : 16) {
             Text(title)
                 .font(.body)
                 .lineLimit(1)
-                .frame(width: 105, alignment: .leading)
+                .frame(width: compactSettings ? 72 : 105, alignment: .leading)
 
             control
                 .labelsHidden()
@@ -3268,7 +3280,7 @@ private struct SystemVolumeSection: View {
                     Text("System Volume")
                         .font(.headline.weight(.semibold))
                     Spacer()
-                    NotificationSoundMuteButton(controller: audioModel.notificationSound)
+                    NotificationSoundMuteButton(isMuted: audioModel.notificationSound.isMuted, toggleMute: audioModel.notificationSound.toggleMute)
                 }
             case let .deviceName(name):
                 Text(name)
@@ -3286,33 +3298,34 @@ private struct SystemVolumeSection: View {
 
 /// Mutes and unmutes notification sounds; the bell swings like the iOS silent mode
 /// toggle's.
-private struct NotificationSoundMuteButton: View {
-    let controller: NotificationSoundController
+struct NotificationSoundMuteButton: View {
+    let isMuted: Bool
+    let toggleMute: () -> Void
     /// The toolbar draws its own button around the bell.
     var inToolbar = false
 
     var body: some View {
-        let label = controller.isMuted
+        let label = isMuted
             ? String(localized: "Unmute Notification Sounds")
             : String(localized: "Mute Notification Sounds")
         // While ringing, the colours of what it replaced: the panel's secondary
         // symbols, the toolbar's quit button.
-        let bell = BellGlyph(isSilent: controller.isMuted, glyphHeight: inToolbar ? 16 : 15)
+        let bell = BellGlyph(isSilent: isMuted, glyphHeight: inToolbar ? 16 : 15)
             .foregroundStyle(inToolbar ? .primary : .secondary)
         if inToolbar {
             // A label, so the toolbar has the text for its overflow menu,
             // customisation and icon-and-text display.
             // Named for the current state, like iOS Control Center's toggle.
-            Button(action: controller.toggleMute) {
+            Button(action: toggleMute) {
                 Label {
-                    Text(controller.isMuted ? "Silent" : "Ring")
+                    Text(isMuted ? "Silent" : "Ring")
                 } icon: {
                     bell.frame(width: 24, height: 24)
                 }
             }
             .help(label)
         } else {
-            Button(action: controller.toggleMute) {
+            Button(action: toggleMute) {
                 bell
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
@@ -3375,7 +3388,7 @@ private struct InputSection: View {
     }
 }
 
-private struct SystemVolumeControl: View {
+struct SystemVolumeControl: View {
     let state: OutputAudioState
     var expandsToFill = false
     let onVolumeChange: (Double) -> Void
@@ -3952,6 +3965,31 @@ private struct AudioDeviceRow: View {
     }
 
     var body: some View {
+        AudioDeviceRowContent(
+            device: device, battery: battery, accessoryControls: accessoryControls,
+            reservesAccessoryControlSpace: reservesAccessoryControlSpace,
+            accessoryControlsPresentation: accessoryControlsPresentation,
+            onSelect: onSelect, onSetListeningMode: onSetListeningMode,
+            onSetSpatialAudioMode: onSetSpatialAudioMode,
+            showsAccessoryDetails: showsAccessoryDetails,
+            isAccessoryControlsExpanded: $isAccessoryControlsExpanded
+        )
+    }
+}
+
+struct AudioDeviceRowContent: View {
+    let device: AudioDevice
+    let battery: AudioDeviceBattery?
+    let accessoryControls: AudioAccessoryControlState?
+    let reservesAccessoryControlSpace: Bool
+    var accessoryControlsPresentation: AudioAccessoryControlsPresentation = .plain
+    let onSelect: (AudioDevice) -> Void
+    var onSetListeningMode: ((ListeningMode, AudioDevice) -> Void)? = nil
+    var onSetSpatialAudioMode: ((SpatialAudioMode, AudioDevice) -> Void)? = nil
+    let showsAccessoryDetails: Bool
+    @Binding var isAccessoryControlsExpanded: Bool
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Button {
@@ -4424,6 +4462,7 @@ struct AppVolumeControls: View {
     @State private var restoreAnimationTrigger = 0
     @ThemeAccentStorage private var accentColor
     @Environment(\.hasStudioAccess) private var hasStudioAccess
+    @Environment(\.usesCompactSettingsLayout) private var compactSettings
 
     private var sliderTint: Color {
         if isMuted {
@@ -4503,9 +4542,9 @@ struct AppVolumeControls: View {
                 .font(.body.weight(.medium))
                 .lineLimit(1)
                 .frame(
-                    minWidth: layout == .controlPanel ? 90 : 60,
-                    idealWidth: layout == .controlPanel ? 110 : 60,
-                    maxWidth: layout == .controlPanel ? 130 : 60,
+                    minWidth: layout == .controlPanel ? (compactSettings ? 62 : 90) : 60,
+                    idealWidth: layout == .controlPanel ? (compactSettings ? 72 : 110) : 60,
+                    maxWidth: layout == .controlPanel ? (compactSettings ? 82 : 130) : 60,
                     alignment: .leading
                 )
 
@@ -4592,6 +4631,7 @@ struct AppMixVolumeSlider: View {
     var restoreAnimationTrigger = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.usesCompactSettingsLayout) private var compactSettings
     @State private var isAnimatingRestore = false
     @State private var restoreFrom: Double = 1
     @State private var restoreTo: Double = 1
@@ -4638,7 +4678,7 @@ struct AppMixVolumeSlider: View {
                 tint: resolvedTint(boostWeight: animatedBoostWeight)
             )
         }
-        .frame(minWidth: layout == .controlPanel ? ControlPanelLayout.mixSliderMinimumWidth : nil)
+        .frame(minWidth: layout == .controlPanel ? (compactSettings ? 120 : ControlPanelLayout.mixSliderMinimumWidth) : nil)
         .onChange(of: SyncState(value: value, restoreTrigger: restoreAnimationTrigger, hasBoostTint: boostTint != nil)) { old, new in
             let targetBoostWeight: Double = new.hasBoostTint && new.value > 1.005 ? 1 : 0
             if new.restoreTrigger != old.restoreTrigger {

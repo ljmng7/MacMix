@@ -15,7 +15,7 @@ struct SceneCreationSheet: View {
     @State var scene: AudioScenePreset
     let defaultName: String
     let color: Color
-    let audio: AudioModel
+    let audio: any SceneAudioSource
     let sceneIndex: Int
     let onComplete: (AudioScenePreset) -> Void
 

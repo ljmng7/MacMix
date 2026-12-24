@@ -46,7 +46,7 @@ struct AppEqualizerRow: View {
             PanelReveal(isExpanded: (showsEqualizer || showsOutput) && expanded, spacing: 10) {
                 VStack(alignment: .leading, spacing: 8) {
                     if showsEqualizer {
-                        AppEqualizerPanel(app: app, store: audioModel.equalizerStore,
+                        AppEqualizerPanel(bundleID: app.bundleID, targetID: app.id, store: audioModel.equalizerStore,
                                           isExpanded: sectionsCollapse ? $eqSectionExpanded : nil,
                                           usesPresetPopovers: layout == .compact) {
                             audioModel.setEqualizer($0, for: app)
@@ -88,12 +88,14 @@ private struct EqualizerEditorLayout: Layout {
     }
 }
 
-private struct AppEqualizerPanel: View {
-    let app: AudioAppState
+struct AppEqualizerPanel: View {
+    let bundleID: String
+    let targetID: String?
     let store: AppEqualizerStore
     /// `nil` when EQ is the only section, which then stays open.
     let isExpanded: Binding<Bool>?
     var usesPresetPopovers = false
+    var simulatesSpectrum = false
     let onChange: (EqualizerConfiguration) -> Void
     @State private var showsSave = false
     @State private var showsDelete = false
@@ -105,7 +107,7 @@ private struct AppEqualizerPanel: View {
         var id: String { rawValue }
     }
     private var configuration: EqualizerConfiguration {
-        let stored = store.configuration(for: app.bundleID)
+        let stored = store.configuration(for: bundleID)
         guard stored.isEnabled else {
             var flat = EqualizerConfiguration()
             flat.usesSimpleControls = stored.usesSimpleControls
@@ -118,7 +120,7 @@ private struct AppEqualizerPanel: View {
     }
     private var equalizerModeSelection: Binding<Bool> {
         Binding(get: { configuration.usesSimpleControls }, set: { simple in
-            var next = store.configuration(for: app.bundleID)
+            var next = store.configuration(for: bundleID)
             next.usesSimpleControls = simple
             onChange(next)
         })
@@ -170,7 +172,7 @@ private struct AppEqualizerPanel: View {
                                 next.applyPreset(preset)
                                 onChange(next)
                             },
-                            onOverwrite: { store.overwritePreset(for: app.bundleID) },
+                            onOverwrite: { store.overwritePreset(for: bundleID) },
                             onSave: {
                                 if usesPresetPopovers { presetPopover = .save }
                                 else { presetName = ""; showsSave = true }
@@ -185,7 +187,7 @@ private struct AppEqualizerPanel: View {
                             switch presentation {
                             case .save:
                                 EqualizerPresetNamePopover { name in
-                                    store.savePreset(name: name, for: app.bundleID)
+                                    store.savePreset(name: name, for: bundleID)
                                 }
                             case .delete:
                                 EqualizerPresetDeletePopover {
@@ -198,7 +200,11 @@ private struct AppEqualizerPanel: View {
 
                     EqualizerEditorLayout {
                         if configuration.usesSimpleControls {
-                            SimpleEqualizerControls(targetID: app.id, configuration: configuration) { index, gain in
+                            SimpleEqualizerControls(
+                                targetID: targetID,
+                                simulatesSpectrum: simulatesSpectrum,
+                                configuration: configuration
+                            ) { index, gain in
                                 var next = self.configuration
                                 guard store.isFeatureActive else { return }
                                 next.isEnabled = true
@@ -223,7 +229,7 @@ private struct AppEqualizerPanel: View {
         .alert("Save EQ Preset", isPresented: $showsSave) {
             TextField("Preset Name", text: $presetName)
             Button("Cancel", role: .cancel) {}
-            Button("Save") { store.savePreset(name: presetName, for: app.bundleID) }
+            Button("Save") { store.savePreset(name: presetName, for: bundleID) }
                 .disabled(presetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || presetName.count > 60)
         } message: {
             Text("This preset will be available to all apps.")
@@ -448,7 +454,8 @@ private struct EqualizerDragHandle: View {
 }
 
 private struct SimpleEqualizerControls: View {
-    let targetID: String
+    let targetID: String?
+    var simulatesSpectrum = false
     let configuration: EqualizerConfiguration
     let onGainChange: (Int, Double) -> Void
     @State private var activeBand: SimpleEQBand?
@@ -463,6 +470,12 @@ private struct SimpleEqualizerControls: View {
         var values = SimpleEQBand.allCases.map { configuration.simpleGain($0.rawValue) }
         if let activeBand, let draggedGain { values[activeBand.rawValue] = draggedGain }
         return values
+    }
+    private var spectrumGains: [Double] {
+        if activeBand != nil {
+            return gains
+        }
+        return configuration.normalizedGains
     }
     var body: some View {
         VStack(spacing: 4) {
@@ -490,8 +503,13 @@ private struct SimpleEqualizerControls: View {
                                                  .init(color: .black, location: 0.85),
                                                  .init(color: .clear, location: 1)],
                                          startPoint: .top, endPoint: .bottom))
-                    EqualizerSpectrumView(targetID: targetID, isEnabled: true)
-                        .accessibilityHidden(true)
+                    if simulatesSpectrum {
+                        EqualizerSpectrumView(targetID: "", isEnabled: true, simulatedGains: spectrumGains)
+                            .accessibilityHidden(true)
+                    } else if let targetID {
+                        EqualizerSpectrumView(targetID: targetID, isEnabled: true)
+                            .accessibilityHidden(true)
+                    }
                     SimpleEqualizerCurve(gains: gains)
                         .stroke(EqualizerPalette.outline, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                         .padding(.vertical, 12)

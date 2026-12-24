@@ -74,7 +74,12 @@ struct NowPlayingSection: View {
     }
 }
 
-private struct NowPlayingRow: View {
+struct NowPlayingRow: View {
+    static var expansionHeight: CGFloat {
+        NowPlayingRowLayout.height(isExpanded: true, topContentInset: nil)
+            - NowPlayingRowLayout.height(isExpanded: false, topContentInset: nil)
+    }
+
     let session: NowPlayingSessionState
     let isExpanded: Bool
     let isPanelVisible: Bool

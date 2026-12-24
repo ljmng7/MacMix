@@ -3,26 +3,69 @@ import SwiftUI
 import Observation
 import UniformTypeIdentifiers
 
+/// The editor only needs device snapshots and scene actions. Its data source
+/// owns any side effects of applying edits, including audio and shortcuts.
+@MainActor
+protocol SceneAudioSource: AnyObject {
+    var sceneStore: AudioSceneStore { get }
+    var sceneShortcuts: SceneShortcutController { get }
+    var outputState: OutputAudioState { get }
+    var inputState: InputAudioState { get }
+    var outputAppsState: OutputAppsState { get }
+    var currentOutputDevice: AudioDevice? { get }
+    var currentInputDevice: AudioDevice? { get }
+    var activeSceneID: UUID? { get }
+    func changeSceneShortcut(_ modifiers: SceneShortcutModifiers)
+    func deleteScene(_ id: UUID)
+    func toggleScene(_ id: UUID)
+    func selectScene(_ id: UUID?, resynchronizesListeningMode: Bool)
+    func applySceneEdits(_ scene: AudioScenePreset, previous: AudioScenePreset) -> Bool
+    func sceneDevicePreset(_ device: AudioDevice, direction: AudioDeviceDirection) -> AudioSceneDevice
+    func toggleAppMute(_ app: AudioAppState)
+    func setAppVolume(_ volume: Double, for app: AudioAppState)
+}
+
+extension AudioModel: SceneAudioSource {}
+
 struct AudioScenesPage: View {
-    let audioModel: AudioModel
+    let audioModel: any SceneAudioSource
     let isStudioEnabled: Bool
+    private let externalEditingSceneID: Binding<UUID?>?
     private var store: AudioSceneStore { audioModel.sceneStore }
 
+    init(
+        audioModel: any SceneAudioSource,
+        isStudioEnabled: Bool,
+        initialSceneID: UUID? = nil,
+        editingSceneID: Binding<UUID?>? = nil
+    ) {
+        self.audioModel = audioModel
+        self.isStudioEnabled = isStudioEnabled
+        self.externalEditingSceneID = editingSceneID
+        _localEditingSceneID = State(initialValue: editingSceneID?.wrappedValue ?? initialSceneID)
+    }
+
     @State private var creationDraft: SceneCreationDraft?
-    @State private var editingSceneID: UUID?
+    @State private var localEditingSceneID: UUID?
     @State private var pendingDeleteID: UUID?
     @State private var movesForward = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.usesCompactSettingsLayout) private var compactSettings
     @ThemeAccentStorage private var accent
+
+    private var currentEditingSceneID: UUID? {
+        externalEditingSceneID?.wrappedValue ?? localEditingSceneID
+    }
 
     var body: some View {
         ZStack {
             Group {
                 if !isStudioEnabled {
                     Edition.shared.studioPrompt(.scenesPage)
-                } else if let id = editingSceneID, let index = store.presets.firstIndex(where: { $0.id == id }) {
+                } else if let id = currentEditingSceneID, let index = store.presets.firstIndex(where: { $0.id == id }) {
                     AudioSceneEditor(scene: sceneBinding(id), sceneIndex: index, audio: audioModel,
                                      unavailableNames: missingDevices(store.presets[index]),
+                                     allowsDelete: !compactSettings,
                                      onDelete: { pendingDeleteID = id })
                 } else if store.presets.isEmpty {
                     GeometryReader { geometry in
@@ -48,7 +91,7 @@ struct AudioScenesPage: View {
                         .formStyle(.grouped)
                 }
             }
-            .id(editingSceneID)
+            .id(currentEditingSceneID)
             .transition(reduceMotion ? .opacity : .asymmetric(
                 insertion: .modifier(active: ScenePageSlide(progress: 1, isInsertion: true),
                                      identity: ScenePageSlide(progress: 0, isInsertion: true)),
@@ -57,18 +100,27 @@ struct AudioScenesPage: View {
         }
         .environment(\.scenePageMovesForward, movesForward)
         .onChange(of: store.presets.map(\.id)) { _, ids in
-            if let editingSceneID, !ids.contains(editingSceneID) { editScene(nil) }
+            if let currentEditingSceneID, !ids.contains(currentEditingSceneID) { editScene(nil) }
         }
-        .animation(.smooth(duration: reduceMotion ? 0.16 : 0.32), value: editingSceneID)
+        .onChange(of: currentEditingSceneID) { oldID, newID in
+            let oldIndex = store.presets.firstIndex(where: { $0.id == oldID }) ?? -1
+            let newIndex = store.presets.firstIndex(where: { $0.id == newID }) ?? -1
+            movesForward = newIndex > oldIndex
+        }
+        .animation(.smooth(duration: reduceMotion ? 0.16 : 0.32), value: currentEditingSceneID)
         .safeAreaInset(edge: .top, spacing: 0) {
             if isStudioEnabled && !store.presets.isEmpty {
-                let editing = Binding(get: { editingSceneID }, set: editScene)
+                let editing = Binding(get: { currentEditingSceneID }, set: editScene)
                 ZStack {
-                    SceneSelectionBar(audio: audioModel, editing: editing, onDelete: { pendingDeleteID = $0 })
+                    SceneSelectionBar(audio: audioModel, editing: editing,
+                                      allowsDelete: !compactSettings,
+                                      onDelete: { pendingDeleteID = $0 })
                     HStack {
                         SceneSettingsButton(selection: editing, color: accent.resolvedColor(hasStudioAccess: isStudioEnabled))
+                            .allowsHitTesting(!compactSettings)
                         Spacer(minLength: 0)
                         creationButton(size: 36)
+                            .allowsHitTesting(!compactSettings)
                     }
                 }
                 .padding(.vertical, 4)
@@ -138,10 +190,14 @@ struct AudioScenesPage: View {
     }
 
     private func editScene(_ id: UUID?) {
-        let oldIndex = store.presets.firstIndex(where: { $0.id == editingSceneID }) ?? -1
+        let oldIndex = store.presets.firstIndex(where: { $0.id == currentEditingSceneID }) ?? -1
         let newIndex = store.presets.firstIndex(where: { $0.id == id }) ?? -1
         movesForward = newIndex > oldIndex
-        editingSceneID = id
+        if let externalEditingSceneID {
+            externalEditingSceneID.wrappedValue = id
+        } else {
+            localEditingSceneID = id
+        }
     }
 
     private func missingDevices(_ scene: AudioScenePreset) -> [String] {
@@ -158,7 +214,7 @@ struct AudioScenesPage: View {
             guard isStudioEnabled, store.selection == id, audioModel.activeSceneID == id,
                   missingDevices(updated).isEmpty,
                   !updated.hasSameAudioSettings(as: previous) else { return }
-            if !audioModel.applySceneEdits(updated, previous: previous) { audioModel.selectScene(id) }
+            if !audioModel.applySceneEdits(updated, previous: previous) { audioModel.selectScene(id, resynchronizesListeningMode: false) }
         })
     }
 
@@ -228,7 +284,7 @@ private struct ScenePageSlide: AnimatableModifier {
 }
 
 private struct SceneGeneralSettings: View {
-    let audio: AudioModel
+    let audio: any SceneAudioSource
 
     var body: some View {
         @Bindable var store = audio.sceneStore
@@ -269,7 +325,7 @@ private struct SceneGeneralSettings: View {
 }
 
 struct ScenePanelSelectionRow: View {
-    let audio: AudioModel
+    let audio: any SceneAudioSource
     var edgeExtension: CGFloat = 16
     var compact = false
     @Environment(\.hasStudioAccess) private var hasStudioAccess
@@ -287,7 +343,7 @@ struct ScenePanelSelectionRow: View {
 }
 
 private struct SceneDeletionConfirmation: ViewModifier {
-    let audio: AudioModel
+    let audio: any SceneAudioSource
     @Binding var pendingID: UUID?
 
     func body(content: Content) -> some View {
@@ -396,9 +452,10 @@ private struct SceneSettingsButton: View {
 }
 
 private struct SceneSelectionBar: View {
-    let audio: AudioModel
+    let audio: any SceneAudioSource
     // Only the editor owns a browsing selection. Panel clicks toggle the audio route.
     var editing: Binding<UUID?>? = nil
+    var allowsDelete = true
     let onDelete: (UUID) -> Void
     @Environment(\.sceneButtonsAreCompact) private var compact
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -447,6 +504,7 @@ private struct SceneSelectionBar: View {
             .contextMenu {
                 SceneToggleButton(audio: audio, id: scene.id)
                 Button("Delete", systemImage: "trash", role: .destructive) { onDelete(scene.id) }
+                    .disabled(!allowsDelete)
             }
             .transition(.asymmetric(insertion: .opacity, removal: .identity))
         }
@@ -496,7 +554,7 @@ private struct SceneSelectionEdgeMask: View {
 }
 
 private struct SceneToggleButton: View {
-    let audio: AudioModel
+    let audio: any SceneAudioSource
     let id: UUID
 
     var body: some View {
@@ -702,9 +760,10 @@ private struct SceneHeaderButtonStyle: ButtonStyle {
 struct AudioSceneEditor: View {
     @Binding var scene: AudioScenePreset
     let sceneIndex: Int
-    let audio: AudioModel
+    let audio: any SceneAudioSource
     var isCreating = false
     var unavailableNames: [String] = []
+    var allowsDelete = true
     var onDelete: (() -> Void)? = nil
 
     var body: some View {
@@ -723,7 +782,10 @@ struct AudioSceneEditor: View {
                         SceneToggleButton(audio: audio, id: scene.id)
                             .disabled(!unavailableNames.isEmpty && audio.sceneStore.selection != scene.id)
                         if let onDelete {
-                            Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
+                            Button("Delete", systemImage: "trash", role: .destructive) {
+                                if allowsDelete { onDelete() }
+                            }
+                            .allowsHitTesting(allowsDelete)
                         }
                     }
                     .buttonStyle(SceneHeaderButtonStyle())
@@ -809,7 +871,7 @@ private struct SceneIdentityEditor: View {
 private struct SceneDeviceSection<Header: View>: View {
     @Binding var selection: AudioSceneDevice?
     let direction: AudioDeviceDirection
-    let audio: AudioModel
+    let audio: any SceneAudioSource
     @ViewBuilder let identityHeader: () -> Header
     @State private var isExpanded = false
 
@@ -889,8 +951,9 @@ private struct SceneDeviceRow: View {
     @Binding var selection: AudioSceneDevice?
     let device: AudioDevice
     let direction: AudioDeviceDirection
-    let audio: AudioModel
+    let audio: any SceneAudioSource
     let onSelect: () -> Void
+    @Environment(\.usesCompactSettingsLayout) private var compactSettings
     @AppStorage(AccessoryDetailsVisibilityPreference.showsAccessoryDetails) private var showsAccessoryDetails = true
 
     private var isSelected: Bool { selection?.uid == device.uid }
@@ -938,7 +1001,7 @@ private struct SceneDeviceRow: View {
                 if isSelected {
                     Slider(value: Binding(get: { volume }, set: { selection?.volume = $0 }), in: 0...1)
                         .labelsHidden()
-                        .frame(width: 220)
+                        .frame(width: compactSettings ? 176 : 220)
                         .disabled(!supportsVolume)
                         .accessibilityLabel("Volume")
                 }
@@ -946,7 +1009,7 @@ private struct SceneDeviceRow: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .frame(width: 34, alignment: .center)
-                if direction == .output && showsAccessoryDetails {
+                if direction == .output && showsAccessoryDetails && !audio.outputState.accessoryControlsByDeviceUID.isEmpty {
                     Group {
                         if isSelected, controls != nil {
                             Button {
@@ -980,9 +1043,10 @@ private struct SceneDeviceRow: View {
 
 private struct SceneMixerSections: View {
     @Binding var apps: [AudioSceneApp]
-    let audio: AudioModel
+    let audio: any SceneAudioSource
     var editsDraft = false
     @State private var pickerAnchor: NSView?
+    @Environment(\.usesCompactSettingsLayout) private var compactSettings
     @AppStorage(MixVolumePreference.enables200PercentVolume) private var boosted = false
     private var maximum: Double { boosted ? 2 : 1 }
     private static let listTransitionAnimation = Animation.smooth(duration: 0.22)
@@ -1023,10 +1087,13 @@ private struct SceneMixerSections: View {
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
-            Button("Choose Other App…", action: chooseApps)
-                .foregroundStyle(.primary)
-                .tint(.secondary)
-                .background(SceneWindowAnchor { pickerAnchor = $0 })
+            Button("Choose Other App…") {
+                if !compactSettings { chooseApps() }
+            }
+            .foregroundStyle(.primary)
+            .tint(.secondary)
+            .allowsHitTesting(!compactSettings)
+            .background(SceneWindowAnchor { pickerAnchor = $0 })
         }
     }
 
@@ -1058,13 +1125,13 @@ private struct SceneMixerSections: View {
 private struct SceneCurrentAppRow: View {
     let app: AudioAppState
     let maximum: Double
-    let audio: AudioModel
+    let audio: any SceneAudioSource
     let editsDraft: Bool
     let onAdd: (Double, Bool) -> Void
     // Only the two editable values need a draft, not another observable app per row.
     @State private var draft: (volume: Double, isMuted: Bool)
 
-    init(app: AudioAppState, maximum: Double, audio: AudioModel, editsDraft: Bool,
+    init(app: AudioAppState, maximum: Double, audio: any SceneAudioSource, editsDraft: Bool,
          onAdd: @escaping (Double, Bool) -> Void) {
         self.app = app
         self.maximum = maximum
@@ -1121,10 +1188,11 @@ private struct SceneSavedAppRow: View {
                 icon = cached
                 return
             }
-            guard let path = app.path ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id)?.path else {
+            guard let rawPath = app.path ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id)?.path else {
                 icon = nil
                 return
             }
+            let path = URL(fileURLWithPath: rawPath).resolvingSymlinksInPath().path
             let image = NSWorkspace.shared.icon(forFile: path)
             Self.icons.setObject(image, forKey: key)
             icon = image

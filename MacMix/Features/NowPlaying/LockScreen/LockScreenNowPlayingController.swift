@@ -613,13 +613,14 @@ final class LockScreenNowPlayingController {
 /// the clipping view take the card's frame, and the content is moved the other way inside
 /// the clipping view so it stays put on screen.
 @MainActor
-private final class LockScreenCardStack {
+final class LockScreenCardStack {
     let container: NSView
-    private let background: NSView
-    private let clip: NSView
-    private let content: NSView
+    let background: NSView
+    let clip: NSView
+    let content: NSView
     /// Where the content sits in the container, for good.
     private let contentFrame: NSRect
+    var onFrameChange: ((NSRect) -> Void)?
 
     init(container: NSView, background: NSView, content: NSView, contentFrame: NSRect, cornerRadius: CGFloat) {
         self.container = container
@@ -655,6 +656,7 @@ private final class LockScreenCardStack {
             content.frame = contentFrame.offsetBy(dx: -newValue.minX, dy: -newValue.minY)
             // The glass lays out its layers for the new size in the same pass.
             background.layoutSubtreeIfNeeded()
+            onFrameChange?(newValue)
             CATransaction.commit()
         }
     }
@@ -674,15 +676,39 @@ private final class LockScreenCardStack {
 /// Every frame stays on whole pixels so the edges never wobble by half a pixel from one
 /// step to the next: the width moves two pixels at a time, one at each side, to stay
 /// centred; the bottom edge stays put, so the height moves a single pixel at a time.
-@MainActor
-private final class LockScreenCardResize: NSObject {
+/// The frame-morphing curve shared by the lock screen card and its onboarding preview:
+/// sides ease in with critical damping while the top edge springs past its target and
+/// settles back cleanly.
+enum LockScreenCardMorphCurve {
     /// The sides: critically damped, about 97% there after 300 ms.
-    private static let widthRate: Double = 18
+    static let widthRate: Double = 18
     /// The top edge: an underdamped spring peaking at `heightPeak`, about 3.8% over.
-    private static let heightDamping: Double = 0.72
-    private static let heightPeak: Double = 0.34
-    private static let duration: Double = 0.8
+    static let heightDamping: Double = 0.72
+    static let heightPeak: Double = 0.34
+    static let duration: Double = 0.8
 
+    /// A critically damped approach from 0 to 1, starting at rest.
+    static func widthProgress(at time: Double) -> Double {
+        let clamped = max(0, time)
+        let x = widthRate * clamped
+        return 1 - (1 + x) * exp(-x)
+    }
+
+    /// An underdamped spring from 0 to 1, starting at rest, that stops at 1 on its way
+    /// back from the overshoot instead of swinging below it.
+    static func heightProgress(at time: Double) -> Double {
+        let clamped = max(0, time)
+        let zeta = heightDamping
+        let dampedOmega = Double.pi / heightPeak
+        let omega = dampedOmega / (1 - zeta * zeta).squareRoot()
+        let decay = exp(-zeta * omega * clamped)
+        let value = 1 - decay * (cos(dampedOmega * clamped) + zeta * omega / dampedOmega * sin(dampedOmega * clamped))
+        return clamped > heightPeak ? max(value, 1) : value
+    }
+}
+
+@MainActor
+final class LockScreenCardResize: NSObject {
     private weak var card: LockScreenCardStack?
     private let from: NSRect
     private let to: NSRect
@@ -714,7 +740,7 @@ private final class LockScreenCardResize: NSObject {
         let start = start ?? link.timestamp
         self.start = start
         let elapsed = link.targetTimestamp - start
-        guard elapsed < Self.duration else {
+        guard elapsed < LockScreenCardMorphCurve.duration else {
             card.frame = to
             link.invalidate()
             displayLink = nil
@@ -722,8 +748,8 @@ private final class LockScreenCardResize: NSObject {
             return
         }
         let scale = card.container.window?.backingScaleFactor ?? 2
-        let width = from.width + (to.width - from.width) * CGFloat(Self.widthProgress(at: elapsed))
-        let height = from.height + (to.height - from.height) * CGFloat(Self.heightProgress(at: elapsed))
+        let width = from.width + (to.width - from.width) * CGFloat(LockScreenCardMorphCurve.widthProgress(at: elapsed))
+        let height = from.height + (to.height - from.height) * CGFloat(LockScreenCardMorphCurve.heightProgress(at: elapsed))
         let snappedWidth = (width * scale / 2).rounded() * 2 / scale
         let snappedHeight = (height * scale).rounded() / scale
         card.frame = NSRect(
@@ -732,23 +758,6 @@ private final class LockScreenCardResize: NSObject {
             width: snappedWidth,
             height: snappedHeight
         )
-    }
-
-    /// A critically damped approach from 0 to 1, starting at rest.
-    private static func widthProgress(at time: Double) -> Double {
-        let x = widthRate * time
-        return 1 - (1 + x) * exp(-x)
-    }
-
-    /// An underdamped spring from 0 to 1, starting at rest, that stops at 1 on its way
-    /// back from the overshoot instead of swinging below it.
-    private static func heightProgress(at time: Double) -> Double {
-        let zeta = heightDamping
-        let dampedOmega = Double.pi / heightPeak
-        let omega = dampedOmega / (1 - zeta * zeta).squareRoot()
-        let decay = exp(-zeta * omega * time)
-        let value = 1 - decay * (cos(dampedOmega * time) + zeta * omega / dampedOmega * sin(dampedOmega * time))
-        return time > heightPeak ? max(value, 1) : value
     }
 }
 

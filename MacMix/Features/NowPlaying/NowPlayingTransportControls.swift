@@ -50,6 +50,8 @@ struct NowPlayingTransportButton: View {
     let isEnabled: Bool
     var metrics: Metrics = .lockScreen
     var width: CGFloat? = nil
+    var isExternallyPressed: Bool = false
+    var externalPressCount: Int = 0
     let action: () -> Void
 
     /// Counts presses so the skip glyph slides its arrows along on each one.
@@ -64,7 +66,7 @@ struct NowPlayingTransportButton: View {
                 .frame(minWidth: width, maxWidth: width ?? .infinity, minHeight: metrics.height, maxHeight: metrics.height)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(NowPlayingTransportButtonStyle(metrics: metrics))
+        .buttonStyle(NowPlayingTransportButtonStyle(metrics: metrics, isExternallyPressed: isExternallyPressed))
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.35)
         .accessibilityLabel(accessibilityTitle)
@@ -75,13 +77,13 @@ struct NowPlayingTransportButton: View {
         switch glyph {
         case .previous:
             LockScreenTransportGlyph(
-                kind: .skipBackward(presses: presses),
+                kind: .skipBackward(presses: presses + externalPressCount),
                 glyphHeight: metrics.skipGlyphHeight,
                 fallbackFontSize: metrics.skipFallbackFontSize
             )
         case .next:
             LockScreenTransportGlyph(
-                kind: .skipForward(presses: presses),
+                kind: .skipForward(presses: presses + externalPressCount),
                 glyphHeight: metrics.skipGlyphHeight,
                 fallbackFontSize: metrics.skipFallbackFontSize
             )
@@ -99,19 +101,21 @@ struct NowPlayingTransportButton: View {
 /// glyph never shrinks, and a dimmed glyph brightens to full strength.
 private struct NowPlayingTransportButtonStyle: ButtonStyle {
     let metrics: NowPlayingTransportButton.Metrics
+    let isExternallyPressed: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        let animation: Animation = configuration.isPressed ? .easeOut(duration: 0.08) : .easeOut(duration: 0.25)
+        let isPressed = configuration.isPressed || isExternallyPressed
+        let animation: Animation = isPressed ? .easeOut(duration: 0.08) : .easeOut(duration: 0.25)
         configuration.label
             .foregroundStyle(.primary)
-            .opacity(configuration.isPressed ? 1 : metrics.restingOpacity)
-            .animation(animation, value: configuration.isPressed)
+            .opacity(isPressed ? 1 : metrics.restingOpacity)
+            .animation(animation, value: isPressed)
             .background {
                 Circle()
                     .fill(Color.primary.opacity(0.1))
                     .frame(width: metrics.pressDiscDiameter, height: metrics.pressDiscDiameter)
-                    .opacity(configuration.isPressed ? 1 : 0)
-                    .animation(animation, value: configuration.isPressed)
+                    .opacity(isPressed ? 1 : 0)
+                    .animation(animation, value: isPressed)
             }
     }
 }

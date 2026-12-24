@@ -111,13 +111,43 @@ struct LockScreenOutputButton: View {
 struct LockScreenOutputPicker: View {
     private static let idleTimeout: Duration = .seconds(10)
 
-    let audioModel: AudioModel
+    let outputs: [AudioDevice]
+    let batteryByUID: [String: AudioDeviceBattery]
+    let systemVolume: Double?
     let session: NowPlayingSessionState
     let state: LockScreenCardState
+    let onSelectOutput: (AudioDevice) -> Void
+    let onSetVolume: (Double) -> Void
+
+    init(audioModel: AudioModel, session: NowPlayingSessionState, state: LockScreenCardState) {
+        self.outputs = audioModel.lockScreenOutputs
+        self.batteryByUID = audioModel.outputState.batteryByDeviceUID
+        self.systemVolume = audioModel.outputState.systemVolume
+        self.session = session
+        self.state = state
+        self.onSelectOutput = { audioModel.selectOutputDevice($0) }
+        self.onSetVolume = { audioModel.setSystemOutputVolume($0) }
+    }
+
+    init(
+        outputs: [AudioDevice],
+        batteryByUID: [String: AudioDeviceBattery],
+        systemVolume: Double?,
+        session: NowPlayingSessionState,
+        state: LockScreenCardState,
+        onSelectOutput: @escaping (AudioDevice) -> Void,
+        onSetVolume: @escaping (Double) -> Void
+    ) {
+        self.outputs = outputs
+        self.batteryByUID = batteryByUID
+        self.systemVolume = systemVolume
+        self.session = session
+        self.state = state
+        self.onSelectOutput = onSelectOutput
+        self.onSetVolume = onSetVolume
+    }
 
     var body: some View {
-        let outputState = audioModel.outputState
-        let outputs = audioModel.lockScreenOutputs
         let metrics = LockScreenOutputMetrics.self
 
         VStack(spacing: metrics.headerSpacing) {
@@ -128,15 +158,15 @@ struct LockScreenOutputPicker: View {
                 ForEach(outputs, id: \.selectionID) { device in
                     LockScreenOutputRow(
                         device: device,
-                        battery: outputState.batteryByDeviceUID[device.uid],
-                        volume: device.isCurrent ? (device.volume ?? outputState.systemVolume) : nil,
+                        battery: batteryByUID[device.uid],
+                        volume: device.isCurrent ? (device.volume ?? systemVolume) : nil,
                         onSelect: {
                             state.noteInteraction()
-                            audioModel.selectOutputDevice(device)
+                            onSelectOutput(device)
                         },
                         onVolumeChange: { volume in
                             state.noteInteraction()
-                            audioModel.setSystemOutputVolume(volume)
+                            onSetVolume(volume)
                         }
                     )
                 }

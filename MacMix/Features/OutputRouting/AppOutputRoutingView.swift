@@ -47,19 +47,8 @@ struct AppOutputRoutingPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button { audioModel.followSystemOutput(for: app) } label: {
-                HStack(spacing: 12) {
-                    DeviceIcon(symbolName: "wave.3.forward", systemIcon: nil, isCurrent: selected.isEmpty)
-                    Text("Follow system output", tableName: "AppOutputRouting")
-                        .font(.body.weight(.medium))
-                    Spacer()
-                }
-                .frame(minHeight: 28)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected.isEmpty ? .isSelected : [])
-            .panelRevealRow()
+            FollowSystemOutputButton(isSelected: selected.isEmpty) { audioModel.followSystemOutput(for: app) }
+                .panelRevealRow()
             if layout == .compact { Divider().panelRevealRow() }
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(outputState.orderedRows(for: outputState.routingDevices)) { row in
@@ -180,23 +169,42 @@ private struct RoutedOutputDeviceRow: View {
     let isSelected: Bool
     let hasAccess: Bool
     let onSelection: (Bool) -> Void
-    @State private var restoreAnimationTrigger = 0
-    @ThemeAccentStorage private var accentColor
-
     private var volume: Double? {
         audioModel.currentOutputDevice?.uid == device.uid
             ? audioModel.outputState.systemVolume : volumeState.volume
     }
+
+    var body: some View {
+        RoutedOutputControls(device: device, layout: layout, isSelected: isSelected,
+                             hasAccess: hasAccess, onSelection: onSelection, volume: volume) {
+            audioModel.routedDeviceVolumes.setVolume($0, device: device)
+        }
+    }
+}
+
+struct RoutedOutputControls: View {
+    let device: AudioDevice
+    let layout: AppVolumeRowLayout
+    var compactNameWidth: CGFloat = 72
+    let isSelected: Bool
+    let hasAccess: Bool
+    let onSelection: (Bool) -> Void
+    let volume: Double?
+    let onVolumeChange: (Double) -> Void
+    @State private var restoreAnimationTrigger = 0
+    @ThemeAccentStorage private var accentColor
+
     private var canAdjust: Bool { hasAccess && isSelected && volume != nil }
+    private var nameWidth: CGFloat { layout == .compact ? compactNameWidth : 150 }
 
     var body: some View {
         HStack(spacing: 8) {
             Button { onSelection(!isSelected) } label: {
                 HStack(spacing: 12) {
                     DeviceIcon(symbolName: device.iconName, systemIcon: device.systemIcon, isCurrent: isSelected)
-                    SceneFadingName(name: device.name, maximumWidth: layout == .compact ? 72 : 150)
+                    SceneFadingName(name: device.name, maximumWidth: nameWidth)
                         .font(.body.weight(.medium))
-                        .frame(width: layout == .compact ? 72 : 150, alignment: .leading)
+                        .frame(width: nameWidth, alignment: .leading)
                 }
                 .contentShape(Rectangle())
             }
@@ -207,7 +215,7 @@ private struct RoutedOutputDeviceRow: View {
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             AppMixVolumeSlider(value: Binding(get: { volume ?? 0 }, set: { value in
                 guard canAdjust else { return }
-                audioModel.routedDeviceVolumes.setVolume(value, device: device)
+                onVolumeChange(value)
             }), maximumVolume: 1, layout: layout,
                tint: accentColor.resolvedColor(hasStudioAccess: hasAccess),
                restoreAnimationTrigger: restoreAnimationTrigger)
@@ -216,7 +224,7 @@ private struct RoutedOutputDeviceRow: View {
             MixVolumeRestoreControl(value: volume ?? 0) {
                 guard canAdjust else { return }
                 restoreAnimationTrigger &+= 1
-                audioModel.routedDeviceVolumes.setVolume(1, device: device)
+                onVolumeChange(1)
             }
             .disabled(!canAdjust)
         }
@@ -224,3 +232,23 @@ private struct RoutedOutputDeviceRow: View {
     }
 }
 
+
+struct FollowSystemOutputButton: View {
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                DeviceIcon(symbolName: "wave.3.forward", systemIcon: nil, isCurrent: isSelected)
+                Text("Follow system output", tableName: "AppOutputRouting")
+                    .font(.body.weight(.medium))
+                Spacer()
+            }
+            .frame(minHeight: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}

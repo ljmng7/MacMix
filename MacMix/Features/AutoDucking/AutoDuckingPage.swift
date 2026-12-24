@@ -8,9 +8,24 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct AutoDuckingPage: View {
-    let audioModel: AudioModel
+    let store: AutoDuckingStore
+    let outputApps: OutputAppsState
     let hasStudioAccess: Bool
+    var minWidth: CGFloat = ControlPanelLayout.detailMinWidth
     @ThemeAccentStorage private var accentColor
+
+    init(audioModel: AudioModel, hasStudioAccess: Bool) {
+        self.init(store: audioModel.autoDuckingStore, outputApps: audioModel.outputAppsState,
+                  hasStudioAccess: hasStudioAccess)
+    }
+
+    init(store: AutoDuckingStore, outputApps: OutputAppsState, hasStudioAccess: Bool,
+         minWidth: CGFloat = ControlPanelLayout.detailMinWidth) {
+        self.store = store
+        self.outputApps = outputApps
+        self.hasStudioAccess = hasStudioAccess
+        self.minWidth = minWidth
+    }
 
     static let listTransitionAnimation = Animation.smooth(duration: 0.22)
 
@@ -19,14 +34,14 @@ struct AutoDuckingPage: View {
     }
 
     var body: some View {
-        @Bindable var store = audioModel.autoDuckingStore
+        @Bindable var store = store
 
         Form {
             Section {
                 microphoneTriggerToggle(store: store)
                     .disabled(!hasStudioAccess)
             } header: {
-                StudioPromptHeader(title: "Trigger")
+                if hasStudioAccess { Text("Trigger") } else { StudioPromptHeader(title: "Trigger") }
             }
 
             Section {
@@ -50,7 +65,7 @@ struct AutoDuckingPage: View {
                     AutoDuckingAppListRows(
                         emptyTitle: "No trigger apps",
                         apps: store.triggerApps,
-                        candidates: audioModel.outputAppsState.apps,
+                        candidates: outputApps.apps,
                         accentColor: resolvedAccent,
                         onAdd: store.addTriggerApps,
                         onRemove: store.removeTriggerApp
@@ -81,7 +96,7 @@ struct AutoDuckingPage: View {
                     AutoDuckingAppListRows(
                         emptyTitle: "No ignored apps",
                         apps: store.ignoredApps,
-                        candidates: audioModel.outputAppsState.apps,
+                        candidates: outputApps.apps,
                         accentColor: resolvedAccent,
                         onAdd: store.addIgnoredApps,
                         onRemove: store.removeIgnoredApp
@@ -99,7 +114,7 @@ struct AutoDuckingPage: View {
         .animation(Self.listTransitionAnimation, value: store.isMicrophoneTriggerEnabled)
         .animation(Self.listTransitionAnimation, value: store.isAppTriggerEnabled)
         .frame(
-            minWidth: ControlPanelLayout.detailMinWidth,
+            minWidth: minWidth,
             maxWidth: .infinity,
             maxHeight: .infinity,
             alignment: .topLeading
@@ -218,6 +233,7 @@ private struct AutoDuckingAppListRows: View {
     let onRemove: (AutoDuckingApp) -> Void
     @State private var emptyAddAnchor: NSView?
     @State private var chooseButtonAnchor: NSView?
+    @Environment(\.usesCompactSettingsLayout) private var compactSettings
 
     var body: some View {
         if apps.isEmpty {
@@ -294,6 +310,7 @@ private struct AutoDuckingAppListRows: View {
 
         let target = AutoDuckingAppMenuTarget()
         let menu = NSMenu()
+        menu.autoenablesItems = false
         let available = availableCandidates
 
         for app in available {
@@ -318,9 +335,13 @@ private struct AutoDuckingAppListRows: View {
 
         let chooseTitle = String(localized: "Choose Other App…")
         let window = anchor.window
-        menu.addItem(target.makeItem(title: chooseTitle) {
+        let chooseItem = target.makeItem(title: chooseTitle) {
             chooseApps(in: window)
-        })
+        }
+        if compactSettings {
+            chooseItem.isEnabled = false
+        }
+        menu.addItem(chooseItem)
 
         let origin = NSPoint(
             x: 0,

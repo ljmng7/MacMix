@@ -39,12 +39,15 @@ struct LockScreenNowPlayingCard: View {
                 } else {
                     let outputState = audioModel.outputState
                     LockScreenNowPlayingContent(
-                        model: model,
+                        onPrevious: { model.playPrevious(for: session) },
+                        onTogglePlayback: { model.togglePlayback(for: session) },
+                        onNext: { model.playNext(for: session) },
+                        onSeek: { model.seek(to: $0, for: session) },
                         session: session,
                         currentOutput: audioModel.lockScreenOutputs.first(where: \.isCurrent)
                             ?? outputState.lockScreenOutputs.first(where: \.isCurrent),
                         volume: outputState.systemVolume.map { outputState.isSystemMuted ? 0 : $0 },
-                        usesGlass: usesGlass,
+                        capsuleStyle: .lockScreen(usesGlass: usesGlass),
                         onVolumeChange: { audioModel.setSystemOutputVolume($0) }
                     ) {
                         state.noteInteraction()
@@ -75,7 +78,7 @@ private struct LockScreenBlurModifier: ViewModifier {
     }
 }
 
-private extension AnyTransition {
+extension AnyTransition {
     static var lockScreenBlur: AnyTransition {
         .modifier(
             active: LockScreenBlurModifier(radius: 10, opacity: 0),
@@ -95,19 +98,38 @@ extension NowPlayingModel {
     }
 }
 
-private struct LockScreenNowPlayingContent: View {
+enum LockScreenVolumeCapsuleStyle {
+    /// Layered Liquid Glass capsule matching the real lock screen card.
+    case lockScreen(usesGlass: Bool)
+    /// Single-pass panel Liquid Glass capsule matching the menu bar panel.
+    case panel(usesGlass: Bool)
+}
+
+enum LockScreenTransportControl: Equatable {
+    case previous
+    case playPause
+    case next
+}
+
+struct LockScreenNowPlayingContent: View {
     private static let outputButtonWidth: CGFloat = 40
 
     @State private var flipDirection = NowPlayingFlipDirectionTracker()
 
-    let model: NowPlayingModel
+    let onPrevious: () -> Void
+    let onTogglePlayback: () -> Void
+    let onNext: () -> Void
+    let onSeek: (TimeInterval) -> Void
     let session: NowPlayingSessionState
     /// Shown as a button at the end of the transport row; nil hides it.
     let currentOutput: AudioDevice?
     /// The output volume for the volume button at the start of the transport row; nil
     /// hides it, for an output without one.
     let volume: Double?
-    let usesGlass: Bool
+    let capsuleStyle: LockScreenVolumeCapsuleStyle
+    var pressedControl: LockScreenTransportControl? = nil
+    var externalPreviousPresses: Int = 0
+    var externalNextPresses: Int = 0
     let onVolumeChange: (Double) -> Void
     let onShowOutputs: () -> Void
 
@@ -157,10 +179,8 @@ private struct LockScreenNowPlayingContent: View {
                 }
             }
 
-            LockScreenProgress(session: session) { position in
-                model.seek(to: position, for: session)
-            }
-            .padding(.top, 11.5)
+            LockScreenProgress(session: session, onSeek: onSeek)
+                .padding(.top, 11.5)
 
             ZStack(alignment: .leading) {
                 transport
@@ -171,7 +191,7 @@ private struct LockScreenNowPlayingContent: View {
                         volume: volume,
                         isExpanded: showsVolume,
                         expandedWidth: max(transportWidth, Self.outputButtonWidth),
-                        usesGlass: usesGlass,
+                        capsuleStyle: capsuleStyle,
                         isDragging: $isDraggingVolume,
                         onToggle: { showsVolume.toggle() },
                         onChange: onVolumeChange
@@ -202,6 +222,12 @@ private struct LockScreenNowPlayingContent: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 16)
+        .onChange(of: externalPreviousPresses) { _, _ in
+            flipDirection.notePrevious()
+        }
+        .onChange(of: externalNextPresses) { _, _ in
+            flipDirection.noteNext()
+        }
     }
 
     private var transport: some View {
@@ -210,20 +236,33 @@ private struct LockScreenNowPlayingContent: View {
             // the output button.
             Color.clear
                 .frame(width: Self.outputButtonWidth, height: 1)
-            NowPlayingTransportButton(glyph: .previous, accessibilityTitle: "Previous", isEnabled: session.isControllable) {
+            NowPlayingTransportButton(
+                glyph: .previous,
+                accessibilityTitle: "Previous",
+                isEnabled: session.isControllable,
+                isExternallyPressed: pressedControl == .previous,
+                externalPressCount: externalPreviousPresses
+            ) {
                 flipDirection.notePrevious()
-                model.playPrevious(for: session)
+                onPrevious()
             }
             NowPlayingTransportButton(
                 glyph: .playPause(isPlaying: session.isPlaying),
                 accessibilityTitle: session.isPlaying ? "Pause" : "Play",
-                isEnabled: session.isControllable
+                isEnabled: session.isControllable,
+                isExternallyPressed: pressedControl == .playPause
             ) {
-                model.togglePlayback(for: session)
+                onTogglePlayback()
             }
-            NowPlayingTransportButton(glyph: .next, accessibilityTitle: "Next", isEnabled: session.isControllable) {
+            NowPlayingTransportButton(
+                glyph: .next,
+                accessibilityTitle: "Next",
+                isEnabled: session.isControllable,
+                isExternallyPressed: pressedControl == .next,
+                externalPressCount: externalNextPresses
+            ) {
                 flipDirection.noteNext()
-                model.playNext(for: session)
+                onNext()
             }
             Group {
                 if let currentOutput {
@@ -248,7 +287,7 @@ private struct LockScreenVolumeControl: View {
     let isExpanded: Bool
     /// The whole row, which the capsule covers when open.
     let expandedWidth: CGFloat
-    let usesGlass: Bool
+    let capsuleStyle: LockScreenVolumeCapsuleStyle
     @Binding var isDragging: Bool
     let onToggle: () -> Void
     let onChange: (Double) -> Void
@@ -306,10 +345,20 @@ private struct LockScreenVolumeControl: View {
 
     @ViewBuilder
     private var background: some View {
-        if #available(macOS 26.0, *), usesGlass {
-            LockScreenCapsuleGlass()
-        } else {
-            Capsule().fill(.regularMaterial)
+        switch capsuleStyle {
+        case .lockScreen(let usesGlass):
+            if #available(macOS 26.0, *), usesGlass {
+                LockScreenCapsuleGlass()
+            } else {
+                Capsule().fill(.regularMaterial)
+            }
+        case .panel(let usesGlass):
+            if #available(macOS 26.0, *), usesGlass {
+                Color.clear
+                    .glassEffect(.regular, in: Capsule())
+            } else {
+                Capsule().fill(.regularMaterial)
+            }
         }
     }
 

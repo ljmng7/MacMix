@@ -7,12 +7,13 @@ import MacMixStudio
 struct EqualizerSpectrumView: NSViewRepresentable {
     let targetID: String
     let isEnabled: Bool
+    var simulatedGains: [Double]? = nil
 
     func makeNSView(context: Context) -> EqualizerSpectrumNSView {
         EqualizerSpectrumNSView()
     }
     func updateNSView(_ view: EqualizerSpectrumNSView, context: Context) {
-        view.configure(targetID: targetID, enabled: isEnabled)
+        view.configure(targetID: targetID, enabled: isEnabled, simulatedGains: simulatedGains)
     }
     static func dismantleNSView(_ view: EqualizerSpectrumNSView, coordinator: ()) {
         view.stop()
@@ -23,6 +24,8 @@ final class EqualizerSpectrumNSView: NSView {
     private let subscription = UUID()
     private var targetID = ""
     private var enabled = false
+    private var simulatedGains: [Double]?
+    private var meteringActive = false
     private var samplingTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var visibilityObservation: NSKeyValueObservation?
@@ -63,11 +66,13 @@ final class EqualizerSpectrumNSView: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func configure(targetID: String, enabled: Bool) {
-        if self.targetID != targetID {
+    func configure(targetID: String, enabled: Bool, simulatedGains: [Double]? = nil) {
+        let modeChanged = (self.simulatedGains == nil) != (simulatedGains == nil)
+        if self.targetID != targetID || modeChanged {
             stop()
             self.targetID = targetID
         }
+        self.simulatedGains = simulatedGains
         self.enabled = enabled
         updateActivity()
     }
@@ -102,14 +107,27 @@ final class EqualizerSpectrumNSView: NSView {
         if bounds.size != renderedSize { renderBars() }
     }
     private func updateActivity() {
-        guard enabled, !targetID.isEmpty, let window, window.isVisible,
+        let isSimulated = simulatedGains != nil
+        guard enabled, (isSimulated || !targetID.isEmpty), let window, window.isVisible,
               window.occlusionState.contains(.visible), !window.isMiniaturized,
               !isHiddenOrHasHiddenAncestor, !visibleRect.isEmpty else {
             stop()
             return
         }
         guard samplingTask == nil else { return }
+        if isSimulated {
+            samplingTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    guard let self else { return }
+                    let values = self.makeSimulatedSpectrum(at: CACurrentMediaTime())
+                    self.updateBars(values)
+                    do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
+                }
+            }
+            return
+        }
         let target = targetID
+        meteringActive = true
         AppAudioMixer.shared.setMetering(true, for: target, subscription: subscription)
         samplingTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -121,6 +139,78 @@ final class EqualizerSpectrumNSView: NSView {
                 do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
             }
         }
+    }
+
+    private func makeSimulatedSpectrum(at time: CFTimeInterval) -> [Float] {
+        let count = Int(MacMixEQSpectrumBarCount)
+        let gains = simulatedGains ?? [0, 0, 0]
+
+        // Sample the active EQ curve (either 10-band preset or 3-band live tone drag) at normalized frequency u.
+        func eqGainDB(at u: Float) -> Float {
+            guard !gains.isEmpty else { return 0 }
+            if gains.count >= 10 {
+                let pos = max(0, min(Float(gains.count - 1), u * Float(gains.count - 1)))
+                let lo = Int(floor(pos))
+                let hi = min(gains.count - 1, lo + 1)
+                let frac = pos - Float(lo)
+                let a = Float(gains[lo])
+                let b = Float(gains[hi])
+                return a + (b - a) * frac
+            }
+            let low = Float(gains[0])
+            let mid = gains.indices.contains(1) ? Float(gains[1]) : low
+            let high = gains.indices.contains(2) ? Float(gains[2]) : mid
+            let lowWeight = exp(-pow((u - 0.14) / 0.26, 2))
+            let midWeight = exp(-pow((u - 0.50) / 0.26, 2))
+            let highWeight = exp(-pow((u - 0.86) / 0.26, 2))
+            return (low * lowWeight + mid * midWeight + high * highWeight)
+                / max(lowWeight + midWeight + highWeight, 0.001)
+        }
+
+        // Smooth, natural 1/3-octave music analyzer feel (~106 BPM gentle groove, no static flicker).
+        let t = Float(time)
+        let beatPos = (t * (106.0 / 60.0)).truncatingRemainder(dividingBy: 1.0)
+        let beatPulse = exp(-beatPos * 4.2) * (beatPos < 0.06 ? beatPos / 0.06 : 1.0)
+        let backbeatPos = (t * (106.0 / 60.0) + 0.5).truncatingRemainder(dividingBy: 1.0)
+        let backbeatPulse = exp(-backbeatPos * 5.0) * (backbeatPos < 0.06 ? backbeatPos / 0.06 : 1.0)
+
+        // Two smoothly drifting vocal/instrument formant centers so peaks glide instead of teleporting.
+        let vocalCenter = 0.48 + 0.11 * sin(t * 0.85) + 0.05 * sin(t * 1.93)
+        let harmonicCenter = 0.72 + 0.09 * cos(t * 1.12 + 0.6)
+        let phraseBreath: Float = 0.86 + 0.14 * sin(t * 0.62)
+
+        var result = [Float](repeating: 0, count: count)
+        let denom = Float(max(1, count - 1))
+        for i in 0..<count {
+            let u = Float(i) / denom
+            let idx = Float(i)
+
+            // Smooth, spatially correlated per-bar organic motion (no harsh random jumping).
+            let organic = 0.50
+                + 0.24 * sin(t * 2.6 + idx * 0.52)
+                + 0.16 * cos(t * 4.1 - idx * 0.87)
+                + 0.10 * sin(t * 6.3 + idx * 1.31)
+            let localMod = 0.72 + 0.48 * organic
+
+            // Natural pink-noise-like musical tilt: full bass, warm breathing mids, airy highs.
+            let tilt = 0.52 * pow(max(0.05, 1.0 - 0.68 * u), 0.75)
+
+            // Broad, cohesive band lobes that swell smoothly like a real RTA spectrum.
+            let subBass = (0.28 + 0.34 * beatPulse) * exp(-pow((u - 0.12) / 0.16, 2))
+            let lowMid = (0.18 + 0.22 * backbeatPulse) * exp(-pow((u - 0.33) / 0.15, 2))
+            let vocal = (0.26 + 0.18 * sin(t * 2.3 + 0.4)) * exp(-pow((u - vocalCenter) / 0.14, 2))
+            let air = (0.16 + 0.14 * (0.5 + 0.5 * sin(t * 4.8 + idx * 0.7))) * exp(-pow((u - harmonicCenter) / 0.16, 2))
+
+            let combined = (tilt * 0.45 + subBass + lowMid + vocal + air) * localMod * phraseBreath
+
+            // Clearly responsive EQ curve shaping across all 10 bands / 3 tone handles.
+            let gainDB = eqGainDB(at: u)
+            let eqScale = pow(10.0, gainDB / 18.0)
+            let shaped = combined * eqScale
+
+            result[i] = shaped > 0.82 ? min(0.98, 0.82 + 0.16 * tanh((shaped - 0.82) * 2.0)) : max(0.0, shaped)
+        }
+        return result
     }
     private func updateBars(_ values: [Float]) {
         guard !values.isEmpty else {
@@ -149,6 +239,9 @@ final class EqualizerSpectrumNSView: NSView {
         if samplingTask != nil {
             samplingTask?.cancel()
             samplingTask = nil
+        }
+        if meteringActive {
+            meteringActive = false
             AppAudioMixer.shared.setMetering(false, for: targetID, subscription: subscription)
         }
         if hasSpectrumFrame || bars.contains(where: { $0 != 0 }) {
@@ -163,7 +256,9 @@ final class EqualizerSpectrumNSView: NSView {
     }
     deinit {
         samplingTask?.cancel()
-        AppAudioMixer.shared.setMetering(false, for: targetID, subscription: subscription)
+        if meteringActive {
+            AppAudioMixer.shared.setMetering(false, for: targetID, subscription: subscription)
+        }
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
     private func renderBars() {
