@@ -111,7 +111,9 @@ struct MacMixApp: App {
                     .onAppear {
                         edition.interfaceDidAppear()
                         DiagnosticLog.shared.record("interface", "main_window_opened")
-                        NSApp.setActivationPolicy(.regular)
+                        if NSApp.activationPolicy() != .regular {
+                            NSApp.setActivationPolicy(.regular)
+                        }
                         NSApp.activate(ignoringOtherApps: true)
                     }
                     .onDisappear {
@@ -125,6 +127,7 @@ struct MacMixApp: App {
         .defaultSize(width: ControlPanelLayout.windowWidth, height: 700)
         .windowResizability(.contentSize)
         .windowToolbarStyle(.unified(showsTitle: false))
+        .handlesExternalEvents(matching: [])
         .commandsRemoved()
         .commands {
             CommandGroup(replacing: .sidebar) {}
@@ -172,6 +175,7 @@ struct MacMixApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .defaultPosition(.center)
+        .handlesExternalEvents(matching: [])
         .commandsRemoved()
 
         edition.scenes(EditionSceneContext(
@@ -189,7 +193,8 @@ struct MacMixApp: App {
 
     @MainActor
     private func presentIntroIfNeeded() async {
-        guard let introWindowID = edition.pendingIntroWindowID, !isPresentingIntro else {
+        guard !appDelegate.didRouteExternalLicense,
+              let introWindowID = edition.pendingIntroWindowID, !isPresentingIntro else {
             return
         }
 
@@ -240,6 +245,32 @@ struct MacMixApp: App {
         let openWindow = openWindow
         let dismissWindow = dismissWindow
         let introWindowID = edition.pendingIntroWindowID
+        appDelegate.openEditionWindow = { destination in
+            let panel = runtime?.menuBarPanelCoordinator.mainWindow
+            switch destination {
+            case .licensePage:
+                controlPanelSelection = .license
+                if let panel, panel.isVisible || panel.isMiniaturized {
+                    // Already running: selecting a page does not require another
+                    // SwiftUI openWindow (which can close/recreate the window).
+                    appDelegate.focusExistingWindow(panel)
+                } else {
+                    // Keep the verified cold-start path: create the real control panel.
+                    if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+                    openWindow(id: "control-panel")
+                    if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+                }
+            case .existingInterface:
+                // Prefer the sheet itself, never make its disabled parent key.
+                let target = panel?.attachedSheet
+                    ?? NSApp.keyWindow
+                    ?? NSApp.orderedWindows.first(where: {
+                        ($0.isVisible || $0.isMiniaturized) && $0.canBecomeKey && $0.level == .normal
+                    })
+                    ?? panel
+                appDelegate.focusExistingWindow(target)
+            }
+        }
         appDelegate.openPrimaryInterface = {
             guard runtime != nil else {
                 edition.showLaunchAuthorization()
@@ -435,13 +466,66 @@ private final class MacMixApplicationDelegate: NSObject, NSApplicationDelegate {
             }
 
             shouldOpenPrimaryInterfaceWhenReady = false
-            DispatchQueue.main.async {
-                openPrimaryInterface()
-            }
+            schedulePrimaryInterface(openPrimaryInterface)
         }
     }
 
     private var shouldOpenPrimaryInterfaceWhenReady = false
+    private var pendingEditionWindows: Set<EditionURLDestination> = []
+    private var editionRouteGeneration = 0
+    private var didRouteDuringLaunch = false
+    private(set) var didRouteExternalLicense = false
+    var openEditionWindow: ((EditionURLDestination) -> Void)? {
+        didSet {
+            guard let openEditionWindow else { return }
+            let pending = pendingEditionWindows
+            pendingEditionWindows.removeAll()
+            for id in pending { openEditionWindow(id) }
+        }
+    }
+
+    func focusExistingWindow(_ window: NSWindow?) {
+        guard let window else { return }
+        let target = window.attachedSheet ?? window
+        let parent = target.sheetParent
+        guard target.isVisible || target.isMiniaturized
+                || parent?.isVisible == true || parent?.isMiniaturized == true else {
+            return
+        }
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
+        if let parent, parent.isMiniaturized {
+            parent.deminiaturize(nil)
+        } else if target.isMiniaturized {
+            target.deminiaturize(nil)
+        }
+        if !NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        if !target.isKeyWindow {
+            if let parent {
+                parent.orderFront(nil)
+                target.makeKey()
+            } else {
+                target.makeKeyAndOrderFront(nil)
+            }
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            Edition.shared.handleExternalURL(url) { [weak self] destination in
+                guard let self else { return }
+                editionRouteGeneration += 1
+                if !hasFinishedLaunching { didRouteDuringLaunch = true }
+                if destination == .licensePage { didRouteExternalLicense = true }
+                shouldOpenPrimaryInterfaceWhenReady = false
+                if let openEditionWindow { openEditionWindow(destination) }
+                else { pendingEditionWindows.insert(destination) }
+            }
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         ProcessInfo.processInfo.disableAutomaticTermination(
@@ -457,7 +541,7 @@ private final class MacMixApplicationDelegate: NSObject, NSApplicationDelegate {
 
         let defaults = UserDefaults.standard
         let isMenuBarVisible = defaults.object(forKey: MenuBarPreference.showsMenuBarItem) as? Bool ?? true
-        if !isMenuBarVisible {
+        if !isMenuBarVisible && !didRouteDuringLaunch {
             requestPrimaryInterface()
         }
     }
@@ -492,13 +576,19 @@ private final class MacMixApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func requestPrimaryInterface() {
+        guard pendingEditionWindows.isEmpty else { return }
         guard let openPrimaryInterface else {
             shouldOpenPrimaryInterfaceWhenReady = true
             return
         }
+        schedulePrimaryInterface(openPrimaryInterface)
+    }
 
-        DispatchQueue.main.async {
-            openPrimaryInterface()
+    private func schedulePrimaryInterface(_ open: @escaping () -> Void) {
+        let generation = editionRouteGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, editionRouteGeneration == generation else { return }
+            open()
         }
     }
 

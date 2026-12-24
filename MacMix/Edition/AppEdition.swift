@@ -1,5 +1,11 @@
 import SwiftUI
 
+/// Never creates a separate purchase or activation window.
+enum EditionURLDestination: Hashable {
+    case existingInterface
+    case licensePage
+}
+
 /// Where a build that sells Studio may show its own Studio UI.
 enum StudioPromptPlacement {
     /// Above the first section on pages that require Studio.
@@ -53,6 +59,8 @@ protocol AppEdition: AnyObject {
     /// Called whenever a primary window or the menu bar panel appears.
     func interfaceDidAppear()
     func entitlementDidChange(from previous: Bool, to current: Bool)
+    /// A recognized external URL may request an existing surface or the license page.
+    func handleExternalURL(_ url: URL, route: @escaping @MainActor (EditionURLDestination) -> Void)
 
     /// A window to show before the control panel, such as a first-run introduction.
     var pendingIntroWindowID: String? { get }
@@ -78,6 +86,10 @@ protocol AppEdition: AnyObject {
     var releaseChannel: String { get }
 }
 
+
+extension AppEdition {
+    func handleExternalURL(_ url: URL, route: @escaping @MainActor (EditionURLDestination) -> Void) {}
+}
 
 @MainActor
 final class OpenSourceEdition: AppEdition {
