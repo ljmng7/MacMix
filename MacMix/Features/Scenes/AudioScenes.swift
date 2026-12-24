@@ -290,7 +290,6 @@ private struct SceneGeneralSettings: View {
         @Bindable var store = audio.sceneStore
         Section {
             Toggle("Show at Top of Panel", isOn: $store.showsInPanel)
-            Toggle("Show Scene in Menu Bar Icon", isOn: $store.showsMenuBarScene)
             Toggle("Automatically Launch Mixed Apps", isOn: $store.launchesMixedApps)
             LabeledContent {
                 ShortcutPicker(

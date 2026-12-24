@@ -4,7 +4,7 @@ import Observation
 @MainActor
 @Observable
 final class MenuBarPanelCoordinator {
-    private static let inactivityDuration = Duration.seconds(1)
+    static let inactivityDuration = Duration.seconds(1)
     private static let touchInactivityDuration = Duration.seconds(3)
     private static let presentationDelay = Duration.milliseconds(32)
     private static let dismissalCleanupDelay = Duration.milliseconds(500)

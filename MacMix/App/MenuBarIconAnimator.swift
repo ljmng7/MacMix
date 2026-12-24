@@ -2,29 +2,47 @@ import AppKit
 
 enum MenuBarIcon: Equatable {
     case volume(MediaVolumeLevel)
-    case scene(String)
+    case macMix
+    case symbol(String)
 
     var symbolName: String {
         switch self {
         case .volume(.mute): "speaker.slash.fill"
         case .volume: "speaker.wave.3.fill"
-        case .scene(let name): name
+        case .macMix: "macmix"
+        case .symbol(let name): name
         }
     }
 
     var image: NSImage? {
-        let value: Double? = switch self {
-        case .volume(.min): 0.25
-        case .volume(.half): 0.5
-        case .volume(.max): 1
-        default: nil
+        switch self {
+        case .volume(let level):
+            let value: Double? = switch level {
+            case .min: 0.25
+            case .half: 0.5
+            case .max: 1
+            case .mute: nil
+            }
+            let symbol = if let value {
+                NSImage(systemSymbolName: symbolName, variableValue: value, accessibilityDescription: nil)
+            } else {
+                NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
+            }
+            let configured = symbol?.withSymbolConfiguration(MenuBarIconMetrics.symbolConfiguration)
+            configured?.isTemplate = true
+            return configured
+        case .macMix:
+            let symbol = NSImage(named: "macmix")?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .bold))
+            symbol?.isTemplate = true
+            return symbol
+        case .symbol(let name):
+            let raw = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+                ?? NSImage(named: name)
+            let configured = raw?.withSymbolConfiguration(MenuBarIconMetrics.symbolConfiguration)
+            configured?.isTemplate = true
+            return configured
         }
-        let symbol = if let value {
-            NSImage(systemSymbolName: symbolName, variableValue: value, accessibilityDescription: nil)
-        } else {
-            NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
-        }
-        return symbol?.withSymbolConfiguration(MenuBarIconMetrics.symbolConfiguration)
     }
 
     /// Drawn by the volume glyph, not from a symbol.
@@ -34,62 +52,56 @@ enum MenuBarIcon: Equatable {
     }
 
     var placeholderWidth: CGFloat {
-        if case .scene = self { return image?.size.width ?? 0 }
-        return MenuBarIconMetrics.statusItemLength
+        switch self {
+        case .volume:
+            return MenuBarIconMetrics.statusItemLength
+        case .macMix, .symbol:
+            return max(MenuBarIconMetrics.statusItemLength, ceil(image?.size.width ?? 0))
+        }
     }
 }
 
 /// MenuBarExtra snapshots its label. Host the animated artwork inside the actual
 /// status button so it can animate while the menu bar keeps its fixed width.
 ///
-/// The volume glyph is a layer tree (`VolumeGlyphView`), but the status item shows
-/// it as template images captured from it frame by frame. Menu bars on inactive
-/// displays are snapshots that restyle template images only, so drawing the
-/// layers directly would stay bright there while every other item dims.
+/// Both the volume glyph (`VolumeGlyphView`) and icon-to-icon scale/fade transitions
+/// are rendered into template images frame by frame. Menu bars on inactive displays
+/// are snapshots that restyle template images only, so drawing layers directly would
+/// stay bright there while every other item dims.
 @MainActor
 final class MenuBarIconAnimator {
-    /// When and how fast the symbol re-centres during a mute change, measured
-    /// from the system item: it moves while the shared speaker is shrunk, after
-    /// the waves (muting) or the slash (unmuting) have mostly drawn off.
-    private struct Recentring {
-        let delay: TimeInterval
-        let duration: TimeInterval
-
-        static let muting = Recentring(delay: 0.18, duration: 0.1)
-        static let unmuting = Recentring(delay: 0.34, duration: 0.08)
-    }
+    private static let volumeGlyphHeight: CGFloat = 13
+    private static let switchTransitionDuration: TimeInterval = 0.48
 
     private let imageView = StatusSymbolView()
-    private static let volumeGlyphHeight: CGFloat = 13
     private let volumeView = VolumeGlyphView(glyphHeight: volumeGlyphHeight, isTemplateSource: true)
-    /// The symbol view's inset from the button's leading edge.
-    private var leadingOffset: CGFloat = 0
     private var current: MenuBarIcon?
-    private var recentringTask: Task<Void, Never>?
     /// Captures the volume glyph while it animates.
     private var captureTimer: Timer?
     private var captureDeadline: TimeInterval = 0
+    /// Drives the center scale-down/fade-out -> scale-up/fade-in icon switch animation.
+    private var transitionTimer: Timer?
 
     init() {
         imageView.imageScaling = .scaleNone
-        // Magic Replace keeps the shared speaker in place and lays the old and
-        // new symbols out from their leading edges. The symbol is therefore
-        // leading-aligned in a fixed-width view, and the view is offset to
-        // centre the current symbol.
-        imageView.imageAlignment = .alignLeft
+        imageView.imageAlignment = .alignCenter
         // Frames, not constraints: constraints to the status button pull it into
         // Auto Layout, which shrinks it to its 16 pt label image while the panel
         // is open. Before macOS 27 the menu bar draws the highlight in the
         // button's bounds, so it would come out short, and dark on macOS 26.
         imageView.autoresizingMask = [.width, .height]
         imageView.setAccessibilityElement(false)
+        imageView.onSizeChange = { [weak self] in
+            guard let self, self.transitionTimer == nil, self.captureTimer == nil,
+                  let current = self.current else { return }
+            self.settle(current)
+        }
     }
 
     func attach(to button: NSStatusBarButton) {
         guard imageView.superview !== button else { return }
         imageView.removeFromSuperview()
-        // As wide and tall as the button, shifted by the leading offset.
-        imageView.frame = button.bounds.offsetBy(dx: leadingOffset, dy: 0)
+        imageView.frame = button.bounds
         button.addSubview(imageView)
         volumeView.removeFromSuperview()
         volumeView.frame = button.bounds
@@ -114,21 +126,17 @@ final class MenuBarIconAnimator {
     }
 
     private func display(_ icon: MenuBarIcon, previous: MenuBarIcon?) {
-        recentringTask?.cancel()
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if case .volume(let level) = icon {
+
+        // Volume-to-volume level changes keep the native VolumeGlyph wave/slash animation.
+        if case .volume(let level) = icon, previous == nil || previous?.isVolume == true {
+            stopTransition()
             let animated = previous?.isVolume == true && !reduceMotion
             volumeView.update(level, animated: animated)
-            moveSymbol(to: 0)
             if reduceMotion {
-                // Each level's fixed still frame, with no transition between them.
                 stopCapturing()
-                let size = volumeView.bounds.size
-                let scale = volumeView.window?.backingScaleFactor ?? 2
-                if size.width > 0, size.height > 0, let image = VolumeGlyphView.stillImage(
-                    level, glyphHeight: Self.volumeGlyphHeight, size: size, scale: scale
-                ) {
-                    imageView.image = image
+                if let still = settledVolumeImage(for: level) {
+                    imageView.image = still
                 }
                 return
             }
@@ -136,35 +144,227 @@ final class MenuBarIconAnimator {
             return
         }
 
-        stopCapturing()
-        guard let image = icon.image else { return }
-        let offset = centringOffset(for: image)
-
-        // Only a change between symbols animates; leaving the volume glyph
-        // switches at once. Before macOS 26 symbol changes do not animate.
-        guard #available(macOS 26.0, *), let previous, previous.symbolName != icon.symbolName,
-              !previous.isVolume, !reduceMotion else {
-            imageView.image = image
-            moveSymbol(to: offset)
+        // Switching between any two distinct icons animates with a center scale-down/fade-out
+        // followed by a center scale-up/fade-in, matching the Now Playing play/pause transition.
+        if let previous, !reduceMotion,
+           let canvasSize = effectiveCanvasSize(),
+           let fromImage = snapshotImage(for: previous, canvasSize: canvasSize),
+           let toImage = renderedCanvasImage(for: icon, canvasSize: canvasSize) {
+            stopCapturing()
+            stopTransition()
+            if case .volume(let level) = icon {
+                volumeView.update(level, animated: false)
+            }
+            animateIconSwitch(
+                from: fromImage,
+                to: toImage,
+                canvasSize: canvasSize,
+                finalIcon: icon
+            )
             return
         }
-        imageView.setSymbolImage(image, contentTransition: .replace.magic(fallback: .downUp))
 
-        // Re-centre while the speaker is shrunk, as the system item does, so
-        // the move hides inside the transition instead of sliding visibly.
-        let timing: Recentring = image.size.width < (previous.image?.size.width ?? 0)
-            ? .muting : .unmuting
-        recentringTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(timing.delay))
-            guard !Task.isCancelled, let self else { return }
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = timing.duration
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                // Animate only the origin; implicit animation would also
-                // stretch the layers of the running symbol transition.
-                self.moveSymbol(to: offset, animated: true)
-            }, completionHandler: nil)
+        stopCapturing()
+        stopTransition()
+        settle(icon)
+    }
+
+    private func settle(_ icon: MenuBarIcon, preRendered: NSImage? = nil) {
+        if case .volume(let level) = icon {
+            volumeView.update(level, animated: false)
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                if let still = settledVolumeImage(for: level) {
+                    imageView.image = still
+                }
+            } else {
+                captureFrame(from: volumeView)
+            }
+            return
         }
+        // Use the exact same canvas-centered template bitmap as the transition's final frame
+        // so settling onto a static symbol never shifts by a sub-pixel or baseline offset.
+        if let preRendered {
+            imageView.image = preRendered
+            return
+        }
+        if let canvasSize = effectiveCanvasSize(),
+           let rendered = renderedCanvasImage(for: icon, canvasSize: canvasSize) {
+            imageView.image = rendered
+        } else {
+            imageView.image = icon.image
+        }
+    }
+
+    private func effectiveCanvasSize() -> NSSize? {
+        let bounds = imageView.bounds.size
+        if bounds.width > 0, bounds.height > 0 {
+            return bounds
+        }
+        let width = max(MenuBarIconMetrics.statusItemLength, current?.placeholderWidth ?? 0)
+        return width > 0 ? NSSize(width: width, height: 22) : nil
+    }
+
+    private func snapshotImage(for icon: MenuBarIcon, canvasSize: NSSize) -> NSImage? {
+        if let displayed = imageView.image {
+            return displayed
+        }
+        return renderedCanvasImage(for: icon, canvasSize: canvasSize)
+    }
+
+    /// Renders `icon` centered inside `canvasSize` as a Retina template image so both
+    /// animated frames and settled static icons share identical geometry.
+    private func renderedCanvasImage(for icon: MenuBarIcon, canvasSize: NSSize) -> NSImage? {
+        let scale = imageView.window?.backingScaleFactor ?? 2
+        if case .volume(let level) = icon {
+            return VolumeGlyphView.stillImage(
+                level, glyphHeight: Self.volumeGlyphHeight, size: canvasSize, scale: scale
+            ) ?? icon.image
+        }
+        guard let symbol = icon.image else { return nil }
+        return Self.renderTemplate(canvasSize: canvasSize, backingScale: scale) { context in
+            Self.drawCentered(symbol, scale: 1, alpha: 1, in: canvasSize, context: context)
+        }
+    }
+
+    private func settledVolumeImage(for level: MediaVolumeLevel) -> NSImage? {
+        let size = volumeView.bounds.size
+        let scale = volumeView.window?.backingScaleFactor ?? 2
+        guard size.width > 0, size.height > 0 else { return nil }
+        return VolumeGlyphView.stillImage(
+            level, glyphHeight: Self.volumeGlyphHeight, size: size, scale: scale
+        )
+    }
+
+    private func animateIconSwitch(
+        from fromImage: NSImage,
+        to toImage: NSImage,
+        canvasSize: NSSize,
+        finalIcon: MenuBarIcon
+    ) {
+        let start = CACurrentMediaTime()
+        let duration = Self.switchTransitionDuration
+        let scale = imageView.window?.backingScaleFactor ?? 2
+
+        let renderFrame: (Double) -> Void = { [weak self] progress in
+            guard let self else { return }
+            if let composed = Self.composeSwitchFrame(
+                from: fromImage,
+                to: toImage,
+                progress: progress,
+                canvasSize: canvasSize,
+                backingScale: scale
+            ) {
+                self.imageView.image = composed
+            }
+        }
+
+        renderFrame(0)
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let elapsed = CACurrentMediaTime() - start
+                let progress = min(max(elapsed / duration, 0), 1)
+                if progress >= 1 {
+                    self.stopTransition()
+                    self.settle(finalIcon, preRendered: finalIcon.isVolume ? nil : toImage)
+                } else {
+                    renderFrame(progress)
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        transitionTimer = timer
+    }
+
+    /// Outgoing icon shrinks softly toward the center and fades out; incoming icon grows
+    /// smoothly from the center and fades in with a gentle ease-out settle.
+    private static func composeSwitchFrame(
+        from fromImage: NSImage,
+        to toImage: NSImage,
+        progress t: Double,
+        canvasSize: NSSize,
+        backingScale: CGFloat
+    ) -> NSImage? {
+        renderTemplate(canvasSize: canvasSize, backingScale: backingScale) { context in
+            // Outgoing: t in [0, 0.50] -> scale 1.0 -> 0.35, alpha 1.0 -> 0.0
+            let outProgress = min(max(t / 0.50, 0), 1)
+            if outProgress < 1 {
+                let eased = smoothstep(outProgress)
+                let scale = CGFloat(1.0 - 0.65 * eased)
+                let alpha = CGFloat(1.0 - eased)
+                drawCentered(fromImage, scale: scale, alpha: alpha, in: canvasSize, context: context)
+            }
+
+            // Incoming: t in [0.24, 1.0] -> scale 0.35 -> 1.0, alpha 0.0 -> 1.0
+            if t > 0.24 {
+                let inProgress = min(max((t - 0.24) / 0.76, 0), 1)
+                let scale = CGFloat(0.35 + 0.65 * softEaseOut(inProgress))
+                let alpha = CGFloat(smoothstep(min(inProgress / 0.65, 1)))
+                drawCentered(toImage, scale: scale, alpha: alpha, in: canvasSize, context: context)
+            }
+        }
+    }
+
+    private static func renderTemplate(
+        canvasSize: NSSize,
+        backingScale: CGFloat,
+        draw: (CGContext) -> Void
+    ) -> NSImage? {
+        let pixelW = Int(ceil(canvasSize.width * backingScale))
+        let pixelH = Int(ceil(canvasSize.height * backingScale))
+        guard pixelW > 0, pixelH > 0,
+              let context = CGContext(
+                  data: nil,
+                  width: pixelW,
+                  height: pixelH,
+                  bitsPerComponent: 8,
+                  bytesPerRow: 0,
+                  space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else {
+            return nil
+        }
+        context.scaleBy(x: backingScale, y: backingScale)
+        context.interpolationQuality = .high
+        draw(context)
+        guard let cg = context.makeImage() else { return nil }
+        let image = NSImage(cgImage: cg, size: canvasSize)
+        image.isTemplate = true
+        return image
+    }
+
+    private static func drawCentered(
+        _ image: NSImage,
+        scale: CGFloat,
+        alpha: CGFloat,
+        in canvasSize: NSSize,
+        context: CGContext
+    ) {
+        guard alpha > 0.001, scale > 0.001 else { return }
+        let drawW = image.size.width * scale
+        let drawH = image.size.height * scale
+        let drawRect = CGRect(
+            x: (canvasSize.width - drawW) / 2,
+            y: (canvasSize.height - drawH) / 2,
+            width: drawW,
+            height: drawH
+        )
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        image.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: alpha)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private static func smoothstep(_ x: Double) -> Double {
+        let clamped = min(max(x, 0), 1)
+        return clamped * clamped * (3 - 2 * clamped)
+    }
+
+    /// Smooth ease-out curve with zero endpoint discontinuity (reaches 1.0 cleanly at t = 1).
+    private static func softEaseOut(_ t: Double) -> Double {
+        let x = min(max(t, 0), 1)
+        let inv = 1 - x
+        return 1 - inv * inv * inv
     }
 
     /// Shows the glyph's current frame, then keeps capturing until its
@@ -200,20 +400,9 @@ final class MenuBarIconAnimator {
         captureTimer = nil
     }
 
-    private func moveSymbol(to offset: CGFloat, animated: Bool = false) {
-        leadingOffset = offset
-        let origin = NSPoint(x: offset, y: 0)
-        if animated {
-            imageView.animator().setFrameOrigin(origin)
-        } else {
-            imageView.setFrameOrigin(origin)
-        }
-    }
-
-    /// Leading inset that centres `image` in the status item.
-    private func centringOffset(for image: NSImage) -> CGFloat {
-        let width = imageView.superview?.bounds.width ?? MenuBarIconMetrics.statusItemLength
-        return (width - image.size.width) / 2
+    private func stopTransition() {
+        transitionTimer?.invalidate()
+        transitionTimer = nil
     }
 
     private static func findStatusBarButton() -> NSStatusBarButton? {
@@ -227,5 +416,16 @@ final class MenuBarIconAnimator {
 }
 
 private final class StatusSymbolView: NSImageView {
+    var onSizeChange: (() -> Void)?
+    private var lastSize: NSSize = .zero
+
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        if bounds.size != lastSize {
+            lastSize = bounds.size
+            onSizeChange?()
+        }
+    }
 }

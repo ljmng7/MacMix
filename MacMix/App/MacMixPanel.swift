@@ -353,6 +353,7 @@ struct MacMixControlPanel: View {
     let systemAudioPermissionStatus: SystemAudioPermissionStatusModel
     @Binding var selection: ControlPanelPage
     let menuBarVisibility: MenuBarVisibilityModel
+    let menuBarIconModel: MenuBarIconModel
     let hasStudioAccess: Bool
     let inputDeviceLock: InputDeviceLockController
     let systemVolumeTakeover: SystemVolumeTakeoverModel
@@ -381,6 +382,7 @@ struct MacMixControlPanel: View {
                 audioModel: audioModel,
                 systemAudioPermissionStatus: systemAudioPermissionStatus,
                 menuBarVisibility: menuBarVisibility,
+                menuBarIconModel: menuBarIconModel,
                 accentColor: _accentColor.selectionBinding,
                 customAccentColorHex: _accentColor.customColorHexBinding,
                 hasStudioAccess: hasStudioAccess,
@@ -818,7 +820,8 @@ private struct ControlPanelSearchResults: View {
                 "Listening Mode", "Spatial Audio", "Hidden"
             ]),
             (.personalization, "Personalization", [
-                "Appearance", "Theme Color", "Now Playing",
+                "Appearance", "Theme Color", "Menu Bar Icon", "Volume", "Output Device", "Scene",
+                "Dynamically Switch Icon", "Now Playing",
                 "Show at Top of Menu Bar Panel", "Show on Lock Screen"
             ]),
             (.settings, "Settings", [
@@ -834,7 +837,7 @@ private struct ControlPanelSearchResults: View {
             ]),
             (.scenes, "Scene", [
                 "Scene Presets", "New Scene", "Settings", "Output", "Input", "Mix",
-                "Show at Top of Panel", "Show Scene in Menu Bar Icon",
+                "Show at Top of Panel",
                 "Automatically Launch Mixed Apps", "1–9 activate scenes in order. 0 turns scenes off."
             ]),
             (.autoDucking, "Audio Focus", [
@@ -981,6 +984,7 @@ private struct ControlPanelDetail: View {
     let audioModel: AudioModel
     let systemAudioPermissionStatus: SystemAudioPermissionStatusModel
     let menuBarVisibility: MenuBarVisibilityModel
+    let menuBarIconModel: MenuBarIconModel
     @Binding var accentColor: ThemeAccentColor
     @Binding var customAccentColorHex: String
     let hasStudioAccess: Bool
@@ -1002,6 +1006,7 @@ private struct ControlPanelDetail: View {
                 ControlPanelPersonalizationPage(
                     accentColor: $accentColor,
                     customAccentColorHex: $customAccentColorHex,
+                    menuBarIconModel: menuBarIconModel,
                     hasStudioAccess: hasStudioAccess
                 )
             case .settings:
@@ -2449,6 +2454,7 @@ struct ControlPanelVolumeRow<Control: View>: View {
 private struct ControlPanelPersonalizationPage: View {
     @Binding var accentColor: ThemeAccentColor
     @Binding var customAccentColorHex: String
+    @Bindable var menuBarIconModel: MenuBarIconModel
     let hasStudioAccess: Bool
     @AppStorage(PanelVisibilityPreference.showsNowPlaying) private var showsNowPlayingInPanel = true
 
@@ -2463,6 +2469,34 @@ private struct ControlPanelPersonalizationPage: View {
             } header: {
                 StudioPromptHeader(title: "Appearance")
             }
+
+            Section {
+                MenuBarIconStylePicker(
+                    selection: $menuBarIconModel.style
+                )
+
+                Toggle(isOn: $menuBarIconModel.dynamicallySwitchesIcon) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(
+                            "Dynamically Switch Icon",
+                            comment: "Personalization toggle that briefly displays the corresponding icon in the menu bar when switching output devices or scenes."
+                        )
+                        Text(
+                            "Briefly shows the corresponding icon when switching output devices or scenes.",
+                            comment: "Subtitle explaining the Dynamically Switch Icon toggle in Personalization settings."
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
+            } header: {
+                Text(
+                    "Menu Bar Icon",
+                    comment: "Section title for customizing the MacMix menu bar icon."
+                )
+            }
+            .disabled(!hasStudioAccess)
 
             Section {
                 Toggle(isOn: $showsNowPlayingInPanel) {

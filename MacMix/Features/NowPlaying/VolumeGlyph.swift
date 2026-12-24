@@ -470,16 +470,23 @@ struct VolumeGlyph: NSViewRepresentable {
     /// SwiftUI's scheme, which a glass card can force to dark without changing the
     /// window's appearance.
     let colorScheme: ColorScheme
+    /// Draws opaque white instead of `NSColor.labelColor` (85% white in dark mode),
+    /// matching `.foregroundStyle(.white)` symbols over wallpaper previews.
+    var usesPureWhite: Bool = false
 
     func makeNSView(context: Context) -> VolumeGlyphView {
-        let view = VolumeGlyphView(glyphHeight: glyphHeight)
-        view.setColorScheme(colorScheme)
+        let view = VolumeGlyphView(glyphHeight: glyphHeight, isTemplateSource: usesPureWhite)
+        if !usesPureWhite {
+            view.setColorScheme(colorScheme)
+        }
         view.update(level, animated: false)
         return view
     }
 
     func updateNSView(_ view: VolumeGlyphView, context: Context) {
-        view.setColorScheme(colorScheme)
+        if !usesPureWhite {
+            view.setColorScheme(colorScheme)
+        }
         view.update(level, animated: !context.transaction.disablesAnimations)
     }
 }

@@ -55,8 +55,13 @@ struct MacMixApp: App {
             }
         } label: {
             if let runtime {
-                MenuBarVolumeIcon(state: runtime.audioModel.outputState, sceneSymbol: menuBarSceneSymbol,
-                                  animator: runtime.menuBarPanelCoordinator.iconAnimator)
+                MenuBarVolumeIcon(
+                    state: runtime.audioModel.outputState,
+                    activeSceneSymbol: activeMenuBarSceneSymbol,
+                    iconModel: runtime.menuBarIconModel,
+                    hasStudioAccess: entitlements.hasStudioAccess,
+                    animator: runtime.menuBarPanelCoordinator.iconAnimator
+                )
                     .accessibilityLabel(Text(verbatim: "MacMix"))
                     .onChange(of: entitlements.hasStudioAccess, initial: true) { previous, enabled in
                         edition.entitlementDidChange(from: previous, to: enabled)
@@ -88,6 +93,7 @@ struct MacMixApp: App {
                     systemAudioPermissionStatus: runtime.systemAudioPermissionStatus,
                     selection: $controlPanelSelection,
                     menuBarVisibility: runtime.menuBarVisibility,
+                    menuBarIconModel: runtime.menuBarIconModel,
                     hasStudioAccess: entitlements.hasStudioAccess,
                     inputDeviceLock: runtime.inputDeviceLock,
                     systemVolumeTakeover: runtime.systemVolumeTakeover
@@ -212,10 +218,8 @@ struct MacMixApp: App {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    private var menuBarSceneSymbol: String? {
-        guard let runtime else { return nil }
-        guard entitlements.hasStudioAccess, runtime.audioModel.sceneStore.showsMenuBarScene,
-              let id = runtime.audioModel.activeSceneID else { return nil }
+    private var activeMenuBarSceneSymbol: String? {
+        guard let runtime, let id = runtime.audioModel.activeSceneID else { return nil }
         return runtime.audioModel.sceneStore.presets.first(where: { $0.id == id })?.symbol
     }
 
@@ -262,9 +266,12 @@ private final class MacMixRuntime {
     let inputDeviceLock: InputDeviceLockController
     let systemVolumeTakeover: SystemVolumeTakeoverModel
     let menuBarVisibility: MenuBarVisibilityModel
+    let menuBarIconModel: MenuBarIconModel
     let menuBarPanelCoordinator: MenuBarPanelCoordinator
+    private var hasStudioAccess: Bool
 
     func updateStudioAccess(_ enabled: Bool) {
+        hasStudioAccess = enabled
         audioModel.updateSceneAccess(enabled)
         audioModel.updateEqualizerAccess(enabled)
         audioModel.updateAutoDuckingAccess(enabled)
@@ -274,6 +281,7 @@ private final class MacMixRuntime {
         inputDeviceLock.updateProAccess(enabled)
         systemVolumeTakeover.updateStudioAccess(enabled)
         lockScreenNowPlaying.updateStudioAccess(enabled)
+        menuBarIconModel.updateStudioAccess(enabled)
     }
 
     init(entitlements: any EntitlementProvider) {
@@ -306,10 +314,12 @@ private final class MacMixRuntime {
             defaults: defaults
         )
         let menuBarPanelCoordinator = MenuBarPanelCoordinator()
-        audioModel.sceneDidSwitch = { [weak menuBarPanelCoordinator] feedback in
-            guard defaults.object(forKey: MenuBarPreference.showsMenuBarItem) as? Bool ?? true else { return }
-            menuBarPanelCoordinator?.presentSceneFeedback(feedback)
-        }
+        let menuBarIconModel = MenuBarIconModel(
+            defaults: defaults,
+            syncLegacyScenePreference: { [weak audioModel] showsScene in
+                audioModel?.sceneStore.showsMenuBarScene = showsScene
+            }
+        )
         systemVolumeTakeover.menuBarPanelCoordinator = menuBarPanelCoordinator
         audioModel.inputDevicesDidChange = { [weak inputDeviceLock] in
             inputDeviceLock?.inputDevicesDidChange()
@@ -352,8 +362,18 @@ private final class MacMixRuntime {
         self.inputDeviceLock = inputDeviceLock
         self.systemVolumeTakeover = systemVolumeTakeover
 
+        self.hasStudioAccess = entitlements.hasStudioAccess
         self.menuBarVisibility = MenuBarVisibilityModel(isVisible: isMenuBarVisible, defaults: defaults)
+        self.menuBarIconModel = menuBarIconModel
         self.menuBarPanelCoordinator = menuBarPanelCoordinator
+        audioModel.sceneDidSwitch = { [weak self, weak menuBarPanelCoordinator, weak menuBarIconModel] feedback in
+            guard defaults.object(forKey: MenuBarPreference.showsMenuBarItem) as? Bool ?? true else { return }
+            menuBarPanelCoordinator?.presentSceneFeedback(feedback)
+            menuBarIconModel?.notifySceneSwitched(
+                symbol: feedback.symbol,
+                hasStudioAccess: self?.hasStudioAccess ?? false
+            )
+        }
         if !isMenuBarVisible {
             NSApplication.shared.setActivationPolicy(.regular)
         }
@@ -363,6 +383,8 @@ private final class MacMixRuntime {
 
 enum MenuBarPreference {
     static let showsMenuBarItem = "MacMix.ShowsMenuBarItem"
+    static let iconStyle = "MacMix.MenuBarIcon.Style"
+    static let dynamicallySwitchesIcon = "MacMix.MenuBarIcon.DynamicallySwitches"
 }
 
 @MainActor
@@ -484,20 +506,33 @@ private final class MacMixApplicationDelegate: NSObject, NSApplicationDelegate {
 
 private struct MenuBarVolumeIcon: View {
     let state: OutputAudioState
-    var sceneSymbol: String?
+    var activeSceneSymbol: String?
+    let iconModel: MenuBarIconModel
+    let hasStudioAccess: Bool
     let animator: MenuBarIconAnimator
+
+    private var currentOutput: AudioDevice? {
+        state.devices.first(where: \.isCurrent)
+    }
 
     var body: some View {
         // The visible symbol is drawn by the animator over the status item;
         // the label only reserves its space.
         Image(nsImage: MenuBarIconMetrics.placeholder(width: icon.placeholderWidth))
             .onChange(of: icon, initial: true) { animator.show(icon) }
+            .onChange(of: currentOutput?.selectionID) { oldID, newID in
+                guard oldID != nil, oldID != newID, let device = currentOutput else { return }
+                iconModel.notifyOutputDeviceChanged(to: device, hasStudioAccess: hasStudioAccess)
+            }
     }
 
     private var icon: MenuBarIcon {
-        if let sceneSymbol { return .scene(sceneSymbol) }
-        let volume = state.systemVolume ?? 1
-        return .volume(state.isSystemMuted || volume <= 0.001 ? .mute : MediaVolumeLevel(volume: volume))
+        iconModel.resolvedIcon(
+            outputState: state,
+            currentOutput: currentOutput,
+            activeSceneSymbol: activeSceneSymbol,
+            hasStudioAccess: hasStudioAccess
+        )
     }
 }
 
