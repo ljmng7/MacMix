@@ -62,12 +62,15 @@ macOS memberi Anda satu penggeser volume. MacMix memberi sisanya: kecilkan app y
 - **Penerima AirPlay dengan nama**: setiap HomePod atau speaker AirPlay punya barisnya sendiri, dan Anda bisa beralih dari grup aktif ke satu penerima.
 - **Ikon yang mudah dikenali** untuk AirPods, Beats, HomePod, Apple TV, layar eksternal, dan speaker bawaan Mac Anda, ditambah ikon yang disediakan perangkat itu sendiri.
 - **Ganti mikrofon** dan atur volume input dari panel yang sama.
+- **Kontrol Pro**: lihat level baterai Bluetooth serta ubah Mode Mendengarkan dan Audio Spasial.
+- **Sematkan & Sembunyikan**: sematkan perangkat input atau output favorit di panel, atau sembunyikan yang tidak diperlukan.
 
 ### 🎚️ Mixing per app
 
 - **Kecilkan app apa pun** saat sedang diputar, atau naikkan hingga **200%** (opsional, di Pengaturan).
 - **Mengingat level Anda** dan memulihkannya saat app diputar lagi.
 - **Menemukan app sebenarnya** di balik pemutaran web, termasuk app iPad yang memutar media melalui WebKit.
+- **Sematkan, Sembunyikan & Daftar Blokir**: sematkan atau sembunyikan app di mixer; app yang disembunyikan tetap sinkron dengan Daftar Blokir agar tidak ikut dicampur.
 
 ### 🍃 Ringan sejak awal
 
@@ -79,7 +82,7 @@ macOS memberi Anda satu penggeser volume. MacMix memberi sisanya: kecilkan app y
 
 **Semua fitur MacMix bersumber terbuka, termasuk MacMix Studio.** Bangun repositori ini sendiri dan Anda mendapatkan app lengkap dengan semua fitur terbuka: tanpa lisensi, tanpa akun, tanpa ada yang ditahan.
 
-Unduhan di halaman Releases adalah **Distribution**: build resmi dari app yang sama. App ini gratis digunakan, dengan **MacMix Studio** sebagai pembelian opsional sekali bayar yang membuka fitur Studio di build tersebut. Tidak ada “app Studio” terpisah; lisensi membuka fitur di app yang sama, dan pengaturan Anda tetap utuh.
+Unduhan di halaman Releases adalah **Distribution**: build resmi dari app yang sama. App ini gratis digunakan, dengan **MacMix Studio** sebagai pembelian opsional sekali bayar (dengan uji coba gratis 14 hari) yang membuka fitur Studio di build tersebut. Tidak ada “app Studio” terpisah; lisensi membuka fitur di app yang sama, dan pengaturan Anda tetap utuh.
 
 | Fitur yang disertakan | <div align="center">Dibangun dari kode sumber<br>terbuka<br><sub>(repositori ini)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(gratis)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(Studio)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> |
 | --- | :---: | :---: | :---: |
@@ -88,14 +91,16 @@ Unduhan di halaman Releases adalah **Distribution**: build resmi dari app yang s
 | Penguatan 200% per app | ✅ | ✅ | ✅ |
 | Laporan masukan dengan log diagnostik anonim | ✅ | ✅ | ✅ |
 | **Kontrol Pro** — level baterai perangkat Bluetooth, Mode Mendengarkan, dan Audio Spasial | ✅ | ✅ | ✅ |
+| **Daftar Blokir** — keluarkan app tertentu dari mixing | ✅ | ✅ | ✅ |
+| **Sematkan & Sembunyikan** — sematkan atau sembunyikan perangkat dan app di panel | ✅ | ✅ | ✅ |
 | **EQ Kustom** — setel suara setiap app dan simpan preset Anda | ✅ | — | ✅ |
 | **Output Multi-Perangkat** — satu app di beberapa perangkat sekaligus, masing-masing dengan volumenya sendiri | ✅ | — | ✅ |
-| **Sedang Diputar** — lihat dan kontrol media yang sedang diputar | ✅ | — | ✅ |
+| **Fokus Audio** — turunkan volume app lain secara otomatis saat mikrofon dipakai atau app terpilih memutar suara | ✅ | — | ✅ |
+| **Sedang Diputar** — lihat dan kontrol media yang sedang diputar di bar menu dan layar terkunci | ✅ | — | ✅ |
 | **Preset Adegan** — simpan perangkat dan volume app, lalu beralih dengan satu klik | ✅ | — | ✅ |
-| **Kontrol Volume Sistem** — ambil alih tombol volume untuk kontrol yang lebih halus | ✅ | — | ✅ |
+| **Kontrol Volume Sistem** — ambil alih tombol volume untuk kontrol lebih halus, plus pintasan mix dan adegan | ✅ | — | ✅ |
 | **Kunci Perangkat Input** — cegah macOS mengganti mikrofon Anda | ✅ | — | ✅ |
-| **Daftar Blokir** — keluarkan app tertentu dari mixing | ✅ | — | ✅ |
-| **Personalisasi** — tema kustom | ✅ | — | ✅ |
+| **Personalisasi** — warna tema kustom, gaya ikon bar menu, dan peralihan dinamis | ✅ | — | ✅ |
 | Ditandatangani dan dinotarisasi oleh pengembang | — | ✅ | ✅ |
 | Pembaruan otomatis | — | ✅ | ✅ |
 | **Akses Awal Beta** — coba fitur baru lebih dulu | — | ✅ | ✅ |

@@ -62,12 +62,15 @@ macOS gibt dir einen einzigen Lautstärkeregler. MacMix gibt dir den Rest: Mach 
 - **AirPlay-Empfänger mit Namen**: Jeder HomePod und jeder AirPlay-Lautsprecher hat eine eigene Zeile, und du kannst aus einer aktiven Gruppe zu einem einzelnen Empfänger wechseln.
 - **Erkennbare Symbole** für AirPods, Beats, HomePod, Apple TV, externe Displays und die eingebauten Lautsprecher deines Mac, dazu das Symbol, das ein Gerät selbst mitbringt.
 - **Mikrofon wechseln** und die Eingangslautstärke im selben Fenster anpassen.
+- **Pro-Steuerung**: Bluetooth-Akkustände prüfen sowie Geräuschkontrolle und 3D-Audio direkt umschalten.
+- **Anheften & Ausblenden**: Bevorzugte Ein- und Ausgabegeräte im Panel anheften oder nicht benötigte ausblenden.
 
 ### 🎚️ Lautstärke pro App
 
 - **Mach jede App leiser**, während sie spielt, oder verstärke sie auf bis zu **200 %** (optional in den Einstellungen).
 - **Merkt sich deine Pegel** und stellt sie wieder her, wenn die App erneut spielt.
 - **Findet die echte App** hinter Web-Wiedergabe, auch bei iPad-Apps, die Medien über WebKit abspielen.
+- **Anheften, Ausblenden & Sperrliste**: Mix-Apps im Panel anheften oder ausblenden; ausgeblendete Apps bleiben mit der Sperrliste synchron und werden vom Mischen ausgenommen.
 
 ### 🍃 Leicht gebaut
 
@@ -79,7 +82,7 @@ macOS gibt dir einen einzigen Lautstärkeregler. MacMix gibt dir den Rest: Mach 
 
 **Alle Funktionen von MacMix sind Open Source – MacMix Studio eingeschlossen.** Wenn du dieses Repository selbst baust, bekommst du die vollständige App mit allen freigeschalteten Funktionen: ohne Lizenz, ohne Konto, ohne Einschränkungen.
 
-Der Download auf der Releases-Seite ist **Distribution**: der offizielle Build derselben App. Er ist kostenlos nutzbar, und **MacMix Studio** ist ein optionaler Einmalkauf, der die Studio-Funktionen in diesem Build freischaltet. Es gibt keine separate „Studio-App“ – eine Lizenz schaltet Funktionen in derselben App frei, und deine Einstellungen bleiben erhalten.
+Der Download auf der Releases-Seite ist **Distribution**: der offizielle Build derselben App. Er ist kostenlos nutzbar, und **MacMix Studio** ist ein optionaler Einmalkauf (mit 14-tägiger kostenloser Testversion), der die Studio-Funktionen in diesem Build freischaltet. Es gibt keine separate „Studio-App“ – eine Lizenz schaltet Funktionen in derselben App frei, und deine Einstellungen bleiben erhalten.
 
 | Enthaltene Funktionen | <div align="center">Aus dem Quellcode<br><sub>(dieses Repository)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(kostenlos)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(Studio)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> |
 | --- | :---: | :---: | :---: |
@@ -88,14 +91,16 @@ Der Download auf der Releases-Seite ist **Distribution**: der offizielle Build d
 | 200 % Verstärkung pro App | ✅ | ✅ | ✅ |
 | Feedback mit anonymisierten Diagnoseprotokollen | ✅ | ✅ | ✅ |
 | **Pro-Steuerung** — Akkustand von Bluetooth-Geräten, Hörmodus und 3D-Audio | ✅ | ✅ | ✅ |
+| **Sperrliste** — bestimmte Apps vom Mischen ausnehmen | ✅ | ✅ | ✅ |
+| **Anheften & Ausblenden** — Geräte und Apps im Panel anheften oder ausblenden | ✅ | ✅ | ✅ |
 | **Eigener EQ** — Klang jeder App anpassen und als Voreinstellung sichern | ✅ | — | ✅ |
 | **Ausgabe auf mehrere Geräte** — eine App auf mehreren Geräten gleichzeitig, jedes mit eigener Lautstärke | ✅ | — | ✅ |
-| **Aktuelle Wiedergabe** — laufende Medien sehen und steuern | ✅ | — | ✅ |
+| **Audiofokus** — andere Apps automatisch leiser stellen, wenn das Mikrofon genutzt wird oder ausgewählte Apps Ton wiedergeben | ✅ | — | ✅ |
+| **Aktuelle Wiedergabe** — laufende Medien in der Menüleiste und auf dem Sperrbildschirm sehen und steuern | ✅ | — | ✅ |
 | **Szenenvoreinstellungen** — Geräte und App-Lautstärken sichern und mit einem Klick wechseln | ✅ | — | ✅ |
-| **Systemlautstärkeregelung** — Lautstärketasten übernehmen für eine feinere Regelung | ✅ | — | ✅ |
+| **Systemlautstärkeregelung** — Lautstärketasten für eine feinere Regelung übernehmen, plus Mix- und Szenen-Kurzbefehle | ✅ | — | ✅ |
 | **Eingabegerät sperren** — verhindern, dass macOS das Mikrofon wechselt | ✅ | — | ✅ |
-| **Sperrliste** — bestimmte Apps vom Mischen ausnehmen | ✅ | — | ✅ |
-| **Personalisierung** — eigene Designs | ✅ | — | ✅ |
+| **Personalisierung** — eigene Designfarben, Menüleistensymbol-Stile und dynamisches Wechseln | ✅ | — | ✅ |
 | Vom Entwickler signiert und notarisiert | — | ✅ | ✅ |
 | Automatische Updates | — | ✅ | ✅ |
 | **Frühzugang zu Betaversionen** — neue Funktionen zuerst ausprobieren | — | ✅ | ✅ |

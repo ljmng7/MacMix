@@ -62,12 +62,15 @@ macOS size tek bir ses kaydırıcısı verir. MacMix gerisini verir: müziğiniz
 - **AirPlay alıcıları adlarıyla**: her HomePod veya AirPlay hoparlörü kendi satırında yer alır ve etkin bir gruptan tek bir alıcıya geçebilirsiniz.
 - AirPods, Beats, HomePod, Apple TV, harici ekranlar ve Mac’inizin kendi hoparlörleri için **tanıdık simgeler**; ayrıca aygıtın kendi sağladığı simge.
 - Aynı panelden **mikrofon değiştirin** ve giriş ses düzeyini ayarlayın.
+- **Pro Denetimler**: Bluetooth pil düzeylerini görün, Dinleme Modu ve Uzamsal Ses arasında geçiş yapın.
+- **Sabitle ve Gizle**: Sık kullandığınız giriş veya çıkış aygıtlarını panele sabitleyin ya da gereksiz olanları gizleyin.
 
 ### 🎚️ Uygulama başına karıştırma
 
 - Çalarken **herhangi bir uygulamanın sesini kısın** ya da **%200**’e kadar yükseltin (isteğe bağlı, Ayarlar’da).
 - **Ses düzeylerinizi hatırlar** ve uygulama yeniden çaldığında geri yükler.
 - WebKit ile medya oynatan iPad uygulamaları dahil, web tabanlı oynatmanın arkasındaki **gerçek uygulamayı bulur**.
+- **Sabitle, Gizle ve Engelleme Listesi**: Mikserde uygulamaları sabitleyin veya gizleyin; gizlenen uygulamalar karıştırma dışında kalmak üzere Engelleme Listesi ile eşzamanlı kalır.
 
 ### 🍃 Hafif tasarım
 
@@ -79,7 +82,7 @@ macOS size tek bir ses kaydırıcısı verir. MacMix gerisini verir: müziğiniz
 
 **MacMix’in tüm özellikleri, MacMix Studio dahil, açık kaynaktır.** Bu depoyu kendiniz derlediğinizde tüm özellikleri açık, eksiksiz uygulamayı elde edersiniz: lisans yok, hesap yok, saklanan hiçbir şey yok.
 
-Releases sayfasındaki indirme **Distribution**’dır: aynı uygulamanın resmî derlemesi. Ücretsiz kullanılır; **MacMix Studio** ise bu derlemede Studio özelliklerinin kilidini açan isteğe bağlı, tek seferlik bir satın alımdır. Ayrı bir “Studio uygulaması” yoktur; lisans aynı uygulamada özelliklerin kilidini açar ve ayarlarınız olduğu gibi kalır.
+Releases sayfasındaki indirme **Distribution**’dır: aynı uygulamanın resmî derlemesi. Ücretsiz kullanılır; **MacMix Studio** ise bu derlemede Studio özelliklerinin kilidini açan isteğe bağlı, tek seferlik bir satın alımdır (14 günlük ücretsiz deneme ile). Ayrı bir “Studio uygulaması” yoktur; lisans aynı uygulamada özelliklerin kilidini açar ve ayarlarınız olduğu gibi kalır.
 
 | Dahil olan özellikler | <div align="center">Kaynaktan derlenen<br><sub>(bu depo)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(ücretsiz)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(Studio)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> |
 | --- | :---: | :---: | :---: |
@@ -88,14 +91,16 @@ Releases sayfasındaki indirme **Distribution**’dır: aynı uygulamanın resm�
 | Uygulama başına %200 yükseltme | ✅ | ✅ | ✅ |
 | Anonimleştirilmiş tanılama kayıtlarıyla geri bildirim | ✅ | ✅ | ✅ |
 | **Pro Denetimler** — Bluetooth aygıt pil düzeyleri, Dinleme Modu ve Uzamsal Ses | ✅ | ✅ | ✅ |
+| **Engelleme Listesi** — seçtiğiniz uygulamaları karıştırma dışında bırakın | ✅ | ✅ | ✅ |
+| **Sabitle ve Gizle** — paneldeki aygıtları ve uygulamaları sabitleyin veya gizleyin | ✅ | ✅ | ✅ |
 | **Özel EQ** — her uygulamanın sesini ayarlayın ve ön ayar olarak kaydedin | ✅ | — | ✅ |
 | **Çoklu Cihaz Çıkışı** — bir uygulamayı aynı anda birden çok aygıtta çalın, her aygıtın kendi ses düzeyiyle | ✅ | — | ✅ |
-| **Şu An Çalınan** — çalan medyayı görüntüleyin ve denetleyin | ✅ | — | ✅ |
+| **Ses Odağı** — mikrofon kullanılırken veya seçili uygulamalar ses çalarken diğer uygulamaların sesini otomatik kısın | ✅ | — | ✅ |
+| **Şu An Çalınan** — menü çubuğunda ve kilit ekranında çalan medyayı görüntüleyin ve denetleyin | ✅ | — | ✅ |
 | **Sahne Ön Ayarları** — aygıtları ve uygulama ses düzeylerini kaydedin, tek tıkla geçin | ✅ | — | ✅ |
-| **Sistem Ses Düzeyi Denetimleri** — daha akıcı denetim için ses tuşlarını devralın | ✅ | — | ✅ |
+| **Sistem Ses Düzeyi Denetimleri** — daha akıcı denetim için ses tuşlarını devralın, ayrıca miks ve sahne kısayolları | ✅ | — | ✅ |
 | **Giriş Aygıtını Kilitle** — macOS’in mikrofonunuzu değiştirmesini önleyin | ✅ | — | ✅ |
-| **Engelleme Listesi** — seçtiğiniz uygulamaları karıştırma dışında bırakın | ✅ | — | ✅ |
-| **Kişiselleştirme** — özel temalar | ✅ | — | ✅ |
+| **Kişiselleştirme** — özel tema renkleri, menü çubuğu simgesi stilleri ve dinamik geçiş | ✅ | — | ✅ |
 | Geliştirici tarafından imzalı ve onaylı | — | ✅ | ✅ |
 | Otomatik güncellemeler | — | ✅ | ✅ |
 | **Beta Sürümlere Erken Erişim** — yeni özellikleri ilk siz deneyin | — | ✅ | ✅ |

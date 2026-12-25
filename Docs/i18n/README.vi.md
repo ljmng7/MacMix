@@ -62,12 +62,15 @@ macOS chỉ cho bạn một thanh trượt âm lượng. MacMix lo phần còn l
 - **Thiết bị nhận AirPlay theo tên**: mỗi HomePod hay loa AirPlay có một dòng riêng, và bạn có thể chuyển từ một nhóm đang dùng sang một thiết bị nhận duy nhất.
 - **Biểu tượng dễ nhận ra** cho AirPods, Beats, HomePod, Apple TV, màn hình ngoài và loa tích hợp của máy Mac, cùng biểu tượng do chính thiết bị cung cấp.
 - **Chuyển micrô** và chỉnh âm lượng đầu vào ngay trong cùng bảng điều khiển.
+- **Điều khiển Pro**: xem mức pin Bluetooth và chuyển Chế độ nghe hay Âm thanh không gian.
+- **Ghim & Ẩn**: ghim thiết bị đầu vào hoặc đầu ra hay dùng lên đầu bảng, hoặc ẩn những thiết bị không cần thiết.
 
 ### 🎚️ Trộn âm theo ứng dụng
 
 - **Giảm âm lượng bất kỳ ứng dụng nào** khi đang phát, hoặc tăng lên tới **200%** (tùy chọn, trong Cài đặt).
 - **Ghi nhớ mức âm lượng** và khôi phục khi ứng dụng phát lại.
 - **Tìm đúng ứng dụng** đứng sau nội dung phát qua web, kể cả ứng dụng iPad phát nội dung bằng WebKit.
+- **Ghim, Ẩn & Danh sách chặn**: ghim hoặc ẩn ứng dụng trong bộ trộn; ứng dụng bị ẩn được đồng bộ với Danh sách chặn để không tham gia trộn âm.
 
 ### 🍃 Nhẹ nhàng từ thiết kế
 
@@ -79,7 +82,7 @@ macOS chỉ cho bạn một thanh trượt âm lượng. MacMix lo phần còn l
 
 **Mọi tính năng của MacMix đều là mã nguồn mở, kể cả MacMix Studio.** Tự build kho mã này, bạn sẽ có ứng dụng đầy đủ với mọi tính năng đã được mở khóa: không cần giấy phép, không cần tài khoản, không giữ lại thứ gì.
 
-Bản tải xuống trên trang Releases là **Distribution**: bản build chính thức của cùng ứng dụng. Bản này dùng miễn phí, còn **MacMix Studio** là khoản mua một lần tùy chọn để mở khóa các tính năng Studio trong bản build đó. Không có “ứng dụng Studio” riêng; giấy phép chỉ mở khóa tính năng trong cùng ứng dụng, và cài đặt của bạn vẫn giữ nguyên.
+Bản tải xuống trên trang Releases là **Distribution**: bản build chính thức của cùng ứng dụng. Bản này dùng miễn phí, còn **MacMix Studio** là khoản mua một lần tùy chọn (kèm dùng thử miễn phí 14 ngày) để mở khóa các tính năng Studio trong bản build đó. Không có “ứng dụng Studio” riêng; giấy phép chỉ mở khóa tính năng trong cùng ứng dụng, và cài đặt của bạn vẫn giữ nguyên.
 
 | Tính năng đi kèm | <div align="center">Tự build từ mã nguồn<br><sub>(kho mã này)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(miễn phí)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(Studio)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> |
 | --- | :---: | :---: | :---: |
@@ -88,14 +91,16 @@ Bản tải xuống trên trang Releases là **Distribution**: bản build chín
 | Tăng âm lượng ứng dụng tới 200% | ✅ | ✅ | ✅ |
 | Gửi phản hồi kèm nhật ký chẩn đoán ẩn danh | ✅ | ✅ | ✅ |
 | **Điều khiển Pro** — mức pin thiết bị Bluetooth, Chế độ nghe và Âm thanh không gian | ✅ | ✅ | ✅ |
+| **Danh sách chặn** — loại các ứng dụng đã chọn khỏi việc trộn âm | ✅ | ✅ | ✅ |
+| **Ghim & Ẩn** — ghim hoặc ẩn thiết bị và ứng dụng trong bảng điều khiển | ✅ | ✅ | ✅ |
 | **EQ tùy chỉnh** — tinh chỉnh âm thanh từng ứng dụng và lưu cài đặt sẵn | ✅ | — | ✅ |
 | **Đầu ra nhiều thiết bị** — một ứng dụng phát trên nhiều thiết bị cùng lúc, mỗi thiết bị có âm lượng riêng | ✅ | — | ✅ |
-| **Đang phát** — xem và điều khiển nội dung đang phát | ✅ | — | ✅ |
+| **Ưu tiên âm thanh** — tự động giảm âm lượng ứng dụng khác khi dùng micro hoặc khi ứng dụng đã chọn phát âm thanh | ✅ | — | ✅ |
+| **Đang phát** — xem và điều khiển nội dung đang phát trên thanh menu và màn hình khóa | ✅ | — | ✅ |
 | **Cài đặt sẵn cảnh** — lưu thiết bị và âm lượng ứng dụng, chuyển đổi bằng một cú nhấp | ✅ | — | ✅ |
-| **Điều khiển âm lượng hệ thống** — tiếp quản phím âm lượng để điều chỉnh mượt hơn | ✅ | — | ✅ |
+| **Điều khiển âm lượng hệ thống** — tiếp quản phím âm lượng mượt hơn cùng phím tắt trộn âm và cảnh | ✅ | — | ✅ |
 | **Khóa thiết bị đầu vào** — ngăn macOS tự đổi micrô | ✅ | — | ✅ |
-| **Danh sách chặn** — loại các ứng dụng đã chọn khỏi việc trộn âm | ✅ | — | ✅ |
-| **Cá nhân hóa** — chủ đề tùy chỉnh | ✅ | — | ✅ |
+| **Cá nhân hóa** — màu chủ đề tùy chỉnh, kiểu biểu tượng thanh menu và chuyển đổi linh hoạt | ✅ | — | ✅ |
 | Được nhà phát triển ký và công chứng | — | ✅ | ✅ |
 | Tự động cập nhật | — | ✅ | ✅ |
 | **Trải nghiệm sớm bản Beta** — dùng thử tính năng mới trước tiên | — | ✅ | ✅ |

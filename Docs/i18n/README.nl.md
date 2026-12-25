@@ -62,12 +62,15 @@ macOS geeft je één volumeschuifknop. MacMix geeft je de rest: zet een luidruch
 - **AirPlay-ontvangers op naam**: elke HomePod of AirPlay-luidspreker krijgt een eigen rij, en je kunt vanuit een actieve groep naar één ontvanger wisselen.
 - **Herkenbare symbolen** voor AirPods, Beats, HomePod, Apple TV, externe beeldschermen en de luidsprekers van je Mac, plus het symbool dat een apparaat zelf meelevert.
 - **Wissel van microfoon** en pas het invoervolume aan in hetzelfde paneel.
+- **Pro-bediening**: bekijk Bluetooth-batterijniveaus en schakel tussen luistermodus en ruimtelijke audio.
+- **Vastmaken en verbergen**: maak favoriete invoer- en uitvoerapparaten vast of verberg apparaten die je niet gebruikt.
 
 ### 🎚️ Mixen per app
 
 - **Zet elke app zachter** terwijl die speelt, of versterk tot **200%** (optioneel, in de instellingen).
 - **Onthoudt je niveaus** en herstelt ze wanneer de app weer speelt.
 - **Vindt de echte app** achter webweergave, ook iPad-apps die media via WebKit afspelen.
+- **Vastmaken, verbergen en Blokkeerlijst**: maak apps vast of verberg ze in de mixer; verborgen apps blijven gesynchroniseerd met de Blokkeerlijst om buiten het mixen te blijven.
 
 ### 🍃 Licht van opzet
 
@@ -79,7 +82,7 @@ macOS geeft je één volumeschuifknop. MacMix geeft je de rest: zet een luidruch
 
 **Alle functies van MacMix zijn open source, MacMix Studio inbegrepen.** Bouw je deze repository zelf, dan krijg je de volledige app met alle functies ontgrendeld: geen licentie, geen account, niets achtergehouden.
 
-De download op de Releases-pagina is **Distribution**: de officiële build van dezelfde app. Die is gratis te gebruiken, en **MacMix Studio** is een optionele eenmalige aankoop die de Studio-functies in die build ontgrendelt. Er is geen aparte ‘Studio-app’: een licentie ontgrendelt functies in dezelfde app, en je instellingen blijven waar ze zijn.
+De download op de Releases-pagina is **Distribution**: de officiële build van dezelfde app. Die is gratis te gebruiken, en **MacMix Studio** is een optionele eenmalige aankoop (met 14 dagen gratis proefperiode) die de Studio-functies in die build ontgrendelt. Er is geen aparte ‘Studio-app’: een licentie ontgrendelt functies in dezelfde app, en je instellingen blijven waar ze zijn.
 
 | Inbegrepen functies | <div align="center">Zelf gebouwd<br><sub>(deze repository)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(gratis)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(Studio)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> |
 | --- | :---: | :---: | :---: |
@@ -88,14 +91,16 @@ De download op de Releases-pagina is **Distribution**: de officiële build van d
 | 200% versterking per app | ✅ | ✅ | ✅ |
 | Feedback met geanonimiseerde diagnoselogboeken | ✅ | ✅ | ✅ |
 | **Pro-bediening** — batterijniveau van Bluetooth-apparaten, luistermodus en ruimtelijke audio | ✅ | ✅ | ✅ |
+| **Blokkeerlijst** — laat geselecteerde apps buiten het mixen | ✅ | ✅ | ✅ |
+| **Vastmaken en verbergen** — maak apparaten en apps vast of verberg ze in het paneel | ✅ | ✅ | ✅ |
 | **Aangepaste EQ** — stem het geluid van elke app af en bewaar je voorinstellingen | ✅ | — | ✅ |
 | **Uitvoer naar meerdere apparaten** — één app op meerdere apparaten tegelijk, elk met een eigen volume | ✅ | — | ✅ |
-| **Speelt nu** — bekijk en bedien wat er nu speelt | ✅ | — | ✅ |
+| **Audiofocus** — verlaag automatisch het volume van andere apps wanneer de microfoon wordt gebruikt of gekozen apps geluid afspelen | ✅ | — | ✅ |
+| **Speelt nu** — bekijk en bedien wat er nu speelt in de menubalk en op het toegangsscherm | ✅ | — | ✅ |
 | **Scènevoorinstellingen** — bewaar apparaten en app-volumes en wissel met één klik | ✅ | — | ✅ |
-| **Systeemvolume regelen** — neem de volumetoetsen over voor soepelere regeling | ✅ | — | ✅ |
+| **Systeemvolume regelen** — neem de volumetoetsen over voor soepelere regeling, plus sneltoetsen voor mixen en scènes | ✅ | — | ✅ |
 | **Invoerapparaat vergrendelen** — voorkom dat macOS van microfoon wisselt | ✅ | — | ✅ |
-| **Blokkeerlijst** — laat geselecteerde apps buiten het mixen | ✅ | — | ✅ |
-| **Personalisatie** — eigen thema’s | ✅ | — | ✅ |
+| **Personalisatie** — eigen themakleuren, menubalksymboolstijlen en dynamisch wisselen | ✅ | — | ✅ |
 | Ondertekend en genotariseerd door de ontwikkelaar | — | ✅ | ✅ |
 | Automatische updates | — | ✅ | ✅ |
 | **Vroege toegang tot bèta’s** — probeer nieuwe functies als eerste | — | ✅ | ✅ |

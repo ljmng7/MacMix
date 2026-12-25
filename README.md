@@ -62,12 +62,15 @@ macOS gives you one volume slider. MacMix gives you the rest: turn a noisy app d
 - **AirPlay receivers by name** — each HomePod or AirPlay speaker gets its own row, and you can switch to a single receiver from an active group.
 - **Recognizable icons** for AirPods, Beats, HomePod, Apple TV, external displays and your Mac's own speakers, plus the icon a device provides itself.
 - **Switch microphones** and adjust input volume from the same panel.
+- **Pro Control** — check Bluetooth battery levels and switch Listening Mode and Spatial Audio.
+- **Pin & Hide** — pin favorite input or output devices, or hide devices you don't need.
 
 ### 🎚️ Per-App Mixing
 
 - **Turn any app down** while it is playing, or boost it up to **200%** (optional, in Settings).
 - **Remembers your levels** and restores them when the app plays again.
 - **Finds the real app** behind web-based playback, including iPad apps that play media through WebKit.
+- **Pin, Hide & Blacklist** — pin or hide apps in the mixer; hidden apps stay in sync with the Blacklist to stay out of mixing.
 
 ### 🍃 Light by Design
 
@@ -79,7 +82,7 @@ macOS gives you one volume slider. MacMix gives you the rest: turn a noisy app d
 
 **Every MacMix feature is open source, MacMix Studio included.** Build this repository yourself and you get the complete app with every feature unlocked — no license, no account, nothing held back.
 
-The download on the Releases page is **Distribution**: the official build of the same app. It is free to use, with **MacMix Studio** as an optional one-time purchase that unlocks the Studio features in that build. There is no separate "Studio app"; a license unlocks features in the same app, and your settings stay where they are.
+The download on the Releases page is **Distribution**: the official build of the same app. It is free to use, with **MacMix Studio** as an optional one-time purchase (with a 14-day free trial) that unlocks the Studio features in that build. There is no separate "Studio app"; a license unlocks features in the same app, and your settings stay where they are.
 
 | Included features | <div align="center">Built from source<br><sub>(this repository)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(free)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(Studio)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> |
 | --- | :---: | :---: | :---: |
@@ -88,14 +91,16 @@ The download on the Releases page is **Distribution**: the official build of the
 | 200% per-app boost | ✅ | ✅ | ✅ |
 | Feedback reports with anonymized diagnostic logs | ✅ | ✅ | ✅ |
 | **Pro Control** — Bluetooth battery levels, Listening Mode and Spatial Audio | ✅ | ✅ | ✅ |
+| **Blacklist** — leave selected apps out of mixing | ✅ | ✅ | ✅ |
+| **Pin & Hide** — pin or hide devices and apps in the panel | ✅ | ✅ | ✅ |
 | **Custom EQ** per app, with saved presets | ✅ | — | ✅ |
 | **Multi-Device Output** — one app on several devices, each with its own volume | ✅ | — | ✅ |
-| **Now Playing** — view and control the current media | ✅ | — | ✅ |
+| **Audio Focus** — automatically lower other apps when using the microphone or when selected apps play audio | ✅ | — | ✅ |
+| **Now Playing** — view and control the current media in the menu bar and on the Lock Screen | ✅ | — | ✅ |
 | **Scene Presets** — save devices and app volumes, switch in one click | ✅ | — | ✅ |
-| **System Volume Controls** — take over the volume keys for smoother control | ✅ | — | ✅ |
+| **System Volume Controls** — take over the volume keys for smoother control, plus mix and scene shortcuts | ✅ | — | ✅ |
 | **Input Device Lock** — keep macOS from switching your microphone | ✅ | — | ✅ |
-| **Blacklist** — leave selected apps out of mixing | ✅ | — | ✅ |
-| **Personalization** — custom themes | ✅ | — | ✅ |
+| **Personalization** — custom theme colors, menu bar icon styles and dynamic switching | ✅ | — | ✅ |
 | Signed and notarized by the developer | — | ✅ | ✅ |
 | Automatic updates | — | ✅ | ✅ |
 | **Beta Early Access** — try new features first | — | ✅ | ✅ |

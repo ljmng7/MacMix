@@ -62,12 +62,15 @@ macOS daje Ci jeden suwak głośności. MacMix daje całą resztę: przycisz ha�
 - **Odbiorniki AirPlay z nazwami**: każdy HomePod i głośnik AirPlay ma własny wiersz, a z aktywnej grupy można przejść do jednego odbiornika.
 - **Rozpoznawalne ikony** dla AirPods, Beats, HomePod, Apple TV, monitorów zewnętrznych i wbudowanych głośników Maca, a także ikona dostarczana przez samo urządzenie.
 - **Przełączaj mikrofony** i reguluj głośność wejścia w tym samym panelu.
+- **Sterowanie Pro**: sprawdzaj poziom baterii Bluetooth oraz przełączaj tryb słuchania i dźwięk przestrzenny.
+- **Przypnij i ukryj**: przypinaj ulubione urządzenia wejściowe i wyjściowe lub ukrywaj te, których nie potrzebujesz.
 
 ### 🎚️ Miksowanie aplikacji
 
 - **Przycisz dowolną aplikację** podczas odtwarzania albo wzmocnij ją do **200%** (opcjonalnie, w ustawieniach).
 - **Zapamiętuje poziomy** i przywraca je, gdy aplikacja znów zaczyna grać.
 - **Znajduje właściwą aplikację** stojącą za odtwarzaniem w przeglądarce, w tym aplikacje na iPada odtwarzające multimedia przez WebKit.
+- **Przypnij, ukryj i Lista blokowanych**: przypinaj lub ukrywaj aplikacje w mikserze; ukryte aplikacje pozostają zsynchronizowane z Listą blokowanych i są pomijane w miksowaniu.
 
 ### 🍃 Lekki z założenia
 
@@ -79,7 +82,7 @@ macOS daje Ci jeden suwak głośności. MacMix daje całą resztę: przycisz ha�
 
 **Wszystkie funkcje MacMix mają otwarty kod, łącznie z MacMix Studio.** Gdy samodzielnie zbudujesz to repozytorium, otrzymasz pełną aplikację z odblokowanymi wszystkimi funkcjami: bez licencji, bez konta, bez żadnych ograniczeń.
 
-Do pobrania na stronie Releases jest **Distribution**: oficjalna kompilacja tej samej aplikacji. Jest darmowa, a **MacMix Studio** to opcjonalny jednorazowy zakup, który odblokowuje funkcje Studio w tej kompilacji. Nie ma osobnej „aplikacji Studio” — licencja odblokowuje funkcje w tej samej aplikacji, a Twoje ustawienia pozostają bez zmian.
+Do pobrania na stronie Releases jest **Distribution**: oficjalna kompilacja tej samej aplikacji. Jest darmowa, a **MacMix Studio** to opcjonalny jednorazowy zakup (z 14-dniowym darmowym okresem próbnym), który odblokowuje funkcje Studio w tej kompilacji. Nie ma osobnej „aplikacji Studio” — licencja odblokowuje funkcje w tej samej aplikacji, a Twoje ustawienia pozostają bez zmian.
 
 | Zawarte funkcje | <div align="center">Zbudowana ze źródeł<br><sub>(to repozytorium)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(darmowa)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(Studio)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> |
 | --- | :---: | :---: | :---: |
@@ -88,14 +91,16 @@ Do pobrania na stronie Releases jest **Distribution**: oficjalna kompilacja tej 
 | Wzmocnienie aplikacji do 200% | ✅ | ✅ | ✅ |
 | Zgłoszenia z anonimowymi dziennikami diagnostycznymi | ✅ | ✅ | ✅ |
 | **Sterowanie Pro** — poziom baterii urządzeń Bluetooth, tryb słuchania i dźwięk przestrzenny | ✅ | ✅ | ✅ |
+| **Lista blokowanych** — wyklucz wybrane aplikacje z miksowania | ✅ | ✅ | ✅ |
+| **Przypnij i ukryj** — przypinaj lub ukrywaj urządzenia i aplikacje w panelu | ✅ | ✅ | ✅ |
 | **Własny EQ** — dostrój dźwięk każdej aplikacji i zapisuj własne ustawienia | ✅ | — | ✅ |
 | **Wyjście na wiele urządzeń** — jedna aplikacja na kilku urządzeniach naraz, każde z własną głośnością | ✅ | — | ✅ |
-| **Teraz odtwarzane** — podgląd i sterowanie bieżącym odtwarzaniem | ✅ | — | ✅ |
+| **Priorytet audio** — automatycznie ścisza inne aplikacje podczas korzystania z mikrofonu lub odtwarzania dźwięku przez wybrane aplikacje | ✅ | — | ✅ |
+| **Teraz odtwarzane** — podgląd i sterowanie odtwarzaniem na pasku menu i na ekranie blokady | ✅ | — | ✅ |
 | **Ustawienia scen** — zapisuj urządzenia i głośność aplikacji, przełączaj jednym kliknięciem | ✅ | — | ✅ |
-| **Sterowanie głośnością systemu** — przejmij klawisze głośności dla płynniejszej regulacji | ✅ | — | ✅ |
+| **Sterowanie głośnością systemu** — przejmij klawisze głośności dla płynniejszej regulacji oraz skróty miksera i scen | ✅ | — | ✅ |
 | **Zablokuj urządzenie wejściowe** — nie pozwól macOS zmieniać mikrofonu | ✅ | — | ✅ |
-| **Lista blokowanych** — wyklucz wybrane aplikacje z miksowania | ✅ | — | ✅ |
-| **Personalizacja** — własne motywy | ✅ | — | ✅ |
+| **Personalizacja** — własne kolory motywu, style ikony na pasku menu i dynamiczne przełączanie | ✅ | — | ✅ |
 | Podpisana i poświadczona przez dewelopera | — | ✅ | ✅ |
 | Automatyczne aktualizacje | — | ✅ | ✅ |
 | **Wczesny dostęp do wersji beta** — wypróbuj nowości jako pierwszy | — | ✅ | ✅ |

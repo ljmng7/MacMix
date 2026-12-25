@@ -62,12 +62,15 @@ macOS te da un solo control de volumen. MacMix te da todo lo demás: baja una ap
 - **Receptores AirPlay por su nombre**: cada HomePod o altavoz AirPlay tiene su propia fila, y puedes pasar de un grupo activo a un solo receptor.
 - **Iconos reconocibles** para AirPods, Beats, HomePod, Apple TV, pantallas externas y los altavoces de tu Mac, además del icono que aporta el propio dispositivo.
 - **Cambia de micrófono** y ajusta el volumen de entrada desde el mismo panel.
+- **Controles Pro**: consulta la batería Bluetooth y cambia el modo de escucha o el audio espacial.
+- **Fijar y ocultar**: fija tus dispositivos de entrada o salida favoritos u oculta los que no necesitas.
 
 ### 🎚️ Mezcla por app
 
 - **Baja cualquier app** mientras suena, o súbela hasta el **200 %** (opcional, en Ajustes).
 - **Recuerda tus niveles** y los restaura cuando la app vuelve a sonar.
 - **Encuentra la app real** detrás de la reproducción web, incluidas las apps de iPad que reproducen contenido con WebKit.
+- **Fijar, ocultar y Lista negra**: fija u oculta apps en el mezclador; las apps ocultas se sincronizan con la Lista negra para quedar fuera de la mezcla.
 
 ### 🍃 Ligero por diseño
 
@@ -79,7 +82,7 @@ macOS te da un solo control de volumen. MacMix te da todo lo demás: baja una ap
 
 **Todas las funciones de MacMix son de código abierto, MacMix Studio incluido.** Si compilas este repositorio tú mismo, obtienes la app completa con todas las funciones desbloqueadas: sin licencia, sin cuenta y sin nada reservado.
 
-La descarga de la página Releases es **Distribution**: la compilación oficial de la misma app. Es gratuita, y **MacMix Studio** es una compra opcional de pago único que desbloquea las funciones de Studio en esa compilación. No existe una «app Studio» aparte: una licencia desbloquea funciones en la misma app y tus ajustes se mantienen.
+La descarga de la página Releases es **Distribution**: la compilación oficial de la misma app. Es gratuita, y **MacMix Studio** es una compra opcional de pago único (con prueba gratuita de 14 días) que desbloquea las funciones de Studio en esa compilación. No existe una «app Studio» aparte: una licencia desbloquea funciones en la misma app y tus ajustes se mantienen.
 
 | Funciones incluidas | <div align="center">Compilado desde el código<br>abierto<br><sub>(este repositorio)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(gratis)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(Studio)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> |
 | --- | :---: | :---: | :---: |
@@ -88,14 +91,16 @@ La descarga de la página Releases es **Distribution**: la compilación oficial 
 | Amplificación al 200 % por app | ✅ | ✅ | ✅ |
 | Informes de comentarios con registros de diagnóstico anónimos | ✅ | ✅ | ✅ |
 | **Controles Pro** — batería de los dispositivos Bluetooth, modo de escucha y audio espacial | ✅ | ✅ | ✅ |
+| **Lista negra** — deja apps concretas fuera de la mezcla | ✅ | ✅ | ✅ |
+| **Fijar y ocultar** — fija u oculta dispositivos y apps en el panel | ✅ | ✅ | ✅ |
 | **EQ personalizado** — ajusta el sonido de cada app y guarda tus preajustes | ✅ | — | ✅ |
 | **Salida a varios dispositivos** — una app en varios dispositivos a la vez, cada uno con su propio volumen | ✅ | — | ✅ |
-| **En reproducción** — consulta y controla lo que está sonando | ✅ | — | ✅ |
+| **Enfoque de audio** — reduce automáticamente el volumen de las demás apps al usar el micrófono o cuando las apps elegidas reproducen sonido | ✅ | — | ✅ |
+| **En reproducción** — consulta y controla lo que está sonando en la barra de menús y en la pantalla de bloqueo | ✅ | — | ✅ |
 | **Preajustes de escena** — guarda dispositivos y volúmenes de apps y cambia con un clic | ✅ | — | ✅ |
-| **Controles de volumen del sistema** — toma el control de las teclas de volumen para un ajuste más suave | ✅ | — | ✅ |
+| **Controles de volumen del sistema** — toma el control de las teclas de volumen para un ajuste más suave, además de atajos de mezcla y escenas | ✅ | — | ✅ |
 | **Bloquear dispositivo de entrada** — evita que macOS cambie tu micrófono | ✅ | — | ✅ |
-| **Lista negra** — deja apps concretas fuera de la mezcla | ✅ | — | ✅ |
-| **Personalización** — temas personalizados | ✅ | — | ✅ |
+| **Personalización** — colores de tema personalizados, estilos de icono en la barra de menús y cambio dinámico | ✅ | — | ✅ |
 | Firmada y notarizada por el desarrollador | — | ✅ | ✅ |
 | Actualizaciones automáticas | — | ✅ | ✅ |
 | **Acceso anticipado a las betas** — prueba las novedades antes que nadie | — | ✅ | ✅ |

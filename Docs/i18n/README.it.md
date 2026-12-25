@@ -62,12 +62,15 @@ macOS ti dà un solo cursore del volume. MacMix ti dà tutto il resto: abbassa u
 - **Ricevitori AirPlay per nome**: ogni HomePod o altoparlante AirPlay ha la sua riga, e puoi passare da un gruppo attivo a un singolo ricevitore.
 - **Icone riconoscibili** per AirPods, Beats, HomePod, Apple TV, monitor esterni e gli altoparlanti del tuo Mac, oltre all’icona fornita dal dispositivo stesso.
 - **Cambia microfono** e regola il volume di ingresso dallo stesso pannello.
+- **Controlli Pro**: controlla la batteria dei dispositivi Bluetooth e cambia modalità di ascolto e audio spaziale.
+- **Fissa e nascondi**: fissa i dispositivi di ingresso o uscita preferiti o nascondi quelli che non ti servono.
 
 ### 🎚️ Mix per app
 
 - **Abbassa qualsiasi app** mentre riproduce, o amplificala fino al **200%** (opzionale, nelle impostazioni).
 - **Ricorda i tuoi livelli** e li ripristina quando l’app riprende a suonare.
 - **Trova l’app reale** dietro la riproduzione web, comprese le app per iPad che riproducono contenuti tramite WebKit.
+- **Fissa, nascondi e Lista nera**: fissa o nascondi le app nel mixer; le app nascoste restano sincronizzate con la Lista nera per escluderle dal mix.
 
 ### 🍃 Leggero per natura
 
@@ -79,7 +82,7 @@ macOS ti dà un solo cursore del volume. MacMix ti dà tutto il resto: abbassa u
 
 **Tutte le funzionalità di MacMix sono open source, MacMix Studio compreso.** Compilando tu stesso questo repository ottieni l’app completa con tutte le funzionalità sbloccate: senza licenza, senza account, senza nulla di escluso.
 
-Il download dalla pagina Releases è **Distribution**: la build ufficiale della stessa app. È gratuita, e **MacMix Studio** è un acquisto facoltativo una tantum che sblocca le funzionalità Studio in quella build. Non esiste un’«app Studio» separata: una licenza sblocca funzionalità nella stessa app e le tue impostazioni restano dove sono.
+Il download dalla pagina Releases è **Distribution**: la build ufficiale della stessa app. È gratuita, e **MacMix Studio** è un acquisto facoltativo una tantum (con prova gratuita di 14 giorni) che sblocca le funzionalità Studio in quella build. Non esiste un’«app Studio» separata: una licenza sblocca funzionalità nella stessa app e le tue impostazioni restano dove sono.
 
 | Funzionalità incluse | <div align="center">Compilato dal sorgente<br><sub>(questo repository)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(gratuita)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(Studio)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> |
 | --- | :---: | :---: | :---: |
@@ -88,14 +91,16 @@ Il download dalla pagina Releases è **Distribution**: la build ufficiale della 
 | Amplificazione al 200% per app | ✅ | ✅ | ✅ |
 | Segnalazioni con log diagnostici anonimizzati | ✅ | ✅ | ✅ |
 | **Controlli Pro** — livello della batteria dei dispositivi Bluetooth, modalità di ascolto e audio spaziale | ✅ | ✅ | ✅ |
+| **Lista nera** — escludi alcune app dal mix | ✅ | ✅ | ✅ |
+| **Fissa e nascondi** — fissa o nascondi dispositivi e app nel pannello | ✅ | ✅ | ✅ |
 | **EQ personalizzato** — regola il suono di ogni app e salva i tuoi preset | ✅ | — | ✅ |
 | **Uscita su più dispositivi** — un’app su più dispositivi contemporaneamente, ognuno con il proprio volume | ✅ | — | ✅ |
-| **In riproduzione** — visualizza e controlla i contenuti in riproduzione | ✅ | — | ✅ |
+| **Focus audio** — abbassa automaticamente le altre app quando il microfono è in uso o quando le app selezionate riproducono audio | ✅ | — | ✅ |
+| **In riproduzione** — visualizza e controlla i contenuti in riproduzione nella barra dei menu e sulla schermata di blocco | ✅ | — | ✅ |
 | **Preset scene** — salva dispositivi e volumi delle app e cambia con un clic | ✅ | — | ✅ |
-| **Controlli del volume di sistema** — gestisci i tasti del volume per una regolazione più fluida | ✅ | — | ✅ |
+| **Controlli del volume di sistema** — gestisci i tasti del volume per una regolazione più fluida, più scorciatoie per mix e scene | ✅ | — | ✅ |
 | **Blocca dispositivo di ingresso** — impedisci a macOS di cambiare microfono | ✅ | — | ✅ |
-| **Lista nera** — escludi alcune app dal mix | ✅ | — | ✅ |
-| **Personalizzazione** — temi personalizzati | ✅ | — | ✅ |
+| **Personalizzazione** — colori tema personalizzati, stili per l’icona della barra dei menu e cambio dinamico | ✅ | — | ✅ |
 | Firmata e autenticata dallo sviluppatore | — | ✅ | ✅ |
 | Aggiornamenti automatici | — | ✅ | ✅ |
 | **Accesso anticipato alle beta** — prova per primo le novità | — | ✅ | ✅ |

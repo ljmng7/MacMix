@@ -62,12 +62,15 @@ macOS vous donne un seul curseur de volume. MacMix vous donne tout le reste : ba
 - **Récepteurs AirPlay par leur nom** : chaque HomePod ou enceinte AirPlay a sa propre ligne, et vous pouvez passer d’un groupe actif à un seul récepteur.
 - **Des icônes reconnaissables** pour les AirPods, Beats, HomePod, Apple TV, écrans externes et haut-parleurs intégrés de votre Mac, ainsi que l’icône fournie par l’appareil lui-même.
 - **Changez de micro** et réglez le volume d’entrée depuis le même panneau.
+- **Contrôles Pro** : consultez le niveau de batterie Bluetooth et changez de mode d’écoute ou d’audio spatial.
+- **Épingler et masquer** : épinglez vos périphériques d’entrée ou de sortie favoris ou masquez ceux dont vous n’avez pas besoin.
 
 ### 🎚️ Mixage par app
 
 - **Baissez n’importe quelle app** pendant la lecture, ou amplifiez-la jusqu’à **200 %** (option dans les réglages).
 - **Mémorise vos niveaux** et les restaure quand l’app joue à nouveau.
 - **Retrouve la vraie app** derrière la lecture web, y compris les apps iPad qui lisent du contenu via WebKit.
+- **Épingler, masquer et Liste noire** : épinglez ou masquez des apps dans le mixeur ; les apps masquées restent synchronisées avec la Liste noire pour être exclues du mixage.
 
 ### 🍃 Léger par nature
 
@@ -79,7 +82,7 @@ macOS vous donne un seul curseur de volume. MacMix vous donne tout le reste : ba
 
 **Toutes les fonctionnalités de MacMix sont open source, MacMix Studio compris.** En compilant ce dépôt vous-même, vous obtenez l’app complète avec toutes les fonctionnalités débloquées : sans licence, sans compte, sans rien de réservé.
 
-Le téléchargement de la page Releases est **Distribution** : la version officielle de la même app. Elle est gratuite, et **MacMix Studio** est un achat unique facultatif qui débloque les fonctionnalités Studio dans cette version. Il n’existe pas d’« app Studio » séparée : une licence débloque des fonctionnalités dans la même app, et vos réglages restent en place.
+Le téléchargement de la page Releases est **Distribution** : la version officielle de la même app. Elle est gratuite, et **MacMix Studio** est un achat unique facultatif (avec un essai gratuit de 14 jours) qui débloque les fonctionnalités Studio dans cette version. Il n’existe pas d’« app Studio » séparée : une licence débloque des fonctionnalités dans la même app, et vos réglages restent en place.
 
 | Fonctionnalités incluses | <div align="center">Compilé depuis les sources<br><sub>(ce dépôt)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(gratuite)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> | <div align="center">Distribution<br><sub>(Studio)</sub><br><sub>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</sub></div> |
 | --- | :---: | :---: | :---: |
@@ -88,14 +91,16 @@ Le téléchargement de la page Releases est **Distribution** : la version offici
 | Amplification à 200 % par app | ✅ | ✅ | ✅ |
 | Rapports de feedback avec journaux de diagnostic anonymisés | ✅ | ✅ | ✅ |
 | **Contrôles Pro** — niveau de batterie des appareils Bluetooth, mode d’écoute et audio spatial | ✅ | ✅ | ✅ |
+| **Liste noire** — excluez certaines apps du mixage | ✅ | ✅ | ✅ |
+| **Épingler et masquer** — épinglez ou masquez des appareils et apps dans le panneau | ✅ | ✅ | ✅ |
 | **Égaliseur personnalisé** — réglez le son de chaque app et enregistrez vos préréglages | ✅ | — | ✅ |
 | **Sortie multi-appareils** — une app sur plusieurs appareils à la fois, chacun avec son propre volume | ✅ | — | ✅ |
-| **À l’écoute** — affichez et contrôlez le média en cours | ✅ | — | ✅ |
+| **Focus audio** — baisse automatiquement les autres apps lorsque le micro est utilisé ou quand des apps choisies diffusent du son | ✅ | — | ✅ |
+| **À l’écoute** — affichez et contrôlez le média en cours dans la barre des menus et sur l’écran verrouillé | ✅ | — | ✅ |
 | **Préréglages de scènes** — enregistrez appareils et volumes des apps, changez en un clic | ✅ | — | ✅ |
-| **Commandes du volume système** — prenez en charge les touches de volume pour un réglage plus fluide | ✅ | — | ✅ |
+| **Commandes du volume système** — prenez en charge les touches de volume pour un réglage plus fluide, plus les raccourcis de mixage et de scènes | ✅ | — | ✅ |
 | **Verrouiller le périphérique d’entrée** — empêchez macOS de changer de micro | ✅ | — | ✅ |
-| **Liste noire** — excluez certaines apps du mixage | ✅ | — | ✅ |
-| **Personnalisation** — thèmes personnalisés | ✅ | — | ✅ |
+| **Personnalisation** — couleurs de thème, styles d’icône de la barre des menus et changement dynamique | ✅ | — | ✅ |
 | Signée et notarisée par le développeur | — | ✅ | ✅ |
 | Mises à jour automatiques | — | ✅ | ✅ |
 | **Accès anticipé aux bêtas** — essayez les nouveautés en premier | — | ✅ | ✅ |
