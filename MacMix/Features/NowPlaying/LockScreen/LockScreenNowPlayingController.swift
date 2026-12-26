@@ -31,13 +31,6 @@ final class LockScreenNowPlayingController {
     private static let presentationDelay: Duration = .milliseconds(450)
     private static let fadeInDuration: TimeInterval = 0.4
     private static let fadeOutDuration: TimeInterval = 0.2
-    /// Where the bottom of the card sits, as a fraction of the screen height: below the
-    /// clock and clear of the user picture and password field. Before macOS 26 the user
-    /// picture stands higher (its top about 22% up an 832 pt screen), so the card does too.
-    private static var verticalPosition: CGFloat {
-        if #available(macOS 26.0, *) { return 0.205 }
-        return 0.25
-    }
     /// Transparent margin around the card for what the glass draws outside it.
     private static let renderBleed: CGFloat = 34
 
@@ -63,6 +56,7 @@ final class LockScreenNowPlayingController {
     private var isPresenting = false
     /// Watches for a new wallpaper or appearance while the card is up.
     private var wallpaperWatch: DispatchSourceFileSystemObject?
+    private var screenObserver: NSObjectProtocol?
     private var appearanceObserver: NSObjectProtocol?
     private var toneRefresh: Task<Void, Never>?
     /// The card's glass, kept to frost it behind dark text.
@@ -308,6 +302,16 @@ final class LockScreenNowPlayingController {
         panel.orderFrontRegardless()
         space.add(panel)
         self.panel = panel
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let panel = self.panel, let screen = NSScreen.screens.first else { return }
+                let frame = Self.panelFrame(on: screen)
+                panel.setFrameOrigin(NSPoint(x: frame.minX - Self.renderBleed, y: frame.minY - Self.renderBleed))
+                self.refreshGlassContentScheme()
+            }
+        }
         startTrackingPointer()
         startWatchingWallpaper()
         fadeIn(panel)
@@ -352,6 +356,10 @@ final class LockScreenNowPlayingController {
     private func removePanel() {
         guard let panel else {
             return
+        }
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+            self.screenObserver = nil
         }
         panel.orderOut(nil)
         space?.remove(panel)
@@ -600,7 +608,9 @@ final class LockScreenNowPlayingController {
         let frame = screen.frame
         return NSRect(
             x: (frame.midX - size.width / 2).rounded(),
-            y: (frame.minY + frame.height * verticalPosition).rounded(),
+            y: frame.minY + LockScreenCardPlacement.bottomInset(
+                screen: frame.size, playerHeight: LockScreenNowPlayingCard.size.height
+            ),
             width: size.width,
             height: size.height
         )
