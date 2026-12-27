@@ -218,29 +218,10 @@ private struct SceneDeviceIconCache: ViewModifier {
     let audio: any SceneAudioSource
 
     func body(content: Content) -> some View {
-        content
-            .onChange(of: audio.outputState.topology.devices, initial: true) { _, devices in
-                cacheDeviceIcons(devices, at: \.output)
-            }
-            .onChange(of: audio.inputState.topology.devices, initial: true) { _, devices in
-                cacheDeviceIcons(devices, at: \.input)
-            }
-    }
-
-    private func cacheDeviceIcons(_ devices: [AudioDevice], at keyPath: WritableKeyPath<AudioScenePreset, AudioSceneDevice?>) {
-        let store = audio.sceneStore
-        for index in store.presets.indices {
-            guard var saved = store.presets[index][keyPath: keyPath],
-                  let device = devices.first(where: { $0.uid == saved.uid }) else { continue }
-            let symbolChanged = saved.iconName != device.iconName
-            guard symbolChanged || (saved.systemIconData == nil && device.systemIcon != nil) else { continue }
-            saved.iconName = device.iconName
-            if let data = device.systemIcon?.tiffRepresentation {
-                saved.systemIconData = data
-            } else if symbolChanged {
-                saved.systemIconData = nil
-            }
-            store.presets[index][keyPath: keyPath] = saved
+        let devices = SceneIconDevices(outputs: audio.outputState.topology.devices,
+                                       inputs: audio.inputState.topology.devices)
+        content.onChange(of: devices, initial: true) { previous, current in
+            current.cacheIcons(in: audio.sceneStore, from: previous)
         }
     }
 }

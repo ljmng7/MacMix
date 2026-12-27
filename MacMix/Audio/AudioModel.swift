@@ -412,9 +412,26 @@ final class OutputAppsState {
         apps.map(\.snapshot)
     }
 
+    // An icon alone doesn't start a new stabilization cycle. When a change
+    // is accepted, icon availability still determines whether a row is reused.
+    static func matches(_ current: [some AudioAppValues], _ detected: [AudioApp]) -> Bool {
+        current.count == detected.count && current.elementsEqual(detected) { row, app in
+            row.hasSameProcess(as: app)
+                && AudioVolumeValue.matches(row.volume, app.volume)
+                && row.isMuted == app.isMuted
+        }
+    }
+
     func replaceApps(with newApps: [AudioApp]) {
+        if apps.count == newApps.count, apps.elementsEqual(newApps, by: { $0.hasSameStructure(as: $1) }) {
+            for (row, app) in zip(apps, newApps) {
+                row.updateControls(volume: app.volume, isMuted: app.isMuted)
+            }
+            return
+        }
+
         let existingApps = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
-        let updatedApps = newApps.map { app in
+        apps = newApps.map { app in
             if let existingApp = existingApps[app.id],
                existingApp.hasSameStructure(as: app) {
                 existingApp.updateControls(volume: app.volume, isMuted: app.isMuted)
@@ -423,12 +440,11 @@ final class OutputAppsState {
 
             return AudioAppState(app: app)
         }
+    }
 
-        let hasSameInstances = apps.count == updatedApps.count
-            && zip(apps, updatedApps).allSatisfy { $0 === $1 }
-        if !hasSameInstances {
-            apps = updatedApps
-        }
+    func removeApps(withIDs ids: Set<String>) {
+        guard apps.contains(where: { ids.contains($0.id) }) else { return }
+        apps.removeAll { ids.contains($0.id) }
     }
 }
 
@@ -1190,7 +1206,7 @@ final class AudioModel: NSObject {
             outputAppsPreservingRouteSnapshot(detectedApps)
         )
 
-        guard !audioAppsMatch(outputAppsState.snapshots, apps) else {
+        guard !OutputAppsState.matches(outputAppsState.apps, apps) else {
             pendingOutputApps = nil
             if reconcilesMixer {
                 reconcileOutputApps()
@@ -1200,7 +1216,7 @@ final class AudioModel: NSObject {
 
         if stabilize {
             guard let pendingOutputApps,
-                  audioAppsMatch(pendingOutputApps, apps) else {
+                  OutputAppsState.matches(pendingOutputApps, apps) else {
                 pendingOutputApps = apps
                 return
             }
@@ -1218,7 +1234,7 @@ final class AudioModel: NSObject {
     }
 
     func addAppsToBlacklist(appIDs: Set<String>) {
-        let addedApps = outputAppsState.snapshots.filter { appIDs.contains($0.id) }
+        let addedApps = outputAppsState.apps.compactMap { appIDs.contains($0.id) ? $0.snapshot : nil }
         guard audioAppBlacklistState.add(addedApps) else {
             return
         }
@@ -1257,9 +1273,7 @@ final class AudioModel: NSObject {
         persistAudioAppBlacklist()
         pendingOutputApps?.removeAll { appIDs.contains($0.id) }
         retainedOutputAppsDuringRoute.removeAll { appIDs.contains($0.id) }
-        outputAppsState.replaceApps(
-            with: outputAppsState.snapshots.filter { !appIDs.contains($0.id) }
-        )
+        outputAppsState.removeApps(withIDs: appIDs)
         reconcileOutputApps()
         refreshOutputAccessoryControls()
     }
@@ -1362,7 +1376,7 @@ final class AudioModel: NSObject {
 
     /// Whether any current app needs the mixer, by the same test the mixer applies.
     private var hasDesiredAppProcessing: Bool {
-        outputAppsState.apps.contains { mixTarget($0.snapshot).requiresProcessing }
+        outputAppsState.apps.contains { mixTarget($0).requiresProcessing }
     }
 
     private func scheduleBluetoothBatteryRefresh(
@@ -2438,14 +2452,15 @@ final class AudioModel: NSObject {
             return
         }
 
-        var apps = outputAppsState.snapshots
-        if let additionalTarget,
-           !apps.contains(where: { $0.id == additionalTarget.id }) {
-            apps.append(additionalTarget)
-        }
-
         let outputDeviceUID = currentOutputDevice?.uid
-        let targets = outputDeviceUID == nil ? [] : apps.map(mixTarget).sorted { $0.id < $1.id }
+        var targets: [AppMixTarget] = []
+        if outputDeviceUID != nil {
+            targets = outputAppsState.apps.map(mixTarget)
+            if let additionalTarget, !targets.contains(where: { $0.id == additionalTarget.id }) {
+                targets.append(mixTarget(additionalTarget))
+            }
+            targets.sort { $0.id < $1.id }
+        }
         let snapshot = AppMixerSnapshot(
             routeGeneration: outputRouteGeneration,
             outputDeviceUID: outputDeviceUID,
@@ -2518,7 +2533,7 @@ final class AudioModel: NSObject {
         }
     }
 
-    private func mixTarget(_ app: AudioApp) -> AppMixTarget {
+    private func mixTarget(_ app: some AudioAppValues) -> AppMixTarget {
         var target = AppMixTarget(
             id: app.id,
             audioObjectIDs: app.audioObjectIDs,
@@ -3304,6 +3319,7 @@ final class AudioModel: NSObject {
     }
 
     private func outputAppsExcludingBlacklistedApps(_ apps: [AudioApp]) -> [AudioApp] {
+        guard !audioAppBlacklistState.apps.isEmpty else { return apps }
         if audioAppBlacklistState.updateMetadata(from: apps) {
             persistAudioAppBlacklist()
         }
@@ -3328,22 +3344,6 @@ final class AudioModel: NSObject {
                 return lhs.id < rhs.id
             }
             return nameOrder == .orderedAscending
-        }
-    }
-
-    private func audioAppsMatch(_ lhs: [AudioApp], _ rhs: [AudioApp]) -> Bool {
-        guard lhs.count == rhs.count else {
-            return false
-        }
-
-        return zip(lhs, rhs).allSatisfy { lhsApp, rhsApp in
-            lhsApp.id == rhsApp.id
-                && lhsApp.pid == rhsApp.pid
-                && lhsApp.bundleID == rhsApp.bundleID
-                && lhsApp.name == rhsApp.name
-                && lhsApp.audioObjectIDs == rhsApp.audioObjectIDs
-                && nearlyEqual(lhsApp.volume, rhsApp.volume)
-                && lhsApp.isMuted == rhsApp.isMuted
         }
     }
 
@@ -3466,7 +3466,7 @@ extension AudioModel {
             }
         }
         result.apps = outputAppsState.apps.map { app in
-            let target = mixTarget(app.snapshot)
+            let target = mixTarget(app)
             var entry = DiagnosticConfiguredApp(id: log.anonymous(app.bundleID), instance: log.anonymous(app.id),
                 volume: app.volume, muted: app.isMuted, appliedGain: target.volume,
                 maximumVolume: maximumVolume(for: app.bundleID))

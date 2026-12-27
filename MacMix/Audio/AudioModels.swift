@@ -115,6 +115,28 @@ struct AudioApp: Identifiable {
     var isMuted: Bool
 }
 
+/// Both detected apps and live rows can be compared and turned into mixer
+/// targets on the main actor without first copying the entire list.
+@MainActor
+protocol AudioAppValues {
+    var id: String { get }
+    var pid: pid_t { get }
+    var bundleID: String { get }
+    var name: String { get }
+    var audioObjectIDs: [AudioObjectID] { get }
+    var volume: Double { get }
+    var isMuted: Bool { get }
+}
+
+extension AudioAppValues {
+    func hasSameProcess(as app: AudioApp) -> Bool {
+        id == app.id && pid == app.pid && bundleID == app.bundleID
+            && name == app.name && audioObjectIDs == app.audioObjectIDs
+    }
+}
+
+extension AudioApp: AudioAppValues {}
+
 struct AudioAppBlacklistEntry: Identifiable, Equatable {
     let id: String
     let bundleID: String
@@ -131,7 +153,7 @@ struct AudioAppBlacklistEntry: Identifiable, Equatable {
 
 @MainActor
 @Observable
-final class AudioAppState: Identifiable {
+final class AudioAppState: Identifiable, AudioAppValues {
     let id: String
     let pid: pid_t
     let bundleID: String
@@ -166,12 +188,7 @@ final class AudioAppState: Identifiable {
     }
 
     func hasSameStructure(as app: AudioApp) -> Bool {
-        id == app.id
-            && pid == app.pid
-            && bundleID == app.bundleID
-            && name == app.name
-            && audioObjectIDs == app.audioObjectIDs
-            && (icon == nil) == (app.icon == nil)
+        hasSameProcess(as: app) && (icon == nil) == (app.icon == nil)
     }
 
     func updateControls(volume: Double, isMuted: Bool) {
