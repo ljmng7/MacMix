@@ -1102,35 +1102,35 @@ private struct SceneCurrentAppRow: View {
     let editsDraft: Bool
     let onAdd: (Double, Bool) -> Void
     // Only the two editable values need a draft, not another observable app per row.
-    @State private var draft: (volume: Double, isMuted: Bool)
-
-    init(app: AudioAppState, maximum: Double, audio: any SceneAudioSource, editsDraft: Bool,
-         onAdd: @escaping (Double, Bool) -> Void) {
-        self.app = app
-        self.maximum = maximum
-        self.audio = audio
-        self.editsDraft = editsDraft
-        self.onAdd = onAdd
-        _draft = State(initialValue: (app.volume, app.isMuted))
-    }
+    @State private var draft: (volume: Double, isMuted: Bool)?
 
     var body: some View {
-        let volume = editsDraft ? draft.volume : app.volume
-        let isMuted = editsDraft ? draft.isMuted : app.isMuted
+        let volume = editsDraft ? (draft?.volume ?? app.volume) : app.volume
+        let isMuted = editsDraft ? (draft?.isMuted ?? app.isMuted) : app.isMuted
         HStack(spacing: 12) {
             AppVolumeControls(name: app.name, icon: app.icon, volume: volume, isMuted: isMuted,
                               maximumVolume: maximum, layout: .controlPanel,
                               onToggleMute: {
-                                  if editsDraft { draft.isMuted.toggle() }
-                                  else { audio.toggleAppMute(app) }
+                                  if editsDraft {
+                                      let current = draft ?? (app.volume, app.isMuted)
+                                      draft = (current.volume, !current.isMuted)
+                                  } else {
+                                      audio.toggleAppMute(app)
+                                  }
                               }, onVolumeChange: { value in
-                                  if editsDraft { draft.volume = value }
-                                  else { audio.setAppVolume(value, for: app) }
+                                  if editsDraft {
+                                      let current = draft ?? (app.volume, app.isMuted)
+                                      draft = (value, current.isMuted)
+                                  } else {
+                                      audio.setAppVolume(value, for: app)
+                                  }
                               })
             SceneMixActionButton(isAdding: true) {
-                if editsDraft { onAdd(draft.volume, draft.isMuted) }
-                else { onAdd(app.volume, app.isMuted) }
+                onAdd(volume, isMuted)
             }
+        }
+        .onChange(of: editsDraft) { _, isDraft in
+            if !isDraft { draft = nil }
         }
     }
 }
