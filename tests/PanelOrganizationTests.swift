@@ -21,7 +21,9 @@ private func runTests() {
         let outputs = ["speakers", "airpods", "display", "homepod"]
 
         // Initial partition preserves order and keeps pinned empty.
-        let initial = store.partitionedOutputs(outputs, key: { $0 })
+        var keyReads = 0
+        let initial = store.partitionedOutputs(outputs) { keyReads += 1; return $0 }
+        expect(keyReads == 0, "no keys are needed without pins or hidden rows")
         expect(initial.pinned.isEmpty, "initial pinned outputs should be empty")
         expect(initial.unpinned == outputs, "initial unpinned outputs should keep original order")
 

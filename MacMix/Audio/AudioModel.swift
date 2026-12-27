@@ -152,27 +152,38 @@ final class OutputAudioState {
     // First-seen order of output rows. Headphones keep their place while they
     // move between the device list and the nearby rows, or reconnect with a
     // new Core Audio object that would otherwise sort last.
-    private(set) var rowOrder: [String] = []
+    private var rowRanks: [String: Int] = [:]
 
     func recordRowOrder() {
         let keys = devices.map(OutputRow.orderKey) + airPlayDestinations.map(OutputRow.orderKey)
             + nearbyAccessories.map(OutputRow.orderKey)
             + discoveredAirPlayReceivers.map(OutputRow.orderKey)
-        let known = Set(rowOrder)
-        let added = keys.filter { !known.contains($0) }
-        if !added.isEmpty {
-            rowOrder += NSOrderedSet(array: added).array.compactMap { $0 as? String }
+        var ranks = rowRanks
+        for key in keys where ranks[key] == nil {
+            ranks[key] = ranks.count
         }
+        if ranks.count != rowRanks.count { rowRanks = ranks }
     }
 
     func orderedRows(for devices: [AudioDevice]) -> [OutputRow] {
-        let index = Dictionary(rowOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
         let rows = devices.map(OutputRow.device) + nearbyAccessories.map(OutputRow.nearby)
             + discoveredAirPlayReceivers.map(OutputRow.airPlay)
-        return rows.enumerated().sorted { lhs, rhs in
-            let l = index[lhs.element.orderKey] ?? Int.max, r = index[rhs.element.orderKey] ?? Int.max
-            return l != r ? l < r : lhs.offset < rhs.offset
-        }.map(\.element)
+        return inRowOrder(rows, key: \.orderKey)
+    }
+
+    func orderedDevices(_ devices: [AudioDevice]) -> [AudioDevice] {
+        inRowOrder(devices, key: OutputRow.orderKey)
+    }
+
+    private func inRowOrder<Item>(_ items: [Item], key: (Item) -> String) -> [Item] {
+        guard items.count > 1 else { return items }
+        let ranks = rowRanks
+        guard !ranks.isEmpty else { return items }
+        // Normalize each Bluetooth address once. Stable sorting preserves the
+        // incoming order for equal keys and for rows not yet recorded.
+        return items.map { (rank: ranks[key($0)] ?? Int.max, item: $0) }
+            .sorted { $0.rank < $1.rank }
+            .map(\.item)
     }
 
     // A receiver already offered through Core Audio keeps that row.

@@ -368,6 +368,28 @@ nonisolated func MacMixAudioIOContextSetDestinationMask(_ context: Int, _ index:
         ordered.nearbyAccessories = [accessory("30-7A-00-00-00-03")]
         ordered.recordRowOrder()
         precondition(ordered.orderedRows(for: ordered.routingDevices).first?.orderKey.hasPrefix("bt:") == true, "Taken-off headphones keep their place in an app's list")
+
+        let usb = AudioDevice(id: 201, uid: "usb", name: "USB", manufacturer: nil, modelUID: nil,
+            iconName: "speaker", systemIconURL: nil, systemIcon: nil,
+            transportType: nil, isCurrent: false, volume: 0.4)
+        let hdmi = AudioDevice(id: 202, uid: "hdmi", name: "HDMI", manufacturer: nil, modelUID: nil,
+            iconName: "speaker", systemIconURL: nil, systemIcon: nil,
+            transportType: nil, isCurrent: false, volume: nil)
+        ordered.devices = [hdmi, speaker, airPods, usb]
+        precondition(ordered.orderedDevices(ordered.devices) == [airPods, speaker, hdmi, usb],
+                     "Unknown devices follow recorded ones in source order")
+        ordered.recordRowOrder()
+        ordered.devices = [usb, speaker, hdmi, airPods]
+        ordered.recordRowOrder()
+        let rows = ordered.orderedRows(for: ordered.devices)
+        precondition(rows.map(\.id) == [OutputRow.device(airPods).id, OutputRow.nearby(ordered.nearbyAccessories[0]).id,
+                                       OutputRow.device(speaker).id, OutputRow.device(hdmi).id, OutputRow.device(usb).id],
+                     "Rows sharing a Bluetooth key stay in source order across repeated scans")
+        let devicesOnly = rows.compactMap { row -> AudioDevice? in
+            if case let .device(device) = row { return device }
+            return nil
+        }
+        precondition(ordered.orderedDevices(ordered.devices) == devicesOnly)
     }
 
     @MainActor static func checkDiscoveredReceivers() {

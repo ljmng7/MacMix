@@ -247,6 +247,7 @@ final class PanelItemOrganizationStore {
         pinnedSet: Set<String>,
         hiddenSet: Set<String>
     ) -> (pinned: [T], unpinned: [T]) {
+        guard !pinnedSet.isEmpty || !hiddenSet.isEmpty else { return ([], items) }
         var pinned: [(index: Int, offset: Int, item: T)] = []
         var unpinned: [T] = []
         let pinOrder: [String: Int] = pinnedSet.isEmpty

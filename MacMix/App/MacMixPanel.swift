@@ -800,10 +800,13 @@ private struct ControlPanelSearchResults: View {
         let entries: [Entry]
     }
 
-    // Use the same localization keys as the controls, so searches match the
-    // language shown in the app. Dynamic names come from the live audio model.
-    private var resultGroups: [ResultGroup] {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Only cache fixed labels. A region change can also change formatted
+    // search terms, such as the percentage in the volume setting.
+    private static var cachedLabels: (locale: Locale, groups: [ResultGroup])?
+
+    private static func localizedLabels() -> [ResultGroup] {
+        let locale = Locale.current
+        if let cachedLabels, cachedLabels.locale == locale { return cachedLabels.groups }
         let pages: [(ControlPanelPage, LocalizedStringResource, [LocalizedStringResource])] = [
             (.panel, "Panel", [
                 "System Volume", "Output", "Input", "Input Volume", "Mix",
@@ -851,40 +854,56 @@ private struct ControlPanelSearchResults: View {
             ])
         ] + (Edition.shared.licensePage().map { [(.license, $0.title, $0.searchLabels)] } ?? [])
 
-        return pages.compactMap { page, title, labels in
-            var entries = ([title] + labels).map {
-                Entry(id: "label:\($0.key)", title: String(localized: $0))
+        func entry(_ label: LocalizedStringResource) -> Entry {
+            Entry(id: "label:\(label.key)", title: String(localized: label))
+        }
+        let groups = pages.map { page, title, labels in
+            var entries = ([title] + labels).map(entry)
+            if page == .about {
+                entries.append(Entry(id: "contact:MacMix", title: "MacMix"))
+                entries += Edition.shared.aboutSearchLabels.map(entry)
             }
-            switch page {
+            return ResultGroup(id: page, title: title, entries: entries)
+        }
+        cachedLabels = (locale, groups)
+        return groups
+    }
+
+    private var resultGroups: [ResultGroup] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Self.localizedLabels().compactMap { group in
+            var matches = group.entries.filter { $0.title.localizedStandardContains(query) }
+            func include(_ title: String, id: @autoclosure () -> String) {
+                if title.localizedStandardContains(query) {
+                    matches.append(Entry(id: id(), title: title))
+                }
+            }
+            switch group.id {
             case .panel:
-                entries += audioModel.outputState.topology.devices.map { Entry(id: "output:\($0.uid)", title: $0.name) }
-                entries += audioModel.inputState.topology.devices.map { Entry(id: "input:\($0.uid)", title: $0.name) }
-                entries += audioModel.outputAppsState.apps.map { Entry(id: "app:\($0.id)", title: $0.name) }
+                for device in audioModel.outputState.topology.devices { include(device.name, id: "output:\(device.uid)") }
+                for device in audioModel.inputState.topology.devices { include(device.name, id: "input:\(device.uid)") }
+                for app in audioModel.outputAppsState.apps { include(app.name, id: "app:\(app.id)") }
             case .scenes:
                 for (index, scene) in audioModel.sceneStore.presets.enumerated() {
                     let name = scene.displayName(at: index)
-                    entries.append(Entry(id: "scene:\(scene.id)", title: name))
+                    include(name, id: "scene:\(scene.id)")
                     if let output = scene.output {
-                        entries.append(Entry(id: "scene:\(scene.id):output", title: "\(name) · \(output.name)"))
+                        include("\(name) · \(output.name)", id: "scene:\(scene.id):output")
                     }
                     if let input = scene.input {
-                        entries.append(Entry(id: "scene:\(scene.id):input", title: "\(name) · \(input.name)"))
+                        include("\(name) · \(input.name)", id: "scene:\(scene.id):input")
                     }
-                    entries += scene.apps.map { Entry(id: "scene:\(scene.id):app:\($0.id)", title: "\(name) · \($0.name)") }
+                    for app in scene.apps {
+                        include("\(name) · \(app.name)", id: "scene:\(scene.id):app:\(app.id)")
+                    }
                 }
             case .blacklist:
-                entries += audioModel.outputAppsState.apps.map { Entry(id: "current:\($0.id)", title: $0.name) }
-                entries += audioModel.audioAppBlacklistState.apps.map { Entry(id: "blocked:\($0.id)", title: $0.name) }
-            case .about:
-                entries.append(Entry(id: "contact:MacMix", title: "MacMix"))
-                entries += Edition.shared.aboutSearchLabels.map {
-                    Entry(id: "label:\($0.key)", title: String(localized: $0))
-                }
-            case .autoDucking, .settings, .personalization, .license:
+                for app in audioModel.outputAppsState.apps { include(app.name, id: "current:\(app.id)") }
+                for app in audioModel.audioAppBlacklistState.apps { include(app.name, id: "blocked:\(app.id)") }
+            case .autoDucking, .settings, .personalization, .about, .license:
                 break
             }
-            let matches = entries.filter { $0.title.localizedStandardContains(query) }
-            return matches.isEmpty ? nil : ResultGroup(id: page, title: title, entries: matches)
+            return matches.isEmpty ? nil : ResultGroup(id: group.id, title: group.title, entries: matches)
         }
     }
 

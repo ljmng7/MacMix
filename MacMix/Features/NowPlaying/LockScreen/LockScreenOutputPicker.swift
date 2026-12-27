@@ -54,12 +54,7 @@ extension OutputAudioState {
     /// and unconnected AirPlay receivers need the system picker, which cannot show above
     /// the lock screen.
     var lockScreenOutputs: [AudioDevice] {
-        panelRows.compactMap { row in
-            if case let .device(device) = row {
-                return device
-            }
-            return nil
-        }
+        orderedDevices(panelDevices)
     }
 }
 
@@ -73,9 +68,10 @@ extension AudioModel {
     var currentLockScreenOutput: AudioDevice? {
         // Multiple AirPlay receivers can be current. Prefer the first visible
         // one in panel order, falling back to a hidden output if needed.
-        let current = outputState.lockScreenOutputs.filter(\.isCurrent)
+        let current = outputState.panelDevices.filter(\.isCurrent)
         guard current.count > 1 else { return current.first }
-        return panelOrganization.orderedVisibleOutputs(current, key: OutputRow.orderKey).first ?? current.first
+        let ordered = outputState.orderedDevices(current)
+        return panelOrganization.orderedVisibleOutputs(ordered, key: OutputRow.orderKey).first ?? ordered.first
     }
 }
 
