@@ -250,7 +250,7 @@ private struct AutoDuckingAppListRows: View {
                         .background(accentColor, in: Circle())
                 }
                 .buttonStyle(TouchTargetButtonStyle())
-                .background(SceneWindowAnchor { emptyAddAnchor = $0 })
+                .background { SceneWindowAnchor { emptyAddAnchor = $0 } }
                 .accessibilityLabel(Text("Add App", comment: "Auto-ducking settings button that adds an app to a list."))
                 .help(Text("Add App", comment: "Auto-ducking settings button that adds an app to a list."))
             }
@@ -289,7 +289,7 @@ private struct AutoDuckingAppListRows: View {
         }
         .foregroundStyle(.primary)
         .tint(.secondary)
-        .background(SceneWindowAnchor { chooseButtonAnchor = $0 })
+        .background { SceneWindowAnchor { chooseButtonAnchor = $0 } }
     }
 
     private var availableCandidates: [AudioAppState] {

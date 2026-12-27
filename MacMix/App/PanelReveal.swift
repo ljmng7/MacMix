@@ -239,7 +239,7 @@ struct PanelReveal<Content: View, Background: View>: View {
                 .background(alignment: .top) {
                     background.padding(.top, spacing)
                 }
-                .coordinateSpace(name: revealSpace)
+                .coordinateSpace(.named(revealSpace))
                 .transformEnvironment(\.panelRevealEdges) { edges in
                     if progress < 1 {
                         edges.append(PanelRevealEdge(space: revealSpace, band: min(26, 156 * (1 - progress))))

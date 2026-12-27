@@ -99,11 +99,13 @@ struct MacMixApp: App {
                     systemVolumeTakeover: runtime.systemVolumeTakeover
                 )
                     .environment(\.hasStudioAccess, entitlements.hasStudioAccess)
-                    .background(DockWindowObserver())
-                    .background(SceneWindowAnchor { view in
-                        runtime.menuBarPanelCoordinator.mainWindow = view.window
-                        if let window = view.window { runtime.audioModel.observeAudioInterfaceWindow(window) }
-                    })
+                    .background { DockWindowObserver() }
+                    .background {
+                        SceneWindowAnchor { view in
+                            runtime.menuBarPanelCoordinator.mainWindow = view.window
+                            if let window = view.window { runtime.audioModel.observeAudioInterfaceWindow(window) }
+                        }
+                    }
                     .onChange(of: entitlements.hasStudioAccess, initial: true) { previous, enabled in
                         edition.entitlementDidChange(from: previous, to: enabled)
                         runtime.updateStudioAccess(enabled)
@@ -160,7 +162,7 @@ struct MacMixApp: App {
             if runtime != nil {
                 DiagnosticFeedbackView(model: .shared)
                     .environment(\.hasStudioAccess, entitlements.hasStudioAccess)
-                    .background(DockWindowObserver())
+                    .background { DockWindowObserver() }
                     .onAppear {
                         NSApp.setActivationPolicy(.regular)
                         NSApp.activate(ignoringOtherApps: true)

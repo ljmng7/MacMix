@@ -20,13 +20,6 @@ final class UnlockedEntitlementProvider: EntitlementProvider {
     func refreshEntitlement() async {}
 }
 
-private struct StudioAccessEnvironmentKey: EnvironmentKey {
-    nonisolated static let defaultValue = false
-}
-
 extension EnvironmentValues {
-    var hasStudioAccess: Bool {
-        get { self[StudioAccessEnvironmentKey.self] }
-        set { self[StudioAccessEnvironmentKey.self] = newValue }
-    }
+    @Entry var hasStudioAccess = false
 }

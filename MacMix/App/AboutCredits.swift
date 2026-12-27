@@ -79,7 +79,7 @@ private struct ContributorAvatars: View {
                         .resizable()
                         .frame(width: 30, height: 30)
                         .clipShape(Circle())
-                        .overlay(Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 1))
+                        .overlay { Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 1) }
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)

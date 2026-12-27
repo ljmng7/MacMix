@@ -14,22 +14,41 @@ struct DiagnosticFeedbackView: View {
 
     var body: some View {
         Form {
-            recordingSection
-            attachmentSection
+            FeedbackRecordingSection(model: model, rowLabelHeight: $rowLabelHeight)
+            FeedbackAttachmentSection(
+                model: model,
+                includesRecentLogs: $includesRecentLogs,
+                selectedIdentificationIDs: $selectedIdentificationIDs
+            )
         }
         .formStyle(.grouped)
         // The footer floats over the form, so its last rows must scroll clear of it.
         .safeAreaPadding(.bottom, footerHeight)
         .overlay(alignment: .bottom) {
-            footer.onGeometryChange(for: CGFloat.self, of: \.size.height) { footerHeight = $0 }
+            FeedbackFooter(model: model, rowLabelHeight: rowLabelHeight, send: send)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { footerHeight = $0 }
         }
         .frame(width: 500, height: 570)
         .onAppear { model.refreshIdentificationCandidates() }
     }
 
-    // MARK: Recording
+    private func send() {
+        Task {
+            let opened = await model.composeEmail(
+                includeRecentLogs: includesRecentLogs,
+                selectedIdentificationIDs: selectedIdentificationIDs,
+                prompt: String(localized: "Describe what happened and how to reproduce it:")
+            )
+            if opened { dismiss() }
+        }
+    }
+}
 
-    private var recordingSection: some View {
+private struct FeedbackRecordingSection: View {
+    let model: DiagnosticFeedbackModel
+    @Binding var rowLabelHeight: CGFloat
+
+    var body: some View {
         Section {
             if let started = model.startedAt {
                 RecordingRow(labelHeight: $rowLabelHeight) {
@@ -98,10 +117,14 @@ struct DiagnosticFeedbackView: View {
             }
         }
     }
+}
 
-    // MARK: Attachments
+private struct FeedbackAttachmentSection: View {
+    let model: DiagnosticFeedbackModel
+    @Binding var includesRecentLogs: Bool
+    @Binding var selectedIdentificationIDs: Set<String>
 
-    private var attachmentSection: some View {
+    var body: some View {
         // Read in the body so the list follows the panel's devices and apps live.
         let items = model.affectedItems()
         return Section {
@@ -143,10 +166,14 @@ struct DiagnosticFeedbackView: View {
             if included { selectedIdentificationIDs.insert(id) } else { selectedIdentificationIDs.remove(id) }
         })
     }
+}
 
-    // MARK: Footer
+private struct FeedbackFooter: View {
+    let model: DiagnosticFeedbackModel
+    let rowLabelHeight: CGFloat
+    let send: () -> Void
 
-    private var footer: some View {
+    var body: some View {
         VStack(alignment: .trailing, spacing: 10) {
             if let message = model.message {
                 Text(message)
@@ -162,15 +189,8 @@ struct DiagnosticFeedbackView: View {
             HStack(spacing: 10) {
                 Spacer()
                 if model.isWorking { ProgressView().controlSize(.small) }
-                SendFeedbackButton(height: rowLabelHeight > 0 ? rowLabelHeight + 4 : nil) {
-                    Task {
-                        let opened = await model.composeEmail(includeRecentLogs: includesRecentLogs,
-                            selectedIdentificationIDs: selectedIdentificationIDs,
-                            prompt: String(localized: "Describe what happened and how to reproduce it:"))
-                        if opened { dismiss() }
-                    }
-                }
-                .disabled(model.isSavingRecording)
+                SendFeedbackButton(height: rowLabelHeight > 0 ? rowLabelHeight + 4 : nil, action: send)
+                    .disabled(model.isSavingRecording)
             }
         }
         .padding(.horizontal, 24)

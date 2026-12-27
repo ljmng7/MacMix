@@ -746,6 +746,6 @@ struct LockScreenTintedGlass: View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         shape
             .fill(.ultraThinMaterial)
-            .overlay(shape.strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.15), lineWidth: 1) }
     }
 }

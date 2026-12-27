@@ -23,7 +23,8 @@ struct EditionControlPanelPage {
     let iconAssetName: String
     /// Extra terms that find the page in control panel search.
     var searchLabels: [LocalizedStringResource] = []
-    let content: AnyView
+    /// Sidebar and search only need the metadata above.
+    let makeContent: @MainActor () -> AnyView
 }
 
 /// What an edition's own windows need from the app.

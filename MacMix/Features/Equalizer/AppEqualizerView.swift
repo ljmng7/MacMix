@@ -493,11 +493,13 @@ private struct SimpleEqualizerControls: View {
                         }
                     }
                     .stroke(.secondary.opacity(increasesContrast ? 0.7 : 0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
-                                                 .init(color: .black, location: 0.15),
-                                                 .init(color: .black, location: 0.85),
-                                                 .init(color: .clear, location: 1)],
-                                         startPoint: .top, endPoint: .bottom))
+                    .mask {
+                        LinearGradient(stops: [.init(color: .clear, location: 0),
+                                               .init(color: .black, location: 0.15),
+                                               .init(color: .black, location: 0.85),
+                                               .init(color: .clear, location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                    }
                     if simulatesSpectrum {
                         let spectrumGains = activeBand == nil ? configuration.normalizedGains : gains
                         EqualizerSpectrumView(targetID: "", isEnabled: true, simulatedGains: spectrumGains)
@@ -549,7 +551,7 @@ private struct SimpleEqualizerControls: View {
                             .onKeyPress(.downArrow) { update(index, gain - 1); return .handled }
                     }
                 }
-                .coordinateSpace(name: "simpleEQ")
+                .coordinateSpace(.named("simpleEQ"))
                 .panelRevealRow()
             }
             .aspectRatio(1.8, contentMode: .fit)

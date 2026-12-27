@@ -12,7 +12,7 @@ struct SceneCreationSheet: View {
     private static let appearanceSize = CGSize(width: 380, height: 510)
     private static let defaultSettingsSize = CGSize(width: 540, height: 620)
 
-    @State var scene: AudioScenePreset
+    @State private var scene: AudioScenePreset
     let defaultName: String
     let color: Color
     let audio: any SceneAudioSource
@@ -28,6 +28,16 @@ struct SceneCreationSheet: View {
     @State private var settingsSize = SceneCreationSheet.defaultSettingsSize
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(scene: AudioScenePreset, defaultName: String, color: Color, audio: any SceneAudioSource,
+         sceneIndex: Int, onComplete: @escaping (AudioScenePreset) -> Void) {
+        _scene = State(initialValue: scene)
+        self.defaultName = defaultName
+        self.color = color
+        self.audio = audio
+        self.sceneIndex = sceneIndex
+        self.onComplete = onComplete
+    }
 
     private var backAction: (() -> Void)? {
         guard showsSettings else { return nil }
@@ -64,17 +74,19 @@ struct SceneCreationSheet: View {
             minHeight: isResizing ? Self.appearanceSize.height : lockedSize.height,
             maxHeight: isResizing ? settingsSize.height : lockedSize.height
         )
-        .background(SceneWindowAnchor { view in
-            guard let window = view.window, sheetWindow !== window else { return }
-            sheetWindow = window
-            settingsSize = expandedSize(for: window)
-            if let parent = window.sheetParent {
-                parentCenterOffset = CGSize(
-                    width: window.frame.midX - parent.frame.midX,
-                    height: window.frame.midY - parent.frame.midY
-                )
+        .background {
+            SceneWindowAnchor { view in
+                guard let window = view.window, sheetWindow !== window else { return }
+                sheetWindow = window
+                settingsSize = expandedSize(for: window)
+                if let parent = window.sheetParent {
+                    parentCenterOffset = CGSize(
+                        width: window.frame.midX - parent.frame.midX,
+                        height: window.frame.midY - parent.frame.midY
+                    )
+                }
             }
-        })
+        }
     }
 
     private func advance() {

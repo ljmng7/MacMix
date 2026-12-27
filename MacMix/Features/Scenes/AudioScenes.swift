@@ -252,20 +252,13 @@ private struct SceneCreationDraft: Identifiable {
     var id: UUID { scene.id }
 }
 
-private struct ScenePageDirectionKey: EnvironmentKey {
-    static let defaultValue = true
-}
-
 private extension EnvironmentValues {
-    var scenePageMovesForward: Bool {
-        get { self[ScenePageDirectionKey.self] }
-        set { self[ScenePageDirectionKey.self] = newValue }
-    }
+    @Entry var scenePageMovesForward = true
 }
 
 // Keep the transition itself stable. Both the retained outgoing page and the
 // incoming page read this switch's direction from their common parent.
-private struct ScenePageSlide: AnimatableModifier {
+private struct ScenePageSlide: ViewModifier, Animatable {
     var progress: CGFloat
     let isInsertion: Bool
     @Environment(\.scenePageMovesForward) private var movesForward
@@ -428,15 +421,8 @@ private struct SceneDisabledPlus: View {
     }
 }
 
-private struct SceneButtonsCompactKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 private extension EnvironmentValues {
-    var sceneButtonsAreCompact: Bool {
-        get { self[SceneButtonsCompactKey.self] }
-        set { self[SceneButtonsCompactKey.self] = newValue }
-    }
+    @Entry var sceneButtonsAreCompact = false
 }
 
 private struct SceneSettingsButton: View {
@@ -1099,7 +1085,7 @@ private struct SceneMixerSections: View {
             .foregroundStyle(.primary)
             .tint(.secondary)
             .allowsHitTesting(!compactSettings)
-            .background(SceneWindowAnchor { pickerAnchor = $0 })
+            .background { SceneWindowAnchor { pickerAnchor = $0 } }
         }
     }
 

@@ -402,7 +402,7 @@ struct MacMixControlPanel: View {
             maxHeight: .infinity
         )
         .modifier(MainInterfaceWindowBackgroundModifier())
-        .background(ControlPanelTransparentTitlebar())
+        .background { ControlPanelTransparentTitlebar() }
         .environment(\.hasStudioAccess, hasStudioAccess)
         .onReceive(
             NotificationCenter.default.publisher(
@@ -538,7 +538,7 @@ private struct ControlPanelSidebar: View {
         .listStyle(.sidebar)
         .toolbar(removing: .sidebarToggle)
         .navigationSplitViewColumnWidth(ControlPanelLayout.sidebarWidth)
-        .background(FixedSidebarLock())
+        .background { FixedSidebarLock() }
     }
 
     private func row(for item: ControlPanelPage) -> some View {
@@ -599,7 +599,7 @@ private struct ControlPanelSidebarSearch: ViewModifier {
             // header covers rows scrolled under it with the sidebar's own
             // material, and shows a shadow along its bottom edge only then.
             content
-                .background(ControlPanelScrollOffsetProbe { isScrolledUnder = $0 })
+                .background { ControlPanelScrollOffsetProbe { isScrolledUnder = $0 } }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     ControlPanelSidebarSearchField(text: $text)
                         .padding(.horizontal, ControlPanelSidebarMetrics.rowOuterInset)
@@ -1014,7 +1014,7 @@ private struct ControlPanelDetail: View {
                     systemVolumeTakeover: systemVolumeTakeover
                 )
             case .license:
-                Edition.shared.licensePage()?.content
+                Edition.shared.licensePage()?.makeContent()
             }
         }
         .scrollContentBackground(.hidden)
@@ -1593,7 +1593,7 @@ private struct ControlPanelHiddenItems: View {
                 .buttonStyle(.bordered)
                 .foregroundStyle(.primary)
                 .tint(.secondary)
-                .background(SceneWindowAnchor { hiddenMixPickerAnchor = $0 })
+                .background { SceneWindowAnchor { hiddenMixPickerAnchor = $0 } }
             } header: {
                 Text("Mix").foregroundStyle(.secondary)
             }
@@ -2280,7 +2280,7 @@ private struct BlacklistedAudioAppsSection: View {
             }
             .foregroundStyle(.primary)
             .tint(.secondary)
-            .background(SceneWindowAnchor { pickerAnchor = $0 })
+            .background { SceneWindowAnchor { pickerAnchor = $0 } }
         } header: {
             Text("Blacklist")
         }
@@ -2405,15 +2405,8 @@ private struct BlacklistRowSelectionTap: ViewModifier {
     }
 }
 
-private struct CompactSettingsLayoutKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 extension EnvironmentValues {
-    var usesCompactSettingsLayout: Bool {
-        get { self[CompactSettingsLayoutKey.self] }
-        set { self[CompactSettingsLayoutKey.self] = newValue }
-    }
+    @Entry var usesCompactSettingsLayout = false
 }
 
 struct ControlPanelVolumeRow<Control: View>: View {
@@ -3785,17 +3778,10 @@ private struct InputVolumeControl: View {
     }
 }
 
-private struct ButtonPressedKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 private extension EnvironmentValues {
     /// Whether the enclosing `TouchTargetButtonStyle(highlightsPress: true)`
     /// button is pressed, so its glyph can brighten like Control Center's.
-    var isButtonPressed: Bool {
-        get { self[ButtonPressedKey.self] }
-        set { self[ButtonPressedKey.self] = newValue }
-    }
+    @Entry var isButtonPressed = false
 }
 
 /// Passes the press state to the label instead of dimming it like `.plain`.
