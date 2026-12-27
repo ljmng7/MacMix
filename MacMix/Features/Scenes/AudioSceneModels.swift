@@ -54,6 +54,17 @@ struct AudioSceneApp: Codable, Identifiable, Equatable {
     var isMuted: Bool? = nil
 }
 
+struct AudioSceneLabel: Equatable, Identifiable {
+    let id: UUID
+    let customName: String?
+    let symbol: String
+    let color: String
+
+    func displayName(at index: Int) -> String {
+        customName ?? AudioScenePreset.defaultName(at: index)
+    }
+}
+
 struct AudioScenePreset: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
@@ -89,8 +100,12 @@ struct AudioScenePreset: Codable, Identifiable, Equatable {
         return same(output, other.output) && same(input, other.input) && apps == other.apps
     }
 
+    var label: AudioSceneLabel {
+        AudioSceneLabel(id: id, customName: usesDefaultName == true ? nil : name, symbol: symbol, color: color)
+    }
+
     func displayName(at index: Int) -> String {
-        usesDefaultName == true ? Self.defaultName(at: index) : name
+        label.displayName(at: index)
     }
 
     static func defaultName(at index: Int) -> String {
@@ -111,7 +126,16 @@ final class AudioSceneStore {
     var showsInPanel: Bool { didSet { defaults?.set(showsInPanel, forKey: "MacMix.AudioScenes.ShowsInPanel") } }
     var showsMenuBarScene: Bool { didSet { defaults?.set(showsMenuBarScene, forKey: "MacMix.AudioScenes.ShowsMenuBarScene") } }
     var shortcutModifiers: Int { didSet { defaults?.set(shortcutModifiers, forKey: "MacMix.AudioScenes.ShortcutModifiers") } }
-    var presets: [AudioScenePreset] { didSet { persist() } }
+    // A volume drag edits the active preset without changing the scene buttons.
+    private(set) var labels: [AudioSceneLabel] = []
+    var presets: [AudioScenePreset] {
+        didSet {
+            if !presets.elementsEqual(labels, by: { $0.label == $1 }) {
+                labels = presets.map(\.label)
+            }
+            persist()
+        }
+    }
     // Selection is the requested route. Only a successful switch changes the active tint.
     var appliedID: UUID?
     var selection: UUID? {
@@ -134,6 +158,7 @@ final class AudioSceneStore {
         showsMenuBarScene = false
         shortcutModifiers = 0
         presets = transientPresets
+        labels = transientPresets.map(\.label)
         selection = transientPresets.first?.id
         appliedID = selection
     }
@@ -153,6 +178,7 @@ final class AudioSceneStore {
                 presets[index].commitName("", at: index)
             }
         }
+        labels = presets.map(\.label)
         terminationObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in

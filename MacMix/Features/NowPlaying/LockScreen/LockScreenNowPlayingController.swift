@@ -146,7 +146,7 @@ final class LockScreenNowPlayingController {
         }
         // Pin order doesn't affect height. Count visible AirPlay sources and
         // regular devices without sorting the panel's rows.
-        let count = audioModel.outputState.selectionDevices.reduce(into: 0) { count, device in
+        let count = audioModel.outputState.panelDevices.reduce(into: 0) { count, device in
             if !audioModel.panelOrganization.isOutputHidden(OutputRow.orderKey(device)) { count += 1 }
         }
         return LockScreenOutputMetrics.size(rowCount: count)

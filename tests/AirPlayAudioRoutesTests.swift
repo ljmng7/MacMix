@@ -80,6 +80,7 @@ nonisolated func MacMixAudioIOContextSetDestinationMask(_ context: Int, _ index:
 
 @main struct AirPlayAudioRoutesTests {
     @MainActor static func main() {
+        checkDeviceObservation()
         let snapshot = AirPlayDataSources.read(deviceID: 100)
         precondition(snapshot.sources.map(\.id) == [7, 9])
         precondition(snapshot.selectedName == "Living Room HomePod")
@@ -281,6 +282,69 @@ nonisolated func MacMixAudioIOContextSetDestinationMask(_ context: Int, _ index:
         precondition(RoutedOutputClockOrder.ordered(["a", "z", "z"], preferred: "z", isAirPlay: isAirPlay) == ["z", "a"], "The preferred clock leads and duplicates collapse")
         precondition(RoutedOutputClockOrder.ordered(["b-airplay", "a-airplay"], preferred: "b-airplay", isAirPlay: isAirPlay) == ["b-airplay", "a-airplay"], "AirPlay-only routes keep the preferred clock")
         print("AirPlay route regression tests passed")
+    }
+
+    @MainActor static func checkDeviceObservation() {
+        let output = OutputAudioState()
+        let input = InputAudioState()
+        let base = device(name: "AirPlay", current: true)
+        let other = AudioDevice(id: 200, uid: "usb", name: "USB", manufacturer: nil, modelUID: nil,
+            iconName: "speaker", systemIconURL: nil, systemIcon: nil,
+            transportType: kAudioDeviceTransportTypeUSB, isCurrent: false, volume: 0.4)
+        output.devices = [base, other]
+        input.devices = [other]
+        output.systemVolume = 0.5
+        input.inputVolume = 0.4
+        var active = device(name: "Living Room", current: true)
+        active.dataSourceID = 7
+        var inactive = device(name: "Bedroom", current: false)
+        inactive.dataSourceID = 9
+        output.airPlayDestinations = [active, inactive]
+        let topology = output.topology
+        let current = output.panelLevel(for: active)!
+        precondition(output.panelLevel(for: inactive) == nil)
+        precondition(output.topology.uids == ["airplay-hal", "usb"])
+        precondition(output.topology.currentDevice?.uid == base.uid)
+
+        @MainActor final class Changes {
+            var list = false
+            var row = false
+            var inputList = false
+        }
+        let changes = Changes()
+        withObservationTracking {
+            _ = output.panelRows
+            _ = output.topology.level(for: other)?.value
+            _ = output.supportsSystemVolume
+        } onChange: { MainActor.assumeIsolated { changes.list = true } }
+        withObservationTracking {
+            _ = current.value
+        } onChange: { MainActor.assumeIsolated { changes.row = true } }
+        withObservationTracking {
+            _ = input.topology.devices
+            _ = input.supportsInputVolume
+        } onChange: { MainActor.assumeIsolated { changes.inputList = true } }
+
+        output.devices[0].volume = 0.8
+        output.airPlayDestinations[0].volume = 0.8
+        output.systemVolume = 0.8
+        input.devices[0].volume = 0.3
+        input.inputVolume = 0.3
+        precondition(changes.row && !changes.list && !changes.inputList)
+        precondition(output.topology === topology && output.panelLevel(for: active) === current)
+        precondition(output.selectionDevices.map(\.volume) == [0.8, nil, 0.4])
+        precondition(input.topology.level(for: other)?.applying(to: other).volume == 0.3)
+
+        input.inputVolume = nil
+        precondition(changes.inputList && !input.supportsInputVolume)
+        output.airPlayDestinations = [inactive, active]
+        precondition(changes.list && output.panelDevices.first?.selectionID == inactive.selectionID)
+        output.devices = [other]
+        precondition(output.topology !== topology && output.topology.uids == ["usb"])
+        precondition(output.topology.currentDevice == nil && output.topology.level(for: base) == nil)
+        output.devices = [base, other]
+        precondition(output.panelLevel(for: active)?.value == 0.5 && output.panelLevel(for: active) !== current)
+        print("Device observation: isolated volume updates, AirPlay order, input capability and reconnect passed")
     }
 
     @MainActor static func checkNearbyAccessories() {

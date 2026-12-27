@@ -31,7 +31,7 @@ struct MacMixPanel: View {
             && showsNowPlayingInPanel
             && !nowPlayingModel.sessions.isEmpty
         let showsSceneRow = hasStudioAccess && audioModel.sceneStore.showsInPanel
-            && !audioModel.sceneStore.presets.isEmpty
+            && !audioModel.sceneStore.labels.isEmpty
 
         let showsDeviceSections = showsOutputInPanel || showsMixInPanel || showsInputInPanel
 
@@ -242,7 +242,7 @@ private struct TemporarySystemVolumeContent: View {
         SystemVolumeSection(
             audioModel: audioModel,
             title: .deviceName(
-                audioModel.outputState.currentDevice?.name
+                audioModel.outputState.topology.currentDevice?.name
                     ?? String(localized: "Output")
             )
         )
@@ -857,8 +857,8 @@ private struct ControlPanelSearchResults: View {
             }
             switch page {
             case .panel:
-                entries += audioModel.outputState.devices.map { Entry(id: "output:\($0.uid)", title: $0.name) }
-                entries += audioModel.inputState.devices.map { Entry(id: "input:\($0.uid)", title: $0.name) }
+                entries += audioModel.outputState.topology.devices.map { Entry(id: "output:\($0.uid)", title: $0.name) }
+                entries += audioModel.inputState.topology.devices.map { Entry(id: "input:\($0.uid)", title: $0.name) }
                 entries += audioModel.outputAppsState.apps.map { Entry(id: "app:\($0.id)", title: $0.name) }
             case .scenes:
                 for (index, scene) in audioModel.sceneStore.presets.enumerated() {
@@ -1277,40 +1277,15 @@ private struct ControlPanelPanelPage: View {
     @AppStorage(PanelVisibilityPreference.showsOutput) private var showsOutputInPanel = true
     @AppStorage(PanelVisibilityPreference.showsMix) private var showsMixInPanel = true
     @AppStorage(PanelVisibilityPreference.showsInput) private var showsInputInPanel = true
-    @AppStorage(MixVolumePreference.enables200PercentVolume) private var enables200PercentVolume = false
-    @ThemeAccentStorage private var accentColor
-    @Environment(\.hasStudioAccess) private var hasStudioAccess
     @State private var isHiddenSectionExpanded = false
-    @State private var hiddenMixPickerAnchor: NSView?
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var maximumAppVolume: Double {
-        enables200PercentVolume ? 2 : 1
-    }
-
-    private var resolvedAccent: Color {
-        accentColor.resolvedColor(hasStudioAccess: hasStudioAccess)
-    }
-
-    private var organization: PanelItemOrganizationStore {
-        audioModel.panelOrganization
-    }
-
     var body: some View {
-        let outputState = audioModel.outputState
-        let outputRows = outputState.panelRows
-        let outputSplit = organization.partitionedOutputs(outputRows, key: \.orderKey)
-        let mixApps = audioModel.outputAppsState.apps
-        let mixSplit = organization.partitionedMixApps(mixApps, id: \.id)
-        let inputDevices = audioModel.inputState.devices
-        let inputSplit = organization.partitionedInputs(inputDevices, key: \.panelInputKey)
-
         Form {
             Section {
                 ControlPanelVolumeRow(title: "System Volume") {
                     SystemVolumeControl(
-                        state: outputState,
+                        state: audioModel.outputState,
                         expandsToFill: true,
                         onVolumeChange: audioModel.setSystemOutputVolume,
                         onToggleMute: audioModel.toggleSystemOutputMute
@@ -1318,23 +1293,10 @@ private struct ControlPanelPanelPage: View {
                 }
             }
 
-            outputSections(
-                state: outputState,
-                pinned: outputSplit.pinned,
-                unpinned: outputSplit.unpinned,
-                naturalOrder: outputRows.map(\.id)
-            )
-            mixSections(
-                pinned: mixSplit.pinned,
-                unpinned: mixSplit.unpinned,
-                naturalOrder: mixApps.map(\.id)
-            )
-            inputSections(
-                pinned: inputSplit.pinned,
-                unpinned: inputSplit.unpinned,
-                naturalOrder: inputDevices.map(\.selectionID)
-            )
-            hiddenSections
+            ControlPanelOutputs(audioModel: audioModel, showsOutputInPanel: $showsOutputInPanel)
+            ControlPanelMix(audioModel: audioModel, showsMixInPanel: $showsMixInPanel)
+            ControlPanelInputs(audioModel: audioModel, showsInputInPanel: $showsInputInPanel)
+            ControlPanelHiddenItems(audioModel: audioModel, isHiddenSectionExpanded: $isHiddenSectionExpanded)
         }
         .formStyle(.grouped)
         .animation(reduceMotion ? nil : PanelExpansionTiming.animation, value: showsOutputInPanel)
@@ -1358,13 +1320,20 @@ private struct ControlPanelPanelPage: View {
             }
         }
     }
+}
 
-    private func outputSections(
-        state: OutputAudioState, pinned: [OutputRow], unpinned: [OutputRow], naturalOrder: [String]
-    ) -> some View {
+private struct ControlPanelOutputs: View {
+    let audioModel: AudioModel
+    @Binding var showsOutputInPanel: Bool
+
+    var body: some View {
+        let state = audioModel.outputState
+        let organization = audioModel.panelOrganization
+        let rows = state.panelRows
+        let (pinned, unpinned) = organization.partitionedOutputs(rows, key: \.orderKey)
         PanelPinSections(
             pinned: pinned, unpinned: unpinned, id: \.id,
-            naturalOrder: naturalOrder,
+            naturalOrder: rows.map(\.id),
             showRows: showsOutputInPanel && (!pinned.isEmpty || !unpinned.isEmpty),
             togglePin: { organization.togglePinOutput($0.orderKey) }
         ) {
@@ -1405,6 +1374,7 @@ private struct ControlPanelPanelPage: View {
         case let .device(device):
             AudioDeviceRow(
                 device: device,
+                level: state.panelLevel(for: device),
                 battery: state.batteryByDeviceUID[device.uid],
                 accessoryControls: state.accessoryControlsByDeviceUID[device.uid],
                 reservesAccessoryControlSpace: true,
@@ -1426,14 +1396,22 @@ private struct ControlPanelPanelPage: View {
             )
         }
     }
+}
 
-    private func mixSections(
-        pinned: [AudioAppState], unpinned: [AudioAppState], naturalOrder: [String]
-    ) -> some View {
+private struct ControlPanelMix: View {
+    let audioModel: AudioModel
+    @Binding var showsMixInPanel: Bool
+    @AppStorage(MixVolumePreference.enables200PercentVolume) private var enables200PercentVolume = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let organization = audioModel.panelOrganization
+        let apps = audioModel.outputAppsState.apps
+        let (pinned, unpinned) = organization.partitionedMixApps(apps, id: \.id)
         let needsPermission = audioModel.outputAppsState.needsSystemAudioPermission
-        return PanelPinSections(
+        PanelPinSections(
             pinned: pinned, unpinned: unpinned, id: \.id,
-            naturalOrder: naturalOrder,
+            naturalOrder: apps.map(\.id),
             showRows: showsMixInPanel && !needsPermission && (!pinned.isEmpty || !unpinned.isEmpty),
             togglePin: { organization.togglePinMixApp($0.id) }
         ) {
@@ -1466,7 +1444,7 @@ private struct ControlPanelPanelPage: View {
     ) -> some View {
         AppVolumeRow(
             app: app,
-            maximumVolume: maximumAppVolume,
+            maximumVolume: enables200PercentVolume ? 2 : 1,
             audioModel: audioModel,
             layout: .controlPanel,
             isPinned: isPinned,
@@ -1482,13 +1460,19 @@ private struct ControlPanelPanelPage: View {
             }
         )
     }
+}
 
-    private func inputSections(
-        pinned: [AudioDevice], unpinned: [AudioDevice], naturalOrder: [String]
-    ) -> some View {
+private struct ControlPanelInputs: View {
+    let audioModel: AudioModel
+    @Binding var showsInputInPanel: Bool
+
+    var body: some View {
+        let organization = audioModel.panelOrganization
+        let devices = audioModel.inputState.topology.devices
+        let (pinned, unpinned) = organization.partitionedInputs(devices, key: \.panelInputKey)
         PanelPinSections(
             pinned: pinned, unpinned: unpinned, id: \.selectionID,
-            naturalOrder: naturalOrder,
+            naturalOrder: devices.map(\.selectionID),
             showRows: showsInputInPanel && (!pinned.isEmpty || !unpinned.isEmpty),
             togglePin: { organization.togglePinInput($0.panelInputKey) }
         ) {
@@ -1496,6 +1480,7 @@ private struct ControlPanelPanelPage: View {
         } row: { device, isPinned, togglePin in
             AudioDeviceRow(
                 device: device,
+                level: audioModel.inputState.topology.level(for: device),
                 battery: nil,
                 accessoryControls: nil,
                 reservesAccessoryControlSpace: false,
@@ -1536,6 +1521,21 @@ private struct ControlPanelPanelPage: View {
             )
         }
     }
+}
+
+private struct ControlPanelHiddenItems: View {
+    let audioModel: AudioModel
+    @Binding var isHiddenSectionExpanded: Bool
+    @State private var hiddenMixPickerAnchor: NSView?
+    @ThemeAccentStorage private var accentColor
+    @Environment(\.hasStudioAccess) private var hasStudioAccess
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var resolvedAccent: Color {
+        accentColor.resolvedColor(hasStudioAccess: hasStudioAccess)
+    }
+
+    private var organization: PanelItemOrganizationStore { audioModel.panelOrganization }
 
     private var hiddenSectionToggleHeader: some View {
         Button {
@@ -1553,11 +1553,10 @@ private struct ControlPanelPanelPage: View {
         .accessibilityValue(isHiddenSectionExpanded ? Text("Expanded") : Text("Collapsed"))
     }
 
-    @ViewBuilder
-    private var hiddenSections: some View {
+    var body: some View {
         Section {
             if isHiddenSectionExpanded {
-                hiddenDevices(organization.hiddenOutputs, devices: audioModel.outputState.selectionDevices,
+                hiddenDevices(organization.hiddenOutputs, devices: audioModel.outputState.panelDevices,
                               key: { OutputRow.orderKey($0) }, remove: organization.unhideOutput)
             }
         } header: {
@@ -1600,7 +1599,7 @@ private struct ControlPanelPanelPage: View {
             }
 
             Section {
-                hiddenDevices(organization.hiddenInputs, devices: audioModel.inputState.devices,
+                hiddenDevices(organization.hiddenInputs, devices: audioModel.inputState.topology.devices,
                               key: { $0.panelInputKey }, remove: organization.unhideInput)
             } header: {
                 Text("Input").foregroundStyle(.secondary)
@@ -3474,6 +3473,7 @@ private struct OutputDeviceGroup: View {
                         case let .device(device):
                             AudioDeviceRow(
                                 device: device,
+                                level: state.panelLevel(for: device),
                                 battery: state.batteryByDeviceUID[device.uid],
                                 accessoryControls: state.accessoryControlsByDeviceUID[device.uid],
                                 reservesAccessoryControlSpace: true,
@@ -3726,7 +3726,7 @@ private struct InputDeviceGroup: View {
     let onSelect: (AudioDevice) -> Void
 
     var body: some View {
-        let visibleDevices = organization.orderedVisibleInputs(state.devices, key: \.panelInputKey)
+        let visibleDevices = organization.orderedVisibleInputs(state.topology.devices, key: \.panelInputKey)
         VStack(alignment: .leading, spacing: 8) {
             if visibleDevices.isEmpty {
                 EmptyRow(iconName: "app.dashed", title: "No available devices")
@@ -3735,6 +3735,7 @@ private struct InputDeviceGroup: View {
                 ForEach(visibleDevices, id: \.selectionID) { device in
                     AudioDeviceRow(
                         device: device,
+                        level: state.topology.level(for: device),
                         battery: nil,
                         accessoryControls: nil,
                         reservesAccessoryControlSpace: false,
@@ -3962,6 +3963,7 @@ enum OutputRowMetrics {
 
 private struct AudioDeviceRow: View {
     let device: AudioDevice
+    let level: AudioDeviceLevel?
     let battery: AudioDeviceBattery?
     let accessoryControls: AudioAccessoryControlState?
     let reservesAccessoryControlSpace: Bool
@@ -3974,6 +3976,7 @@ private struct AudioDeviceRow: View {
 
     init(
         device: AudioDevice,
+        level: AudioDeviceLevel? = nil,
         battery: AudioDeviceBattery?,
         accessoryControls: AudioAccessoryControlState?,
         reservesAccessoryControlSpace: Bool,
@@ -3983,6 +3986,7 @@ private struct AudioDeviceRow: View {
         onSetSpatialAudioMode: ((SpatialAudioMode, AudioDevice) -> Void)? = nil
     ) {
         self.device = device
+        self.level = level
         self.battery = battery
         self.accessoryControls = accessoryControls
         self.reservesAccessoryControlSpace = reservesAccessoryControlSpace
@@ -3998,7 +4002,7 @@ private struct AudioDeviceRow: View {
 
     var body: some View {
         AudioDeviceRowContent(
-            device: device, battery: battery, accessoryControls: accessoryControls,
+            device: level?.applying(to: device) ?? device, battery: battery, accessoryControls: accessoryControls,
             reservesAccessoryControlSpace: reservesAccessoryControlSpace,
             accessoryControlsPresentation: accessoryControlsPresentation,
             onSelect: onSelect, onSetListeningMode: onSetListeningMode,

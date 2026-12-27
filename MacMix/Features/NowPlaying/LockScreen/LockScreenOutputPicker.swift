@@ -114,7 +114,10 @@ struct LockScreenOutputPicker: View {
 
     let outputs: [AudioDevice]
     let batteryByUID: [String: AudioDeviceBattery]
-    let systemVolume: Double?
+    // Previews supply fixed values. In the live list only the current rows
+    // need to track volume, independently of the list order and card size.
+    var systemVolume: Double?
+    var liveOutput: OutputAudioState?
     let session: NowPlayingSessionState
     let state: LockScreenCardState
     let onSelectOutput: (AudioDevice) -> Void
@@ -129,13 +132,15 @@ struct LockScreenOutputPicker: View {
 
             let rows = VStack(spacing: metrics.rowSpacing) {
                 ForEach(outputs, id: \.selectionID) { device in
+                    let level = liveOutput?.panelLevel(for: device)
+                    let volume = device.isCurrent ? (level?.value ?? device.volume ?? liveOutput?.systemVolume ?? systemVolume) : nil
                     LockScreenOutputRow(
                         device: device,
                         battery: batteryByUID[device.uid],
-                        volume: device.isCurrent ? (device.volume ?? systemVolume) : nil,
+                        volume: volume,
                         onSelect: {
                             state.noteInteraction()
-                            onSelectOutput(device)
+                            onSelectOutput(level?.applying(to: device) ?? device)
                         },
                         onVolumeChange: { volume in
                             state.noteInteraction()

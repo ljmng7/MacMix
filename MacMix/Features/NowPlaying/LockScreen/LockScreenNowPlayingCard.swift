@@ -35,7 +35,6 @@ struct LockScreenNowPlayingCard: View {
                     LockScreenOutputList(audioModel: audioModel, session: session, state: state)
                         .transition(.lockScreenBlur)
                 } else {
-                    let outputState = audioModel.outputState
                     LockScreenNowPlayingContent(
                         onPrevious: { model.playPrevious(for: session) },
                         onTogglePlayback: { model.togglePlayback(for: session) },
@@ -43,7 +42,7 @@ struct LockScreenNowPlayingCard: View {
                         onSeek: { model.seek(to: $0, for: session) },
                         session: session,
                         currentOutput: audioModel.currentLockScreenOutput,
-                        volume: outputState.systemVolume.map { outputState.isSystemMuted ? 0 : $0 },
+                        liveOutput: audioModel.outputState,
                         capsuleStyle: .lockScreen(usesGlass: usesGlass),
                         onVolumeChange: { audioModel.setSystemOutputVolume($0) }
                     ) {
@@ -75,7 +74,7 @@ private struct LockScreenOutputList: View {
         LockScreenOutputPicker(
             outputs: outputs,
             batteryByUID: audioModel.outputState.batteryByDeviceUID,
-            systemVolume: audioModel.outputState.systemVolume,
+            liveOutput: audioModel.outputState,
             session: session,
             state: state,
             onSelectOutput: audioModel.selectOutputDevice,
@@ -141,9 +140,10 @@ struct LockScreenNowPlayingContent: View {
     let session: NowPlayingSessionState
     /// Shown as a button at the end of the transport row; nil hides it.
     let currentOutput: AudioDevice?
-    /// The output volume for the volume button at the start of the transport row; nil
-    /// hides it, for an output without one.
-    let volume: Double?
+    /// Previews supply a fixed volume. Live changes stay below the card's
+    /// output lookup and do not rebuild its ordered device list.
+    var volume: Double?
+    var liveOutput: OutputAudioState?
     let capsuleStyle: LockScreenVolumeCapsuleStyle
     var pressedControl: LockScreenTransportControl? = nil
     var externalPreviousPresses: Int = 0
@@ -156,7 +156,13 @@ struct LockScreenNowPlayingContent: View {
     @State private var isDraggingVolume = false
     @State private var transportWidth: CGFloat = 0
 
+    private var displayedVolume: Double? {
+        guard let liveOutput else { return volume }
+        return liveOutput.systemVolume.map { liveOutput.isSystemMuted ? 0 : $0 }
+    }
+
     var body: some View {
+        let volume = displayedVolume
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 LockScreenArtwork(

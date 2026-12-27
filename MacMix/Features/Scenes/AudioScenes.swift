@@ -67,7 +67,7 @@ struct AudioScenesPage: View {
                                      unavailableNames: missingDevices(store.presets[index]),
                                      allowsDelete: !compactSettings,
                                      onDelete: { pendingDeleteID = id })
-                } else if store.presets.isEmpty {
+                } else if store.labels.isEmpty {
                     GeometryReader { geometry in
                         Form {
                             Section {
@@ -99,7 +99,7 @@ struct AudioScenesPage: View {
                                    identity: ScenePageSlide(progress: 0, isInsertion: false))))
         }
         .environment(\.scenePageMovesForward, movesForward)
-        .onChange(of: store.presets.map(\.id)) { _, ids in
+        .onChange(of: store.labels.map(\.id)) { _, ids in
             if let currentEditingSceneID, !ids.contains(currentEditingSceneID) { editScene(nil) }
         }
         .onChange(of: currentEditingSceneID) { oldID, newID in
@@ -109,7 +109,7 @@ struct AudioScenesPage: View {
         }
         .animation(.smooth(duration: reduceMotion ? 0.16 : 0.32), value: currentEditingSceneID)
         .safeAreaInset(edge: .top, spacing: 0) {
-            if isStudioEnabled && !store.presets.isEmpty {
+            if isStudioEnabled && !store.labels.isEmpty {
                 let editing = Binding(get: { currentEditingSceneID }, set: editScene)
                 ZStack {
                     SceneSelectionBar(audio: audioModel, editing: editing,
@@ -140,12 +140,7 @@ struct AudioScenesPage: View {
             .environment(\.hasStudioAccess, isStudioEnabled)
             .tint(color)
         }
-        .onChange(of: audioModel.outputState.devices, initial: true) { _, devices in
-            cacheDeviceIcons(devices, at: \.output)
-        }
-        .onChange(of: audioModel.inputState.devices, initial: true) { _, devices in
-            cacheDeviceIcons(devices, at: \.input)
-        }
+        .modifier(SceneDeviceIconCache(audio: audioModel))
         .onChange(of: isStudioEnabled) { _, enabled in
             if !enabled {
                 creationDraft = nil
@@ -159,7 +154,7 @@ struct AudioScenesPage: View {
 
     @ViewBuilder
     private func creationButton(size: CGFloat) -> some View {
-        if store.presets.count >= AudioSceneStore.limit {
+        if store.labels.count >= AudioSceneStore.limit {
             SceneLimitButton(size: size)
         } else {
             Button {
@@ -201,8 +196,8 @@ struct AudioScenesPage: View {
     }
 
     private func missingDevices(_ scene: AudioScenePreset) -> [String] {
-        scene.unavailableDeviceNames(outputUIDs: Set(audioModel.outputState.devices.map(\.uid)),
-                                     inputUIDs: Set(audioModel.inputState.devices.map(\.uid)))
+        scene.unavailableDeviceNames(outputUIDs: audioModel.outputState.topology.uids,
+                                     inputUIDs: audioModel.inputState.topology.uids)
     }
 
     private func sceneBinding(_ id: UUID) -> Binding<AudioScenePreset> {
@@ -217,8 +212,23 @@ struct AudioScenesPage: View {
             if !audioModel.applySceneEdits(updated, previous: previous) { audioModel.selectScene(id, resynchronizesListeningMode: false) }
         })
     }
+}
+
+private struct SceneDeviceIconCache: ViewModifier {
+    let audio: any SceneAudioSource
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: audio.outputState.topology.devices, initial: true) { _, devices in
+                cacheDeviceIcons(devices, at: \.output)
+            }
+            .onChange(of: audio.inputState.topology.devices, initial: true) { _, devices in
+                cacheDeviceIcons(devices, at: \.input)
+            }
+    }
 
     private func cacheDeviceIcons(_ devices: [AudioDevice], at keyPath: WritableKeyPath<AudioScenePreset, AudioSceneDevice?>) {
+        let store = audio.sceneStore
         for index in store.presets.indices {
             guard var saved = store.presets[index][keyPath: keyPath],
                   let device = devices.first(where: { $0.uid == saved.uid }) else { continue }
@@ -331,7 +341,7 @@ struct ScenePanelSelectionRow: View {
     @State private var pendingDeleteID: UUID?
 
     var body: some View {
-        if hasStudioAccess && audio.sceneStore.showsInPanel && !audio.sceneStore.presets.isEmpty {
+        if hasStudioAccess && audio.sceneStore.showsInPanel && !audio.sceneStore.labels.isEmpty {
             SceneSelectionBar(audio: audio, onDelete: { pendingDeleteID = $0 })
                 .padding(.horizontal, -edgeExtension)
                 .padding(.vertical, 4)
@@ -486,11 +496,11 @@ private struct SceneSelectionBar: View {
         .mask { SceneSelectionEdgeMask(hasActions: editing != nil).padding(.vertical, -24) }
         .animation(animation, value: expandedID)
         .animation(animation, value: store.appliedID)
-        .animation(animation, value: store.presets.map(\.id))
+        .animation(animation, value: store.labels.map(\.id))
     }
 
     private var buttons: some View {
-        ForEach(Array(store.presets.enumerated()), id: \.element.id) { index, scene in
+        ForEach(Array(store.labels.enumerated()), id: \.element.id) { index, scene in
             SceneSelectionButton(name: scene.displayName(at: index), symbol: scene.symbol,
                                  color: SceneAppearance.color(scene.color),
                                  isSelected: expandedID == scene.id,
@@ -874,27 +884,23 @@ private struct SceneDeviceSection<Header: View>: View {
     @ViewBuilder let identityHeader: () -> Header
     @State private var isExpanded = false
 
-    private var devices: [AudioDevice] {
-        direction == .output ? audio.outputState.devices : audio.inputState.devices
-    }
-
-    private var visibleDevices: [AudioDevice] {
-        isExpanded ? devices : devices.filter { $0.uid == selection?.uid }
-    }
-
     var body: some View {
-        let visibleDevices = visibleDevices
+        let topology = direction == .output ? audio.outputState.topology : audio.inputState.topology
+        let devices = topology.devices
+        let visibleDevices = isExpanded ? devices : devices.filter { $0.uid == selection?.uid }
         Section {
-            if let selection, !devices.contains(where: { $0.uid == selection.uid }) {
+            if let selection, !topology.uids.contains(selection.uid) {
                 SceneUnavailableDeviceRow(selection: selection, direction: direction)
             } else if selection == nil && !isExpanded {
                 EmptyRow(iconName: "app.dashed", title: "Select Device")
             }
             ForEach(visibleDevices, id: \.uid) { device in
-                SceneDeviceRow(selection: $selection, device: device, direction: direction, audio: audio) {
+                let level = topology.level(for: device)
+                SceneDeviceRow(selection: $selection, device: device, level: level, direction: direction, audio: audio) {
                     withAnimation(.smooth(duration: 0.24)) {
                         if selection?.uid != device.uid {
-                            selection = audio.sceneDevicePreset(device, direction: direction)
+                            let live = level?.applying(to: device) ?? device
+                            selection = audio.sceneDevicePreset(live, direction: direction)
                         }
                         isExpanded = false
                     }
@@ -949,6 +955,7 @@ private struct SceneUnavailableDeviceRow: View {
 private struct SceneDeviceRow: View {
     @Binding var selection: AudioSceneDevice?
     let device: AudioDevice
+    let level: AudioDeviceLevel?
     let direction: AudioDeviceDirection
     let audio: any SceneAudioSource
     let onSelect: () -> Void
@@ -958,9 +965,9 @@ private struct SceneDeviceRow: View {
     private var isSelected: Bool { selection?.uid == device.uid }
     private var supportsVolume: Bool {
         if device.isCurrent {
-            return direction == .output ? audio.outputState.systemVolume != nil : audio.inputState.inputVolume != nil
+            return direction == .output ? audio.outputState.supportsSystemVolume : audio.inputState.supportsInputVolume
         }
-        return device.volume != nil
+        return level?.value != nil
     }
     private var battery: AudioDeviceBattery? {
         direction == .output ? audio.outputState.batteryByDeviceUID[device.uid] : nil
@@ -977,7 +984,7 @@ private struct SceneDeviceRow: View {
             canSetSpatialAudio: current.canSetSpatialAudio
         )
     }
-    private var volume: Double { isSelected ? (selection?.volume ?? 1) : (device.volume ?? 1) }
+    private var volume: Double { isSelected ? (selection?.volume ?? 1) : (level?.value ?? 1) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

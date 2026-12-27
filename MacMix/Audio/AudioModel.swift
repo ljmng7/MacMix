@@ -63,6 +63,14 @@ enum OutputRow: Identifiable {
 }
 
 extension AudioDevice {
+    var isRoutingDevice: Bool { selectedDataSourceIDs?.isEmpty != true }
+
+    fileprivate var withoutVolume: AudioDevice {
+        var device = self
+        device.volume = nil
+        return device
+    }
+
     // Canonical Bluetooth address from the HAL UID ("30-7A-…:output").
     var bluetoothAddress: String? {
         guard transportType == kAudioDeviceTransportTypeBluetooth
@@ -80,11 +88,62 @@ extension AudioDevice {
     }
 }
 
+/// Lists depend on device identity, order and capabilities. Only the rows
+/// displaying a level need to observe the corresponding hardware volume.
+@MainActor
+final class AudioDeviceTopology {
+    let devices: [AudioDevice]
+    let uids: Set<String>
+    let currentDevice: AudioDevice?
+    private let levels: [AudioObjectID: AudioDeviceLevel]
+
+    init(_ snapshots: [AudioDevice] = []) {
+        devices = snapshots.map(\.withoutVolume)
+        uids = Set(devices.map(\.uid))
+        currentDevice = devices.first(where: \.isCurrent)
+        levels = Dictionary(snapshots.map { ($0.id, AudioDeviceLevel($0.volume)) },
+                            uniquingKeysWith: { first, _ in first })
+    }
+
+    func level(for device: AudioDevice) -> AudioDeviceLevel? { levels[device.id] }
+
+    /// Keep the same topology and row references for a volume-only update.
+    fileprivate func updateLevels(from snapshots: [AudioDevice]) -> Bool {
+        guard devices.count == snapshots.count,
+              zip(devices, snapshots).allSatisfy({ $0.hasSameTopology(as: $1) }) else { return false }
+        for device in snapshots {
+            levels[device.id]?.value = device.volume
+        }
+        return true
+    }
+}
+
+@MainActor @Observable
+final class AudioDeviceLevel {
+    fileprivate(set) var value: Double?
+
+    init(_ value: Double?) { self.value = value }
+
+    func applying(to device: AudioDevice) -> AudioDevice {
+        var result = device
+        result.volume = value
+        return result
+    }
+}
+
 @MainActor
 @Observable
 final class OutputAudioState {
-    var devices: [AudioDevice] = []
-    var airPlayDestinations: [AudioDevice] = []
+    private(set) var topology = AudioDeviceTopology()
+    var devices: [AudioDevice] = [] {
+        didSet {
+            if !topology.updateLevels(from: devices) { topology = AudioDeviceTopology(devices) }
+        }
+    }
+    private var airPlaySources: [AudioDevice] = []
+    var airPlayDestinations: [AudioDevice] = [] {
+        didSet { airPlaySources = airPlayDestinations.map(\.withoutVolume) }
+    }
     // Paired headphones advertising nearby that Core Audio does not list.
     var nearbyAccessories: [NearbyAudioAccessory] = []
     var discoveredAirPlayReceivers: [DiscoveredAirPlayReceiver] = []
@@ -193,22 +252,31 @@ final class OutputAudioState {
     // Panel, menu bar and lock screen must agree on individual AirPlay
     // source IDs. App routing still uses the connected group as a whole.
     var panelRows: [OutputRow] {
-        orderedRows(for: selectionDevices)
+        orderedRows(for: panelDevices)
+    }
+
+    var panelDevices: [AudioDevice] {
+        guard !airPlaySources.isEmpty else { return topology.devices }
+        let destinations = Dictionary(grouping: airPlaySources, by: \.uid)
+        return topology.devices.flatMap { destinations[$0.uid] ?? [$0] }
+    }
+
+    func panelLevel(for device: AudioDevice) -> AudioDeviceLevel? {
+        // Only active AirPlay sources share the physical output's level.
+        if !device.isCurrent, device.dataSourceID != nil,
+           airPlaySources.contains(where: { $0.uid == device.uid }) { return nil }
+        return topology.level(for: device)
     }
 
     var selectionDevices: [AudioDevice] {
-        guard !airPlayDestinations.isEmpty else { return devices }
-        let destinations = Dictionary(grouping: airPlayDestinations, by: \.uid)
-        return devices.flatMap { device in
-            guard let routes = destinations[device.uid] else { return [device] }
-            return routes.map { route in
-                var route = route
-                route.volume = route.isCurrent ? device.volume : nil
-                return route
-            }
+        panelDevices.map { device in
+            panelLevel(for: device)?.applying(to: device) ?? device
         }
     }
-    var systemVolume: Double?
+    private(set) var supportsSystemVolume = false
+    var systemVolume: Double? {
+        didSet { supportsSystemVolume = systemVolume != nil }
+    }
     var isSystemMuted = false
     private(set) var batteryByDeviceUID: [String: AudioDeviceBattery] = [:]
     private(set) var accessoryControlsByDeviceUID: [String: AudioAccessoryControlState] = [:]
@@ -220,14 +288,14 @@ final class OutputAudioState {
     // Receiver choices sharing a HAL device are not independent app outputs.
     // Offer its complete connected selection once, rather than individual members.
     var routingDevices: [AudioDevice] {
-        devices.filter { $0.selectedDataSourceIDs?.isEmpty != true }
+        devices.filter(\.isRoutingDevice)
     }
 
     // Receivers of an AirPlay output that has no connected selection. Connecting
     // one for an app takes no receiver away from the system or another route.
     var idleAirPlayReceivers: [AudioDevice] {
-        let idle = Set(devices.filter { $0.selectedDataSourceIDs?.isEmpty == true }.map(\.uid))
-        return airPlayDestinations.filter { idle.contains($0.uid) && $0.dataSourceID != nil }
+        let idle = Set(topology.devices.filter { $0.selectedDataSourceIDs?.isEmpty == true }.map(\.uid))
+        return airPlaySources.filter { idle.contains($0.uid) && $0.dataSourceID != nil }
     }
 
     // Headphones an app already routes to show that saved route, which can deselect them.
@@ -306,8 +374,16 @@ final class OutputAudioState {
 @MainActor
 @Observable
 final class InputAudioState {
-    var devices: [AudioDevice] = []
-    var inputVolume: Double?
+    private(set) var topology = AudioDeviceTopology()
+    var devices: [AudioDevice] = [] {
+        didSet {
+            if !topology.updateLevels(from: devices) { topology = AudioDeviceTopology(devices) }
+        }
+    }
+    private(set) var supportsInputVolume = false
+    var inputVolume: Double? {
+        didSet { supportsInputVolume = inputVolume != nil }
+    }
     var isInputMuted = false
 
     var currentDevice: AudioDevice? {
@@ -2839,15 +2915,10 @@ final class AudioModel: NSObject {
             return
         }
 
-        let topologyChanged = outputState.devices.count != devices.count
-            || zip(outputState.devices, devices).contains { !$0.hasSameTopology(as: $1) }
-        if topologyChanged {
-            recordDiagnosticDeviceChanges(from: outputState.devices, to: devices, direction: "output")
-        }
+        let previous = outputState.topology
         outputState.devices = devices
-        guard topologyChanged else {
-            return
-        }
+        guard outputState.topology !== previous else { return }
+        recordDiagnosticDeviceChanges(from: previous.devices, to: devices, direction: "output")
         selectConnectedNearbyAccessoryIfNeeded(in: devices)
         refreshNearbyAccessories()
         refreshDiscoveredAirPlayReceivers()
@@ -3060,13 +3131,10 @@ final class AudioModel: NSObject {
             return
         }
 
-        let topologyChanged = inputState.devices.count != devices.count
-            || zip(inputState.devices, devices).contains { !$0.hasSameTopology(as: $1) }
-        if topologyChanged {
-            recordDiagnosticDeviceChanges(from: inputState.devices, to: devices, direction: "input")
-        }
+        let previous = inputState.topology
         inputState.devices = devices
-        if topologyChanged {
+        if inputState.topology !== previous {
+            recordDiagnosticDeviceChanges(from: previous.devices, to: devices, direction: "input")
             panelOrganization.updateHiddenInputMetadata(from: devices.map(\.hiddenPanelInputDevice))
         }
     }

@@ -122,10 +122,10 @@ final class MenuBarIconModel {
         activeSceneSymbol: String?,
         hasStudioAccess: Bool
     ) -> MenuBarIcon {
-        let volume = outputState.systemVolume ?? 1
-        let defaultVolumeIcon = MenuBarIcon.volume(
-            outputState.isSystemMuted || volume <= 0.001 ? .mute : MediaVolumeLevel(volume: volume)
-        )
+        var defaultVolumeIcon: MenuBarIcon {
+            let volume = outputState.systemVolume ?? 1
+            return .volume(outputState.isSystemMuted || volume <= 0.001 ? .mute : MediaVolumeLevel(volume: volume))
+        }
 
         guard hasStudioAccess else {
             return defaultVolumeIcon

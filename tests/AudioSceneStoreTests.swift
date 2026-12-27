@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Observation
 
 @main
 struct AudioSceneStoreTests {
@@ -185,6 +186,11 @@ struct AudioSceneStoreTests {
         defer { dragDefaults.removePersistentDomain(forName: suite + ".drag") }
         let dragStore = AudioSceneStore(defaults: dragDefaults)
         dragStore.add(output: device, input: nil)
+        @MainActor final class LabelProbe { var changed = false }
+        let probe = LabelProbe()
+        withObservationTracking {
+            _ = dragStore.labels
+        } onChange: { MainActor.assumeIsolated { probe.changed = true } }
         let beforeDrag = dragDefaults.data(forKey: "MacMix.AudioScenes.v1")
         for step in 1...100 {
             var preset = dragStore.presets[0]
@@ -192,6 +198,7 @@ struct AudioSceneStoreTests {
             dragStore.updateFromAudio(preset, at: 0)
         }
         precondition(dragStore.presets[0].output?.volume == 1, "Drag updates visible scene state immediately")
+        precondition(!probe.changed, "Volume edits must not refresh scene buttons")
         precondition(dragDefaults.data(forKey: "MacMix.AudioScenes.v1") == beforeDrag,
                      "Drag must not serialize each intermediate volume")
         try! await Task.sleep(for: .milliseconds(350))
@@ -203,6 +210,14 @@ struct AudioSceneStoreTests {
         NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
         precondition(AudioSceneStore(defaults: dragDefaults).presets[0].output?.volume == 0.27,
                      "App termination flushes the final pending drag edit")
+        dragStore.presets[0].commitName("Study", at: 0)
+        precondition(probe.changed && dragStore.labels[0].displayName(at: 0) == "Study")
+        let reloaded = AudioSceneStore(defaults: dragDefaults)
+        precondition(reloaded.labels == dragStore.labels && reloaded.labels.count == 1)
+        let preview = AudioSceneStore(transientPresets: reloaded.presets)
+        precondition(preview.labels == reloaded.labels)
+        preview.delete(preview.labels[0].id)
+        precondition(preview.labels.isEmpty)
         print("AudioSceneStore tests passed")
     }
 }

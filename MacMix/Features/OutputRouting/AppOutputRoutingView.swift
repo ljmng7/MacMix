@@ -46,7 +46,7 @@ struct AppOutputRoutingPicker: View {
 
     var body: some View {
         let selected = self.selected
-        let devices = outputState.routingDevices
+        let devices = outputState.topology.devices.filter(\.isRoutingDevice)
         let rows = outputState.orderedRows(for: devices)
         let idleReceivers = outputState.idleAirPlayReceivers
         let offline = offlineDestinations(selected, devices: devices, idleReceivers: idleReceivers)
@@ -60,7 +60,8 @@ struct AppOutputRoutingPicker: View {
                     switch row {
                     case let .device(device):
                         let destination = destination(for: device)
-                        RoutedOutputDeviceRow(device: device, volumeState: audioModel.routedDeviceVolumes.state(for: device),
+                        let live = outputState.topology.level(for: device)?.applying(to: device) ?? device
+                        RoutedOutputDeviceRow(device: device, volumeState: audioModel.routedDeviceVolumes.state(for: live),
                             audioModel: audioModel, layout: layout,
                             isSelected: selected.contains { $0.matches(destination) }, hasAccess: hasStudioAccess,
                             onSelection: { audioModel.setOutputDestination(destination, selected: $0, for: app) })
@@ -104,7 +105,7 @@ struct AppOutputRoutingPicker: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if idleReceivers.isEmpty,
-               outputState.devices.contains(where: {
+               outputState.topology.devices.contains(where: {
                    $0.transportType == kAudioDeviceTransportTypeAirPlay && $0.selectedDataSourceIDs?.isEmpty == true
                }) {
                 Text("AirPlay uses the receivers connected in the system output selector.", tableName: "AppOutputRouting")
@@ -183,7 +184,7 @@ private struct RoutedOutputDeviceRow: View {
     let hasAccess: Bool
     let onSelection: (Bool) -> Void
     private var volume: Double? {
-        audioModel.currentOutputDevice?.uid == device.uid
+        audioModel.outputState.topology.currentDevice?.uid == device.uid
             ? audioModel.outputState.systemVolume : volumeState.volume
     }
 

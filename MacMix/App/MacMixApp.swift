@@ -225,7 +225,7 @@ struct MacMixApp: App {
 
     private var activeMenuBarSceneSymbol: String? {
         guard let runtime, let id = runtime.audioModel.activeSceneID else { return nil }
-        return runtime.audioModel.sceneStore.presets.first(where: { $0.id == id })?.symbol
+        return runtime.audioModel.sceneStore.labels.first(where: { $0.id == id })?.symbol
     }
 
     private func configureApplicationDelegate() {
@@ -602,7 +602,7 @@ private struct MenuBarVolumeIcon: View {
     let animator: MenuBarIconAnimator
 
     private var currentOutput: AudioDevice? {
-        state.devices.first(where: \.isCurrent)
+        state.topology.currentDevice
     }
 
     var body: some View {
