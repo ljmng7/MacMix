@@ -362,9 +362,7 @@ struct MacMixControlPanel: View {
         NavigationSplitView {
             ControlPanelSidebar(
                 selection: $selection,
-                searchText: $searchText,
-                audioModel: audioModel,
-                hasStudioAccess: hasStudioAccess
+                searchText: $searchText
             )
         } detail: {
             ControlPanelDetail(
@@ -472,8 +470,6 @@ enum ControlPanelLayout {
 private struct ControlPanelSidebar: View {
     @Binding var selection: ControlPanelPage
     @Binding var searchText: String
-    let audioModel: AudioModel
-    let hasStudioAccess: Bool
     // The list takes the window's first focus, so opening the window does not
     // put the cursor in the search field.
     @FocusState private var isListFocused: Bool
@@ -520,10 +516,7 @@ private struct ControlPanelSidebar: View {
                 .onKeyPress(.upArrow) { moveSelection(by: -1) }
                 .onKeyPress(.downArrow) { moveSelection(by: 1) }
             } else {
-                ControlPanelSearchResults(
-                    audioModel: audioModel,
-                    query: searchText
-                ) { page in
+                ControlPanelSearchResults(query: searchText) { page in
                     selection = page
                 }
             }
@@ -539,6 +532,7 @@ private struct ControlPanelSidebar: View {
         .toolbar(removing: .sidebarToggle)
         .navigationSplitViewColumnWidth(ControlPanelLayout.sidebarWidth)
         .background { FixedSidebarLock() }
+        .background { ControlPanelSearchFocusDismiss() }
     }
 
     private func row(for item: ControlPanelPage) -> some View {
@@ -763,6 +757,72 @@ private struct ControlPanelSidebarSearchField: View {
     }
 }
 
+private struct ControlPanelSearchFocusDismiss: NSViewRepresentable {
+    func makeNSView(context: Context) -> MonitorView { MonitorView() }
+    func updateNSView(_ nsView: MonitorView, context: Context) {}
+
+    static func dismantleNSView(_ nsView: MonitorView, coordinator: ()) {
+        nsView.removeMonitor()
+    }
+
+    final class MonitorView: NSView {
+        nonisolated(unsafe) private var monitor: Any?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                installMonitorIfNeeded()
+            } else {
+                removeMonitor()
+            }
+        }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        private func installMonitorIfNeeded() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                self?.handleMouseDown(event)
+                return event
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        private func handleMouseDown(_ event: NSEvent) {
+            guard let window, event.window === window else { return }
+            guard let editor = window.firstResponder as? NSTextView,
+                  let field = editor.delegate as? NSView,
+                  isSidebarSearchField(field, in: window) else { return }
+            let fieldRect = field.convert(field.bounds, to: nil)
+            let hitRect = field is NSSearchField ? fieldRect : fieldRect.insetBy(dx: -32, dy: -6)
+            if !hitRect.contains(event.locationInWindow) {
+                window.makeFirstResponder(nil)
+            }
+        }
+
+        private func isSidebarSearchField(_ field: NSView, in window: NSWindow) -> Bool {
+            if field is NSSearchField { return true }
+            guard field is NSTextField else { return false }
+            let rect = field.convert(field.bounds, to: nil)
+            let sidebarLimit = ControlPanelLayout.sidebarWidth + ControlPanelLayout.sidebarInset + 24
+            if window.contentView?.userInterfaceLayoutDirection == .rightToLeft {
+                return rect.minX >= window.frame.width - sidebarLimit
+            }
+            return rect.maxX <= sidebarLimit
+        }
+    }
+}
+
 private enum ControlPanelSidebarMetrics {
     static let searchFieldHeight: CGFloat = 28
     static let searchFieldTopInset: CGFloat = 6
@@ -785,28 +845,25 @@ private struct ControlPanelSidebarSelectionBackground: View {
 }
 
 private struct ControlPanelSearchResults: View {
-    let audioModel: AudioModel
     let query: String
     let onSelect: (ControlPanelPage) -> Void
+    @State private var selectedEntryID: String?
+    @Namespace private var selectionHighlight
 
     private struct Entry: Identifiable {
         let id: String
+        let page: ControlPanelPage
+        let pageTitle: LocalizedStringResource
         let title: String
-    }
-
-    private struct ResultGroup: Identifiable {
-        let id: ControlPanelPage
-        let title: LocalizedStringResource
-        let entries: [Entry]
     }
 
     // Only cache fixed labels. A region change can also change formatted
     // search terms, such as the percentage in the volume setting.
-    private static var cachedLabels: (locale: Locale, groups: [ResultGroup])?
+    private static var cachedEntries: (locale: Locale, entries: [Entry])?
 
-    private static func localizedLabels() -> [ResultGroup] {
+    private static func localizedEntries() -> [Entry] {
         let locale = Locale.current
-        if let cachedLabels, cachedLabels.locale == locale { return cachedLabels.groups }
+        if let cachedEntries, cachedEntries.locale == locale { return cachedEntries.entries }
         let pages: [(ControlPanelPage, LocalizedStringResource, [LocalizedStringResource])] = [
             (.panel, "Panel", [
                 "System Volume", "Output", "Input", "Input Volume", "Mix",
@@ -854,86 +911,87 @@ private struct ControlPanelSearchResults: View {
             ])
         ] + (Edition.shared.licensePage().map { [(.license, $0.title, $0.searchLabels)] } ?? [])
 
-        func entry(_ label: LocalizedStringResource) -> Entry {
-            Entry(id: "label:\(label.key)", title: String(localized: label))
-        }
-        let groups = pages.map { page, title, labels in
-            var entries = ([title] + labels).map(entry)
-            if page == .about {
-                entries.append(Entry(id: "contact:MacMix", title: "MacMix"))
-                entries += Edition.shared.aboutSearchLabels.map(entry)
+        let entries = pages.flatMap { page, pageTitle, labels -> [Entry] in
+            func entry(_ label: LocalizedStringResource) -> Entry {
+                Entry(id: "\(page):label:\(label.key)", page: page, pageTitle: pageTitle, title: String(localized: label))
             }
-            return ResultGroup(id: page, title: title, entries: entries)
+            var items = ([pageTitle] + labels).map(entry)
+            if page == .about {
+                items.append(Entry(id: "\(page):contact:MacMix", page: page, pageTitle: pageTitle, title: "MacMix"))
+                items += Edition.shared.aboutSearchLabels.map(entry)
+            }
+            return items
         }
-        cachedLabels = (locale, groups)
-        return groups
+        cachedEntries = (locale, entries)
+        return entries
     }
 
-    private var resultGroups: [ResultGroup] {
+    private var matches: [Entry] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Self.localizedLabels().compactMap { group in
-            var matches = group.entries.filter { $0.title.localizedStandardContains(query) }
-            func include(_ title: String, id: @autoclosure () -> String) {
-                if title.localizedStandardContains(query) {
-                    matches.append(Entry(id: id(), title: title))
-                }
-            }
-            switch group.id {
-            case .panel:
-                for device in audioModel.outputState.topology.devices { include(device.name, id: "output:\(device.uid)") }
-                for device in audioModel.inputState.topology.devices { include(device.name, id: "input:\(device.uid)") }
-                for app in audioModel.outputAppsState.apps { include(app.name, id: "app:\(app.id)") }
-            case .scenes:
-                for (index, scene) in audioModel.sceneStore.presets.enumerated() {
-                    let name = scene.displayName(at: index)
-                    include(name, id: "scene:\(scene.id)")
-                    if let output = scene.output {
-                        include("\(name) · \(output.name)", id: "scene:\(scene.id):output")
-                    }
-                    if let input = scene.input {
-                        include("\(name) · \(input.name)", id: "scene:\(scene.id):input")
-                    }
-                    for app in scene.apps {
-                        include("\(name) · \(app.name)", id: "scene:\(scene.id):app:\(app.id)")
-                    }
-                }
-            case .blacklist:
-                for app in audioModel.outputAppsState.apps { include(app.name, id: "current:\(app.id)") }
-                for app in audioModel.audioAppBlacklistState.apps { include(app.name, id: "blocked:\(app.id)") }
-            case .autoDucking, .settings, .personalization, .about, .license:
-                break
-            }
-            return matches.isEmpty ? nil : ResultGroup(id: group.id, title: group.title, entries: matches)
-        }
+        return Self.localizedEntries().filter { $0.title.localizedStandardContains(query) }
     }
 
     var body: some View {
-        let groups = resultGroups
-        List {
-            ForEach(groups) { group in
-                ForEach(group.entries) { entry in
-                    Button {
-                        onSelect(group.id)
-                    } label: {
-                        ControlPanelSearchResultRow(
-                            title: entry.title,
-                            pageTitle: group.title,
-                            page: group.id
-                        )
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+        let matches = matches
+        ScrollView {
+            VStack(spacing: ControlPanelSidebarMetrics.rowSpacing) {
+                ForEach(matches) { item in
+                    row(for: item)
                 }
             }
+            .padding(.horizontal, ControlPanelSidebarMetrics.rowOuterInset)
+            .padding(.vertical, ControlPanelSidebarMetrics.listVerticalInset)
+            .animation(.spring(response: 0.35, dampingFraction: 0.78), value: selectedEntryID)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
-            if groups.isEmpty {
+            if matches.isEmpty {
                 ContentUnavailableView.search(text: query)
                     .controlSize(.small)
             }
         }
+        .onChange(of: query) {
+            if let selectedEntryID, !self.matches.contains(where: { $0.id == selectedEntryID }) {
+                self.selectedEntryID = nil
+            }
+        }
     }
 
+    private func row(for item: Entry) -> some View {
+        let isSelected = selectedEntryID == item.id
+        return ControlPanelSearchResultRow(
+            title: item.title,
+            pageTitle: item.pageTitle,
+            page: item.page
+        )
+        .padding(.horizontal, ControlPanelSidebarMetrics.rowContentInset)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if isSelected {
+                ControlPanelSidebarSelectionBackground()
+                    .matchedGeometryEffect(id: "selection", in: selectionHighlight)
+            }
+        }
+        .contentShape(Rectangle())
+        // Select on press, matching the sidebar rows.
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    select(item)
+                }
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { select(item) }
+    }
+
+    private func select(_ item: Entry) {
+        if selectedEntryID != item.id {
+            selectedEntryID = item.id
+        }
+        onSelect(item.page)
+    }
 }
 
 private struct ControlPanelSearchResultRow: View {
@@ -957,7 +1015,6 @@ private struct ControlPanelSearchResultRow: View {
             .font(.body)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
