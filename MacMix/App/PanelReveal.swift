@@ -87,28 +87,30 @@ private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
         } else {
             let target = expanded
             let from = displayedProgress
+            let isActive = from != (target.map { [$0: 1] } ?? [:])
             content(displayedProgress)
                 .background {
-                    if displayedProgress != (target.map { [$0: 1] } ?? [:]) {
-                        // The link keeps the first closure it gets, so `from`
-                        // is the progress when this transition began.
-                        PanelDisplayLink { fraction in
-                            let transition = PanelExpansionTransition(from: from, to: target)
-                            // Snap the shared fraction, never individual rows: switching
-                            // players must keep the sum of their heights constant.
-                            let step = pixelSteps.map { (fraction * $0).rounded() / $0 } ?? fraction
-                            let next = transition.progress(after: step)
-                            guard next != displayedProgress else { return }
-                            var noAnimation = Transaction(animation: nil)
-                            noAnimation.disablesAnimations = true
-                            withTransaction(noAnimation) {
-                                displayedProgress = next
-                            }
+                    // Keep one persistent display-link host instead of toggling or
+                    // re-identifying it with `.id(target)`. Callers such as Now
+                    // Playing mutate `expanded` inside `withAnimation`; replacing
+                    // an `NSViewRepresentable` under an active animation leaves the
+                    // outgoing display link running during the transition and can
+                    // resurrect a stopped coordinator on rapid taps.
+                    PanelDisplayLink(isActive: isActive, token: AnyHashable(target)) { fraction in
+                        let transition = PanelExpansionTransition(from: from, to: target)
+                        // Snap the shared fraction, never individual rows: switching
+                        // players must keep the sum of their heights constant.
+                        let step = pixelSteps.map { (fraction * $0).rounded() / $0 } ?? fraction
+                        let next = transition.progress(after: step)
+                        guard next != displayedProgress else { return }
+                        var noAnimation = Transaction(animation: nil)
+                        noAnimation.disablesAnimations = true
+                        withTransaction(noAnimation) {
+                            displayedProgress = next
                         }
-                        // A change of target starts a new link at the last delivered progress.
-                        .id(target)
-                        .frame(width: 0, height: 0)
                     }
+                    .transaction { $0.animation = nil }
+                    .frame(width: 0, height: 0)
                 }
         }
     }
@@ -118,6 +120,8 @@ private struct PanelExpansionDriver<Key: Hashable, Content: View>: View {
 /// aligns with the screen's native refresh rate (including 120 Hz ProMotion)
 /// and cold layout work cannot steal time from the opening frames.
 struct PanelDisplayLink: NSViewRepresentable {
+    var isActive: Bool
+    var token: AnyHashable
     var response: TimeInterval = PanelExpansionTiming.response
     var settleDuration: TimeInterval = PanelExpansionTiming.settleDuration
     let update: (_ fraction: Double) -> Void
@@ -126,17 +130,27 @@ struct PanelDisplayLink: NSViewRepresentable {
         let view = HostView()
         let coordinator = context.coordinator
         view.onMoveToWindow = { [weak coordinator] windowView in
-            coordinator?.attach(to: windowView)
+            coordinator?.attachIfNeeded(to: windowView)
         }
         return view
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-    func updateNSView(_ view: HostView, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func updateNSView(_ view: HostView, context: Context) {
+        context.coordinator.sync(
+            view: view,
+            isActive: isActive,
+            token: token,
+            response: response,
+            settleDuration: settleDuration,
+            update: update
+        )
+    }
 
     static func dismantleNSView(_ view: HostView, coordinator: Coordinator) {
         view.onMoveToWindow = nil
-        coordinator.stop()
+        coordinator.dismantle()
     }
 
     final class HostView: NSView {
@@ -150,17 +164,52 @@ struct PanelDisplayLink: NSViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject {
-        let transition: PanelDisplayLink
         private var link: CADisplayLink?
         private weak var attachedWindow: NSWindow?
         private var previousFrame: CFTimeInterval?
         private var elapsed: CFTimeInterval = 0
-        private var isStopped = false
+        private var response: TimeInterval = PanelExpansionTiming.response
+        private var settleDuration: TimeInterval = PanelExpansionTiming.settleDuration
+        private var activeToken: AnyHashable?
+        private var activeUpdate: ((_ fraction: Double) -> Void)?
+        private var isRunning = false
+        private var isDismantled = false
 
-        init(_ transition: PanelDisplayLink) { self.transition = transition }
+        func sync(
+            view: NSView,
+            isActive: Bool,
+            token: AnyHashable,
+            response: TimeInterval,
+            settleDuration: TimeInterval,
+            update: @escaping (_ fraction: Double) -> Void
+        ) {
+            guard !isDismantled else { return }
+            guard isActive else {
+                pause()
+                return
+            }
+            if !isRunning || activeToken != token {
+                // Start a fresh curve from the last delivered progress whenever
+                // a new target arrives or a settled driver wakes up again.
+                elapsed = 0
+                previousFrame = nil
+                self.response = response
+                self.settleDuration = settleDuration
+                activeToken = token
+                activeUpdate = update
+                isRunning = true
+            }
+            attachIfNeeded(to: view)
+        }
 
-        func attach(to view: NSView) {
-            guard !isStopped, let window = view.window else { return }
+        func attachIfNeeded(to view: NSView) {
+            guard !isDismantled, isRunning else { return }
+            guard let window = view.window else {
+                link?.invalidate()
+                link = nil
+                attachedWindow = nil
+                return
+            }
             guard attachedWindow !== window || link == nil else { return }
             link?.invalidate()
             attachedWindow = window
@@ -170,7 +219,7 @@ struct PanelDisplayLink: NSViewRepresentable {
         }
 
         @objc private func tick(_ link: CADisplayLink) {
-            guard !isStopped else { return }
+            guard !isDismantled, isRunning, let update = activeUpdate else { return }
             let frame = link.targetTimestamp
             let stepLimit: CFTimeInterval = 1.0 / 30
             // A cold EQ layout can occupy several refreshes. Counting that stall
@@ -180,18 +229,27 @@ struct PanelDisplayLink: NSViewRepresentable {
             previousFrame = frame
             let fraction = PanelExpansionTiming.progress(
                 after: elapsed,
-                response: transition.response,
-                settleDuration: transition.settleDuration
+                response: response,
+                settleDuration: settleDuration
             )
-            if fraction == 1 { stop() }
-            transition.update(fraction)
+            if fraction == 1 { pause() }
+            update(fraction)
         }
 
-        func stop() {
-            isStopped = true
+        private func pause() {
+            isRunning = false
+            activeToken = nil
+            activeUpdate = nil
+            previousFrame = nil
+            elapsed = 0
             link?.invalidate()
             link = nil
             attachedWindow = nil
+        }
+
+        func dismantle() {
+            isDismantled = true
+            pause()
         }
     }
 }

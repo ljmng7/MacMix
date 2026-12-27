@@ -61,6 +61,7 @@ struct PanelRevealTests {
         testTransitionInterpolationAndReversal()
         testLiveDisplayLinkAndWindowHeightSync()
         testLiveExpansionGroupHeightStability()
+        testRapidAnimatedExpansionGroupToggles()
         print("All PanelReveal checks passed.")
     }
 
@@ -533,5 +534,104 @@ struct PanelRevealTests {
                      "group must expand through intermediate heights to 160")
         window.close()
         print("PASS: PanelExpansionGroup keeps combined height steady while switching rows")
+    }
+
+    @MainActor
+    private static func testRapidAnimatedExpansionGroupToggles() {
+        final class Model {
+            var setExpanded: ((String?) -> Void)?
+        }
+
+        struct AnimatedGroupHost: View {
+            @State var expandedKey: String? = nil
+            let onReady: (@escaping (String?) -> Void) -> Void
+            let onHeight: (CGFloat) -> Void
+
+            var body: some View {
+                PanelExpansionGroup(expanded: expandedKey, heightChange: 100) {
+                    VStack(spacing: 0) {
+                        PanelHeightMorph(key: "a", collapsedHeight: 50, expandedHeight: 150) {
+                            Color.clear.frame(height: 150)
+                        }
+                        PanelHeightMorph(key: "b", collapsedHeight: 50, expandedHeight: 150) {
+                            Color.clear.frame(height: 150)
+                        }
+                    }
+                }
+                .frame(width: 320)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    onHeight(height.rounded(.up))
+                }
+                .onAppear {
+                    onReady { next in
+                        withAnimation(PanelExpansionTiming.animation) {
+                            expandedKey = next
+                        }
+                    }
+                }
+            }
+        }
+
+        let model = Model()
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 400, width: 320, height: 100),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.isReleasedWhenClosed = false
+        var latestHeight: CGFloat = 100
+
+        let hosting = NSHostingView(rootView: AnimatedGroupHost(
+            onReady: { model.setExpanded = $0 },
+            onHeight: { latestHeight = $0 }
+        ))
+        window.contentView = hosting
+        window.orderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        precondition(abs(latestHeight - 100) <= 1, "initial collapsed height should be 100, got \(latestHeight)")
+
+        // Rapid 3-tap inside withAnimation: nil -> a -> nil -> a (must settle expanded at 200).
+        model.setExpanded?("a")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+        model.setExpanded?(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+        model.setExpanded?("a")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.55))
+        precondition(abs(latestHeight - 200) <= 1, "rapid 3-tap expand should settle at 200, got \(latestHeight)")
+
+        // Rapid 3-tap collapse inside withAnimation: a -> nil -> a -> nil (must settle collapsed at 100).
+        model.setExpanded?(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+        model.setExpanded?("a")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+        model.setExpanded?(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.55))
+        precondition(abs(latestHeight - 100) <= 1, "rapid 3-tap collapse should settle at 100, got \(latestHeight)")
+
+        // Ultra-rapid double-tap (15 ms) then reopen.
+        model.setExpanded?("a")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.015))
+        model.setExpanded?(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.50))
+        precondition(abs(latestHeight - 100) <= 1, "ultra-rapid cancel should settle at 100, got \(latestHeight)")
+        model.setExpanded?("a")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.50))
+        precondition(abs(latestHeight - 200) <= 1, "expand after ultra-rapid cancel should settle at 200, got \(latestHeight)")
+
+        // Rapid cross-row switching inside withAnimation: a -> b -> a -> nil.
+        model.setExpanded?("b")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        model.setExpanded?("a")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        model.setExpanded?(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.55))
+        precondition(abs(latestHeight - 100) <= 1, "rapid cross-row collapse should settle at 100, got \(latestHeight)")
+
+        window.close()
+        print("PASS: rapid animated PanelExpansionGroup toggles stay synchronized")
     }
 }
