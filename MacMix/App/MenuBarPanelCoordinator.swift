@@ -406,7 +406,7 @@ final class MenuBarPanelCoordinator {
     }
 }
 
-struct ScenePanelFeedback {
+struct ScenePanelFeedback: Equatable {
     static let size = CGSize(width: 240, height: 60)
 
     let name: String

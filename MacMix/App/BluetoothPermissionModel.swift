@@ -8,8 +8,8 @@ final class BluetoothPermissionModel: NSObject, CBCentralManagerDelegate {
     private(set) var isRequesting = false
     private(set) var isAuthorized = CBManager.authorization == .allowedAlways
 
-    private var centralManager: CBCentralManager?
-    private var authorizationContinuation: CheckedContinuation<Void, Never>?
+    @ObservationIgnored private var centralManager: CBCentralManager?
+    @ObservationIgnored private var authorizationContinuation: CheckedContinuation<Void, Never>?
 
     func refresh() {
         isAuthorized = CBManager.authorization == .allowedAlways

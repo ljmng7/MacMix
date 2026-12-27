@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import Observation
 import SwiftUI
 
 struct ThemeColorPopover: View {
@@ -31,20 +32,13 @@ struct ThemeColorPopover: View {
     @State private var hue: Double
     @State private var saturation: Double
     @State private var brightness: Double
-    @State private var savedHexColors: [String]
+    @State private var savedColors = SavedAccentColorStore()
 
     init(initialColor: CustomThemeAccentColor) {
         let hsb = initialColor.hsb
         _hue = State(initialValue: hsb.hue)
         _saturation = State(initialValue: hsb.saturation)
         _brightness = State(initialValue: hsb.brightness)
-        let stored = UserDefaults.standard.string(forKey: ThemePreference.savedCustomAccentColors) ?? ""
-        _savedHexColors = State(
-            initialValue: stored
-                .split(separator: ",")
-                .map(String.init)
-                .filter { CustomThemeAccentColor(hex: $0) != nil }
-        )
     }
 
     private var currentCustomColor: CustomThemeAccentColor {
@@ -159,8 +153,8 @@ struct ThemeColorPopover: View {
                 .accessibilityLabel(Text(verbatim: previewColor.hexString))
 
             SavedColorSwatchesGrid(
-                savedHexColors: savedHexColors,
-                activeSavedHex: savedHexColors.contains(previewColor.hexString)
+                savedColors: savedColors.items,
+                activeSavedHex: savedColors.contains(hex: previewColor.hexString)
                     ? previewColor.hexString
                     : nil,
                 maxCount: Self.maxSavedColors,
@@ -213,27 +207,11 @@ struct ThemeColorPopover: View {
 
     private func saveCurrentColor() {
         unfocusTextFields()
-        let hex = currentCustomColor.hexString
-        guard !savedHexColors.contains(hex) else { return }
-        var updated = savedHexColors
-        if updated.count >= Self.maxSavedColors {
-            updated.removeFirst()
-        }
-        updated.append(hex)
-        savedHexColors = updated
-        UserDefaults.standard.set(
-            updated.joined(separator: ","),
-            forKey: ThemePreference.savedCustomAccentColors
-        )
+        savedColors.save(currentCustomColor, maxCount: Self.maxSavedColors)
     }
 
     private func removeSavedColor(_ hex: String) {
-        let updated = savedHexColors.filter { $0 != hex }
-        savedHexColors = updated
-        UserDefaults.standard.set(
-            updated.joined(separator: ","),
-            forKey: ThemePreference.savedCustomAccentColors
-        )
+        savedColors.remove(hex: hex)
     }
 }
 
@@ -353,8 +331,62 @@ private final class ClickToFocusTextField: NSTextField {
     }
 }
 
+private struct SavedAccentColor: Equatable, Identifiable {
+    let hex: String
+    let color: CustomThemeAccentColor
+
+    var id: String { hex }
+}
+
+@MainActor
+@Observable
+private final class SavedAccentColorStore {
+    private(set) var items: [SavedAccentColor]
+
+    init() {
+        let stored = UserDefaults.standard.string(forKey: ThemePreference.savedCustomAccentColors) ?? ""
+        items = stored
+            .split(separator: ",")
+            .compactMap { part in
+                let hex = String(part)
+                guard let color = CustomThemeAccentColor(hex: hex) else { return nil }
+                return SavedAccentColor(hex: hex, color: color)
+            }
+    }
+
+    func contains(hex: String) -> Bool {
+        items.contains { $0.hex == hex }
+    }
+
+    func save(_ color: CustomThemeAccentColor, maxCount: Int) {
+        let hex = color.hexString
+        guard !contains(hex: hex) else { return }
+        var updated = items
+        if updated.count >= maxCount {
+            updated.removeFirst()
+        }
+        updated.append(SavedAccentColor(hex: hex, color: color))
+        items = updated
+        persist()
+    }
+
+    func remove(hex: String) {
+        let updated = items.filter { $0.hex != hex }
+        guard updated.count != items.count else { return }
+        items = updated
+        persist()
+    }
+
+    private func persist() {
+        UserDefaults.standard.set(
+            items.map(\.hex).joined(separator: ","),
+            forKey: ThemePreference.savedCustomAccentColors
+        )
+    }
+}
+
 private struct SavedColorSwatchesGrid: View, Equatable {
-    let savedHexColors: [String]
+    let savedColors: [SavedAccentColor]
     let activeSavedHex: String?
     let maxCount: Int
     let onSelect: (CustomThemeAccentColor) -> Void
@@ -362,7 +394,7 @@ private struct SavedColorSwatchesGrid: View, Equatable {
     let onRemove: (String) -> Void
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.savedHexColors == rhs.savedHexColors &&
+        lhs.savedColors == rhs.savedColors &&
         lhs.activeSavedHex == rhs.activeSavedHex &&
         lhs.maxCount == rhs.maxCount
     }
@@ -373,40 +405,38 @@ private struct SavedColorSwatchesGrid: View, Equatable {
             alignment: .leading,
             spacing: 8
         ) {
-            ForEach(savedHexColors, id: \.self) { hex in
-                if let savedColor = CustomThemeAccentColor(hex: hex) {
-                    Button {
-                        onSelect(savedColor)
-                    } label: {
-                        Circle()
-                            .fill(savedColor.color)
-                            .frame(width: 20, height: 20)
-                            .overlay {
-                                Circle()
-                                    .strokeBorder(.primary.opacity(0.14), lineWidth: 0.75)
-                            }
-                            .overlay {
-                                if hex == activeSavedHex {
-                                    Circle()
-                                        .stroke(savedColor.color, lineWidth: 2)
-                                        .padding(-2.5)
-                                }
-                            }
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: hex))
-                    .contextMenu {
-                        Button(role: .destructive) {
-                            onRemove(hex)
-                        } label: {
-                            Text("Remove Color")
+            ForEach(savedColors) { saved in
+                Button {
+                    onSelect(saved.color)
+                } label: {
+                    Circle()
+                        .fill(saved.color.color)
+                        .frame(width: 20, height: 20)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(.primary.opacity(0.14), lineWidth: 0.75)
                         }
+                        .overlay {
+                            if saved.hex == activeSavedHex {
+                                Circle()
+                                    .stroke(saved.color.color, lineWidth: 2)
+                                    .padding(-2.5)
+                            }
+                        }
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: saved.hex))
+                .contextMenu {
+                    Button(role: .destructive) {
+                        onRemove(saved.hex)
+                    } label: {
+                        Text("Remove Color")
                     }
                 }
             }
 
-            if savedHexColors.count < maxCount {
+            if savedColors.count < maxCount {
                 Button(action: onSaveCurrent) {
                     Circle()
                         .fill(.primary.opacity(0.08))

@@ -153,7 +153,7 @@ struct AudioAppBlacklistEntry: Identifiable, Equatable {
 
 @MainActor
 @Observable
-final class AudioAppState: Identifiable, AudioAppValues {
+final class AudioAppState: Identifiable, Equatable, AudioAppValues {
     let id: String
     let pid: pid_t
     let bundleID: String
@@ -162,6 +162,10 @@ final class AudioAppState: Identifiable, AudioAppValues {
     let icon: NSImage?
     var volume: Double
     var isMuted: Bool
+
+    nonisolated static func == (lhs: AudioAppState, rhs: AudioAppState) -> Bool {
+        lhs === rhs
+    }
 
     init(app: AudioApp) {
         id = app.id

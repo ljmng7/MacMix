@@ -31,10 +31,10 @@ enum SceneShortcutModifiers: Int, CaseIterable, Identifiable {
 @MainActor @Observable
 final class SceneShortcutController {
     var hasConflict = false
-    var onDigit: ((Int) -> Void)?
+    @ObservationIgnored var onDigit: ((Int) -> Void)?
     @ObservationIgnored nonisolated(unsafe) private var handler: EventHandlerRef?
     @ObservationIgnored nonisolated(unsafe) private var hotKeys: [EventHotKeyRef] = []
-    private var registeredModifiers: SceneShortcutModifiers?
+    @ObservationIgnored private var registeredModifiers: SceneShortcutModifiers?
     private static let signature: OSType = 0x4D4D5343
 
     @discardableResult

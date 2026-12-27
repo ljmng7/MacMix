@@ -13,7 +13,7 @@ final class DiagnosticFeedbackModel {
     private(set) var message: LocalizedStringResource?
     private(set) var failed = false
     private(set) var storageBytes: Int64?
-    private(set) var identificationCandidates: [DiagnosticIdentificationCandidate] = []
+    @ObservationIgnored private(set) var identificationCandidates: [DiagnosticIdentificationCandidate] = []
     /// The finished recording waiting to be sent; always attached to the next email.
     private(set) var recording: DiagnosticRecordingFile?
     private(set) var isSavingRecording = false
