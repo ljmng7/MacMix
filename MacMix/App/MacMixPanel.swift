@@ -141,14 +141,7 @@ struct MenuBarPanelContent: View {
             if coordinator.isTemporary, let feedback = coordinator.sceneFeedback {
                 TemporarySceneFeedbackContent(feedback: feedback)
             } else if coordinator.isTemporary, let app = coordinator.volumeApp {
-                TemporaryAppVolumeContent(app: app, audioModel: audioModel)
-                    .onChange(of: app.volume) { coordinator.noteTemporaryActivity() }
-                    .onChange(of: app.isMuted) { coordinator.noteTemporaryActivity() }
-                    .onChange(of: audioModel.outputAppsState.apps.map(\.id)) {
-                        if !audioModel.outputAppsState.apps.contains(where: { $0.id == app.id }) {
-                            coordinator.dismissTemporaryPanel()
-                        }
-                    }
+                TemporaryAppVolumeContent(app: app, audioModel: audioModel, coordinator: coordinator)
             } else {
             switch coordinator.mode {
             case .systemVolume:
@@ -173,13 +166,7 @@ struct MenuBarPanelContent: View {
             }
             }
         }
-        .modifier(
-            TemporaryPanelActivityModifier(
-                systemVolume: audioModel.outputState.systemVolume,
-                onPointerInsideChange: coordinator.setPointerInside,
-                onActivity: coordinator.noteTemporaryActivity
-            )
-        )
+        .modifier(TemporaryPanelActivityModifier(outputState: audioModel.outputState, coordinator: coordinator))
         .tint(accentColor.resolvedColor(hasStudioAccess: hasStudioAccess))
         .environment(\.hasStudioAccess, hasStudioAccess)
         .environment(\.usesMenuBarSegmentLayout, true)
@@ -266,6 +253,7 @@ private struct TemporarySystemVolumeContent: View {
 private struct TemporaryAppVolumeContent: View {
     let app: AudioAppState
     let audioModel: AudioModel
+    let coordinator: MenuBarPanelCoordinator
     @AppStorage(MixVolumePreference.enables200PercentVolume) private var enablesBoost = false
 
     var body: some View {
@@ -293,6 +281,11 @@ private struct TemporaryAppVolumeContent: View {
             )
         }
         .padding(14)
+        .onChange(of: app.volume) { coordinator.noteTemporaryActivity() }
+        .onChange(of: app.isMuted) { coordinator.noteTemporaryActivity() }
+        .onChange(of: audioModel.outputAppsState.apps.map(\.id)) { _, ids in
+            if !ids.contains(app.id) { coordinator.dismissTemporaryPanel() }
+        }
     }
 }
 
@@ -319,16 +312,13 @@ private struct TemporaryOutputPanelContent: View {
 }
 
 private struct TemporaryPanelActivityModifier: ViewModifier {
-    let systemVolume: Double?
-    let onPointerInsideChange: (Bool) -> Void
-    let onActivity: () -> Void
+    let outputState: OutputAudioState
+    let coordinator: MenuBarPanelCoordinator
 
     func body(content: Content) -> some View {
         content
-            .onHover(perform: onPointerInsideChange)
-            .onChange(of: systemVolume) {
-                onActivity()
-            }
+            .onHover(perform: coordinator.setPointerInside)
+            .onChange(of: outputState.systemVolume) { coordinator.noteTemporaryActivity() }
     }
 }
 

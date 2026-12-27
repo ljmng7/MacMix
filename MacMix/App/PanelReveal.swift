@@ -262,7 +262,7 @@ extension PanelReveal where Background == EmptyView {
 
 // Sample the moving gradient at each foreground row. Card fills and window
 // vibrancy stay in their normal drawing hierarchy throughout the transition.
-private struct PanelRevealEdge: Sendable {
+private struct PanelRevealEdge: Sendable, Equatable {
     let space: Namespace.ID
     let band: CGFloat
 
@@ -404,14 +404,21 @@ private extension EnvironmentValues {
 /// the content's own changes with `PanelExpansionTiming.animation` so the two
 /// stay together.
 struct PanelHeightMorph<Content: View>: View {
-    let key: AnyHashable
     let collapsedHeight: CGFloat
     let expandedHeight: CGFloat
     @ViewBuilder let content: Content
-    @Environment(\.panelExpansionProgress) private var expansions
+    // Observe only this row’s fraction while keeping the shared expansion clock.
+    @Environment private var fraction: Double?
+
+    init(key: AnyHashable, collapsedHeight: CGFloat, expandedHeight: CGFloat, @ViewBuilder content: () -> Content) {
+        self.collapsedHeight = collapsedHeight
+        self.expandedHeight = expandedHeight
+        self.content = content()
+        _fraction = Environment(\.panelExpansionProgress[key])
+    }
 
     var body: some View {
-        let progress = expansions[key] ?? 0
+        let progress = fraction ?? 0
         MorphLayout(height: collapsedHeight + (expandedHeight - collapsedHeight) * progress) {
             content
         }

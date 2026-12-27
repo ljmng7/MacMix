@@ -33,6 +33,11 @@ final class AppEqualizerTests: XCTestCase {
         var value = EqualizerConfiguration()
         value.gains = [.nan, .infinity, -20, 20]
         XCTAssertEqual(value.normalizedGains, [0,0,-12,12,0,0,0,0,0,0])
+        XCTAssertEqual(value.simpleGains, [-4, 3, 0])
+        value.toneGains = [1, 2]
+        XCTAssertEqual(value.simpleGains, [-4, 3, 0])
+        value.toneGains = [.nan, 14, -15]
+        XCTAssertEqual(value.simpleGains, [0, 12, -12])
         value.setBand(15, gain: 8)
         XCTAssertEqual(value.gains.count, 4)
     }

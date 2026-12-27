@@ -167,7 +167,7 @@ struct SceneCreationActions: View {
         HStack {
             if let onBack {
                 Button(action: onBack) {
-                    Image(systemName: "chevron.left")
+                    Image(systemName: "chevron.backward")
                         .font(.body.weight(.semibold))
                         .frame(width: 34, height: 34)
                         .contentShape(Circle())

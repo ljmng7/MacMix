@@ -36,12 +36,12 @@ struct NativeEqualizerPresetPicker: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         let isCustom = configuration.presetID == "custom"
+        let customGains = isCustom ? configuration.normalizedGains : nil
         if coordinator.presets != presets || coordinator.userIDs != userPresetIDs || coordinator.hasCustom != isCustom {
-            coordinator.rebuild()
-        }
-        if isCustom, coordinator.customGains != configuration.normalizedGains {
-            coordinator.customGains = configuration.normalizedGains
-            coordinator.item("custom")?.image = imageForPreset(EqualizerPreset(id: "custom", name: "Custom", gains: configuration.normalizedGains))
+            coordinator.rebuild(customGains: customGains)
+        } else if let customGains, coordinator.customGains != customGains {
+            coordinator.customGains = customGains
+            coordinator.item("custom")?.image = imageForPreset(EqualizerPreset(id: "custom", name: "Custom", gains: customGains))
             button.needsDisplay = true
         }
         coordinator.restoreSelection()
@@ -77,8 +77,8 @@ struct NativeEqualizerPresetPicker: NSViewRepresentable {
         weak var button: NSPopUpButton?
         var presets: [EqualizerPreset] = []
         var userIDs: Set<String> = []
-        var hasCustom = false
-        var customGains: [Double] = []
+        var hasCustom: Bool { customGains != nil }
+        var customGains: [Double]?
         let displayItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         init(parent: NativeEqualizerPresetPicker) { self.parent = parent }
         func item(_ id: String) -> NSMenuItem? {
@@ -91,9 +91,9 @@ struct NativeEqualizerPresetPicker: NSViewRepresentable {
             item.image = image
             menu.addItem(item)
         }
-        func rebuild() {
+        func rebuild(customGains: [Double]?) {
             presets = parent.presets; userIDs = parent.userPresetIDs
-            hasCustom = parent.configuration.presetID == "custom"
+            self.customGains = customGains
             let menu = NSMenu()
             menu.autoenablesItems = false
             let builtIn = presets.filter { !userIDs.contains($0.id) }
@@ -120,9 +120,9 @@ struct NativeEqualizerPresetPicker: NSViewRepresentable {
                     addItem(preset.name, id: preset.id, image: parent.imageForPreset(preset), to: menu)
                 }
             }
-            if hasCustom {
+            if let customGains {
                 addItem(String(localized: "Custom"), id: "custom", image: parent.imageForPreset(
-                    EqualizerPreset(id: "custom", name: "Custom", gains: parent.configuration.normalizedGains)), to: menu)
+                    EqualizerPreset(id: "custom", name: "Custom", gains: customGains)), to: menu)
             }
             menu.addItem(.separator())
             addItem(String(localized: "Overwrite Original Preset"), id: "overwrite", image: nil, to: menu)

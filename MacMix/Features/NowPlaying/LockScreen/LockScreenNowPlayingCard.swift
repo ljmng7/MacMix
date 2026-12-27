@@ -32,9 +32,7 @@ struct LockScreenNowPlayingCard: View {
         ZStack(alignment: .bottom) {
             if let session = model.lockScreenSession {
                 if state.showsOutputs {
-                    let size = LockScreenOutputMetrics.size(rowCount: audioModel.lockScreenOutputs.count)
-                    LockScreenOutputPicker(audioModel: audioModel, session: session, state: state)
-                        .frame(width: size.width, height: size.height)
+                    LockScreenOutputList(audioModel: audioModel, session: session, state: state)
                         .transition(.lockScreenBlur)
                 } else {
                     let outputState = audioModel.outputState
@@ -44,8 +42,7 @@ struct LockScreenNowPlayingCard: View {
                         onNext: { model.playNext(for: session) },
                         onSeek: { model.seek(to: $0, for: session) },
                         session: session,
-                        currentOutput: audioModel.lockScreenOutputs.first(where: \.isCurrent)
-                            ?? outputState.lockScreenOutputs.first(where: \.isCurrent),
+                        currentOutput: audioModel.currentLockScreenOutput,
                         volume: outputState.systemVolume.map { outputState.isSystemMuted ? 0 : $0 },
                         capsuleStyle: .lockScreen(usesGlass: usesGlass),
                         onVolumeChange: { audioModel.setSystemOutputVolume($0) }
@@ -64,6 +61,27 @@ struct LockScreenNowPlayingCard: View {
         // the material card before macOS 26 follows the system appearance, like the iOS
         // lock screen player.
         .environment(\.colorScheme, usesGlass ? state.glassContentScheme : colorScheme)
+    }
+}
+
+private struct LockScreenOutputList: View {
+    let audioModel: AudioModel
+    let session: NowPlayingSessionState
+    let state: LockScreenCardState
+
+    var body: some View {
+        let outputs = audioModel.lockScreenOutputs
+        let size = LockScreenOutputMetrics.size(rowCount: outputs.count)
+        LockScreenOutputPicker(
+            outputs: outputs,
+            batteryByUID: audioModel.outputState.batteryByDeviceUID,
+            systemVolume: audioModel.outputState.systemVolume,
+            session: session,
+            state: state,
+            onSelectOutput: audioModel.selectOutputDevice,
+            onSetVolume: audioModel.setSystemOutputVolume
+        )
+        .frame(width: size.width, height: size.height)
     }
 }
 

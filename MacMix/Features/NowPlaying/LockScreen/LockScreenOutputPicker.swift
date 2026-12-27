@@ -67,14 +67,15 @@ extension AudioModel {
     /// The visible outputs the lock screen can switch to, in the panel's
     /// pinned-first order and excluding hidden devices.
     var lockScreenOutputs: [AudioDevice] {
-        panelOrganization
-            .orderedVisibleOutputs(outputState.panelRows, key: \.orderKey)
-            .compactMap { row in
-                if case let .device(device) = row {
-                    return device
-                }
-                return nil
-            }
+        panelOrganization.orderedVisibleOutputs(outputState.lockScreenOutputs, key: OutputRow.orderKey)
+    }
+
+    var currentLockScreenOutput: AudioDevice? {
+        // Multiple AirPlay receivers can be current. Prefer the first visible
+        // one in panel order, falling back to a hidden output if needed.
+        let current = outputState.lockScreenOutputs.filter(\.isCurrent)
+        guard current.count > 1 else { return current.first }
+        return panelOrganization.orderedVisibleOutputs(current, key: OutputRow.orderKey).first ?? current.first
     }
 }
 
@@ -118,34 +119,6 @@ struct LockScreenOutputPicker: View {
     let state: LockScreenCardState
     let onSelectOutput: (AudioDevice) -> Void
     let onSetVolume: (Double) -> Void
-
-    init(audioModel: AudioModel, session: NowPlayingSessionState, state: LockScreenCardState) {
-        self.outputs = audioModel.lockScreenOutputs
-        self.batteryByUID = audioModel.outputState.batteryByDeviceUID
-        self.systemVolume = audioModel.outputState.systemVolume
-        self.session = session
-        self.state = state
-        self.onSelectOutput = { audioModel.selectOutputDevice($0) }
-        self.onSetVolume = { audioModel.setSystemOutputVolume($0) }
-    }
-
-    init(
-        outputs: [AudioDevice],
-        batteryByUID: [String: AudioDeviceBattery],
-        systemVolume: Double?,
-        session: NowPlayingSessionState,
-        state: LockScreenCardState,
-        onSelectOutput: @escaping (AudioDevice) -> Void,
-        onSetVolume: @escaping (Double) -> Void
-    ) {
-        self.outputs = outputs
-        self.batteryByUID = batteryByUID
-        self.systemVolume = systemVolume
-        self.session = session
-        self.state = state
-        self.onSelectOutput = onSelectOutput
-        self.onSetVolume = onSetVolume
-    }
 
     var body: some View {
         let metrics = LockScreenOutputMetrics.self

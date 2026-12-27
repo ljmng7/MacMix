@@ -40,15 +40,20 @@ public struct EqualizerConfiguration: Codable, Equatable, Sendable {
     // graphic gains are only a bridge for editing/preset thumbnails; changing the
     // visible control mode never changes which filters are currently sounding.
     public static let groups = [0..<3, 3..<7, 7..<10]
+    public var simpleGains: [Double] {
+        if let tones = normalizedToneGains { return tones }
+        let bands = normalizedGains
+        return Self.groups.map { group in
+            bands[group].reduce(0, +) / Double(group.count)
+        }
+    }
     public func simpleGain(_ index: Int) -> Double {
         guard Self.groups.indices.contains(index) else { return 0 }
-        if let tones = normalizedToneGains { return tones[index] }
-        let group = Self.groups[index]
-        return group.map { normalizedGains[$0] }.reduce(0, +) / Double(group.count)
+        return simpleGains[index]
     }
     public mutating func setSimpleGain(_ index: Int, gain: Double) {
         guard Self.groups.indices.contains(index), gain.isFinite else { return }
-        var tones = normalizedToneGains ?? (0..<3).map { simpleGain($0) }
+        var tones = simpleGains
         tones[index] = max(-12, min(12, gain))
         toneGains = tones
         var fitted = [Double](repeating: 0, count: 10)

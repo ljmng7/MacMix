@@ -467,19 +467,14 @@ private struct SimpleEqualizerControls: View {
     @ThemeAccentStorage private var accentColor
     private var increasesContrast: Bool { contrast == .increased }
     private var gains: [Double] {
-        var values = SimpleEQBand.allCases.map { configuration.simpleGain($0.rawValue) }
+        var values = configuration.simpleGains
         if let activeBand, let draggedGain { values[activeBand.rawValue] = draggedGain }
         return values
-    }
-    private var spectrumGains: [Double] {
-        if activeBand != nil {
-            return gains
-        }
-        return configuration.normalizedGains
     }
     var body: some View {
         VStack(spacing: 4) {
             GeometryReader { geometry in
+                let gains = self.gains
                 let inset = geometry.size.width / 6
                 let travel = geometry.size.height - 24
                 let width = geometry.size.width - inset * 2
@@ -504,6 +499,7 @@ private struct SimpleEqualizerControls: View {
                                                  .init(color: .clear, location: 1)],
                                          startPoint: .top, endPoint: .bottom))
                     if simulatesSpectrum {
+                        let spectrumGains = activeBand == nil ? configuration.normalizedGains : gains
                         EqualizerSpectrumView(targetID: "", isEnabled: true, simulatedGains: spectrumGains)
                             .accessibilityHidden(true)
                     } else if let targetID {
@@ -589,9 +585,10 @@ private struct DetailedEqualizerControls: View {
     let configuration: EqualizerConfiguration
     let onBandChange: (Int, Double) -> Void
     var body: some View {
+        let gains = configuration.normalizedGains
         HStack(spacing: 2) {
             ForEach(EQBand.allCases) { band in
-                EqualizerBandControl(label: band.label, gain: configuration.normalizedGains[band.rawValue]) { gain in
+                EqualizerBandControl(label: band.label, gain: gains[band.rawValue]) { gain in
                     onBandChange(band.rawValue, gain)
                 }
             }

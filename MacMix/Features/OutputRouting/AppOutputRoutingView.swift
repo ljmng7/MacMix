@@ -43,21 +43,27 @@ struct AppOutputRoutingPicker: View {
     private var store: AppOutputRoutingStore { audioModel.outputRoutingStore }
     private var selected: [AppOutputDestination] { store.destinations(for: app.bundleID) }
     private var outputState: OutputAudioState { audioModel.outputState }
-    private var available: [AppOutputDestination] { outputState.routingDestinations }
 
     var body: some View {
+        let selected = self.selected
+        let devices = outputState.routingDevices
+        let rows = outputState.orderedRows(for: devices)
+        let idleReceivers = outputState.idleAirPlayReceivers
+        let offline = offlineDestinations(selected, devices: devices, idleReceivers: idleReceivers)
+
         VStack(alignment: .leading, spacing: 10) {
             FollowSystemOutputButton(isSelected: selected.isEmpty) { audioModel.followSystemOutput(for: app) }
                 .panelRevealRow()
             if layout == .compact { Divider().panelRevealRow() }
             VStack(alignment: .leading, spacing: 10) {
-                ForEach(outputState.orderedRows(for: outputState.routingDevices)) { row in
+                ForEach(rows) { row in
                     switch row {
                     case let .device(device):
+                        let destination = destination(for: device)
                         RoutedOutputDeviceRow(device: device, volumeState: audioModel.routedDeviceVolumes.state(for: device),
                             audioModel: audioModel, layout: layout,
-                            isSelected: selected.contains { $0.matches(destination(for: device)) }, hasAccess: hasStudioAccess,
-                            onSelection: { audioModel.setOutputDestination(destination(for: device), selected: $0, for: app) })
+                            isSelected: selected.contains { $0.matches(destination) }, hasAccess: hasStudioAccess,
+                            onSelection: { audioModel.setOutputDestination(destination, selected: $0, for: app) })
                             .panelRevealRow()
                     case let .nearby(accessory):
                         if let saved = outputState.selectedDestination(for: accessory, in: selected) {
@@ -92,10 +98,7 @@ struct AppOutputRoutingPicker: View {
                         })
                         .panelRevealRow()
                 }
-                ForEach(selected.filter { saved in
-                    !available.contains { saved.matches($0) } && !idleReceivers.contains { saved.matches(idleDestination(for: $0)) }
-                        && !outputState.nearbyAccessories.contains { outputState.selectedDestination(for: $0, in: [saved]) != nil }
-                }) { device in
+                ForEach(offline) { device in
                     offlineDestinationRow(device).panelRevealRow()
                 }
             }
@@ -124,7 +127,17 @@ struct AppOutputRoutingPicker: View {
         AppOutputDestination(uid: device.uid, name: device.name, dataSourceIDs: device.selectedDataSourceIDs)
     }
 
-    private var idleReceivers: [AudioDevice] { audioModel.outputState.idleAirPlayReceivers }
+    private func offlineDestinations(_ selected: [AppOutputDestination], devices: [AudioDevice],
+                                     idleReceivers: [AudioDevice]) -> [AppOutputDestination] {
+        guard !selected.isEmpty else { return [] }
+        let available = devices.map(destination(for:))
+        let idle = idleReceivers.map(idleDestination(for:))
+        let nearby = outputState.nearbyAccessories
+        return selected.filter { saved in
+            !available.contains(where: saved.matches) && !idle.contains(where: saved.matches)
+                && !nearby.contains { outputState.selectedDestination(for: $0, in: [saved]) != nil }
+        }
+    }
 
     // Selecting an idle receiver connects it, after which it is this exact route.
     private func idleDestination(for receiver: AudioDevice) -> AppOutputDestination {

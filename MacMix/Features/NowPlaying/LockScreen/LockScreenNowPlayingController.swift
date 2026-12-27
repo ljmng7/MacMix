@@ -144,26 +144,25 @@ final class LockScreenNowPlayingController {
         guard cardState.showsOutputs else {
             return LockScreenNowPlayingCard.size
         }
-        return LockScreenOutputMetrics.size(rowCount: audioModel.lockScreenOutputs.count)
+        // Pin order doesn't affect height. Count visible AirPlay sources and
+        // regular devices without sorting the panel's rows.
+        let count = audioModel.outputState.selectionDevices.reduce(into: 0) { count, device in
+            if !audioModel.panelOrganization.isOutputHidden(OutputRow.orderKey(device)) { count += 1 }
+        }
+        return LockScreenOutputMetrics.size(rowCount: count)
     }
 
     private func observeCardSize() {
-        withObservationTracking {
-            _ = cardSize
+        let size = withObservationTracking {
+            cardSize
         } onChange: { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.observeCardSize()
-                self?.resizeCard()
-            }
+            Task { @MainActor [weak self] in self?.observeCardSize() }
         }
-    }
-
-    private func resizeCard() {
         updateOutsideClickMonitor()
         guard let card else {
             return
         }
-        let target = Self.cardViewFrame(size: cardSize, in: card.container.bounds)
+        let target = Self.cardViewFrame(size: size, in: card.container.bounds)
         guard target != card.frame else {
             return
         }
