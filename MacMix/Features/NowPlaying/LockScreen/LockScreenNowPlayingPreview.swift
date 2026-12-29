@@ -325,7 +325,7 @@ private final class DynamicWallpaperPlayerView: NSView {
 
         func showFirstFrameUntilReady(resourceName: String) {
             guard !layer.isReadyForDisplay,
-                  let url = Bundle.main.url(forResource: resourceName, withExtension: "png"),
+                  let url = Bundle.main.url(forResource: resourceName, withExtension: "webp"),
                   let image = NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
             else { return }
 
