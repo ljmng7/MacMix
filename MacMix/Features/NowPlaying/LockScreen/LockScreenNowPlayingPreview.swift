@@ -301,6 +301,7 @@ private final class DynamicWallpaperPlayerView: NSView {
         let looper: AVPlayerLooper
         var looperStatusObservation: NSKeyValueObservation?
         var readyForDisplayObservation: NSKeyValueObservation?
+        private var posterLayer: CALayer?
 
         init(url: URL, frame: NSRect, initialOpacity: Float) {
             let item = AVPlayerItem(asset: AVURLAsset(url: url))
@@ -320,6 +321,30 @@ private final class DynamicWallpaperPlayerView: NSView {
             self.layer = layer
             self.player = player
             self.looper = looper
+        }
+
+        func showFirstFrameUntilReady(resourceName: String) {
+            guard !layer.isReadyForDisplay,
+                  let url = Bundle.main.url(forResource: resourceName, withExtension: "png"),
+                  let image = NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            else { return }
+
+            let poster = CALayer()
+            poster.contents = image
+            poster.contentsGravity = .resizeAspectFill
+            poster.frame = layer.bounds
+            poster.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+            layer.addSublayer(poster)
+            posterLayer = poster
+
+            readyForDisplayObservation = layer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+                guard layer.isReadyForDisplay else { return }
+                Task { @MainActor [weak self] in
+                    self?.posterLayer?.removeFromSuperlayer()
+                    self?.posterLayer = nil
+                    self?.readyForDisplayObservation = nil
+                }
+            }
         }
 
         func stop() {
@@ -419,6 +444,7 @@ private final class DynamicWallpaperPlayerView: NSView {
         // First load starts directly without a crossfade.
         guard let currentSlot = activeSlot else {
             let slot = Slot(url: url, frame: bounds, initialOpacity: 1)
+            slot.showFirstFrameUntilReady(resourceName: resourceName)
             layer?.addSublayer(slot.layer)
             activeSlot = slot
             updatePlaybackState()
