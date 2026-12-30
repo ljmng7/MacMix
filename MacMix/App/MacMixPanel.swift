@@ -4535,7 +4535,7 @@ struct AppVolumeRow: View {
         } else { controls }
     }
     private var controls: some View {
-        AppVolumeControls(name: app.name, icon: app.icon, volume: app.volume, isMuted: app.isMuted,
+        AppVolumeControls(name: app.name, icon: app.icon, levels: { (app.volume, app.isMuted) },
                           maximumVolume: maximumVolume, layout: layout,
                           isPinned: isPinned, onTogglePin: onTogglePin, onHide: onHide,
                           onToggleMute: { onToggleMute(app) },
@@ -4546,8 +4546,7 @@ struct AppVolumeRow: View {
 struct AppVolumeControls: View {
     let name: String
     let icon: NSImage?
-    let volume: Double
-    let isMuted: Bool
+    let levels: () -> (volume: Double, isMuted: Bool)
     let maximumVolume: Double
     var layout: AppVolumeRowLayout = .compact
     var audioControlsExpanded: Binding<Bool>? = nil
@@ -4556,13 +4555,17 @@ struct AppVolumeControls: View {
     var onHide: (() -> Void)? = nil
     let onToggleMute: () -> Void
     let onVolumeChange: (Double) -> Void
-    @State private var isAtUnity = false
-    @State private var restoreAnimationTrigger = 0
+    @State private var interaction = Interaction()
     @ThemeAccentStorage private var accentColor
     @Environment(\.hasStudioAccess) private var hasStudioAccess
     @Environment(\.usesCompactSettingsLayout) private var compactSettings
 
-    private var sliderTint: Color {
+    @Observable fileprivate final class Interaction {
+        var isAtUnity = false
+        var restoreAnimationTrigger = 0
+    }
+
+    private func sliderTint(isMuted: Bool) -> Color {
         if isMuted {
             return MacMixTint.gray
         }
@@ -4572,51 +4575,59 @@ struct AppVolumeControls: View {
 
     var body: some View {
         swipeableControls
-            .contextMenu {
-                Button(action: onToggleMute) {
-                    Label {
-                        isMuted ? Text("Unmute") : Text("Mute")
-                    } icon: {
-                        Image(systemName: isMuted ? "speaker.wave.2" : "speaker.slash")
-                    }
-                }
-                Button {
-                    restoreVolume()
-                } label: {
-                    Label(MixVolumeRestoreControl.restoreTitle, systemImage: "arrow.clockwise")
-                }
-                .disabled(abs(volume - 1) < 0.005)
-                if let audioControlsExpanded {
-                    Toggle(isOn: audioControlsExpanded) {
-                        Text("Audio Controls", tableName: "AppOutputRouting")
-                    }
-                }
-                if onTogglePin != nil || onHide != nil {
-                    Divider()
-                    if let onTogglePin {
-                        Button(action: onTogglePin) {
-                            Label(
-                                isPinned == true ? "Unpin" : "Pin",
-                                systemImage: isPinned == true ? "pin.slash" : "pin"
-                            )
-                        }
-                    }
-                    if let onHide {
-                        Button(action: onHide) {
-                            Label("Hide", systemImage: "eye.slash")
-                        }
-                    }
+            .contextMenu { RowContent { menu } }
+    }
+
+    @ViewBuilder
+    private var menu: some View {
+        let (volume, isMuted) = levels()
+        Button(action: onToggleMute) {
+            Label {
+                isMuted ? Text("Unmute") : Text("Mute")
+            } icon: {
+                Image(systemName: isMuted ? "speaker.wave.2" : "speaker.slash")
+            }
+        }
+        Button {
+            restoreVolume()
+        } label: {
+            Label(MixVolumeRestoreControl.restoreTitle, systemImage: "arrow.clockwise")
+        }
+        .disabled(abs(volume - 1) < 0.005)
+        if let audioControlsExpanded {
+            Toggle(isOn: audioControlsExpanded) {
+                Text("Audio Controls", tableName: "AppOutputRouting")
+            }
+        }
+        if onTogglePin != nil || onHide != nil {
+            Divider()
+            if let onTogglePin {
+                Button(action: onTogglePin) {
+                    Label(
+                        isPinned == true ? "Unpin" : "Pin",
+                        systemImage: isPinned == true ? "pin.slash" : "pin"
+                    )
                 }
             }
-            .sensoryFeedback(.alignment, trigger: isAtUnity) { _, isAtUnity in
-                isAtUnity
+            if let onHide {
+                Button(action: onHide) {
+                    Label("Hide", systemImage: "eye.slash")
+                }
             }
+        }
+    }
+
+    // Read live levels inside the cell and menu. Updating the enclosing swipe
+    // List on each change makes the native slider thumb move ahead of its track.
+    private struct RowContent<Content: View>: View {
+        @ViewBuilder let content: () -> Content
+        var body: some View { content() }
     }
 
     @ViewBuilder
     private var swipeableControls: some View {
         if layout == .controlPanel, let isPinned, let onTogglePin, let onHide {
-            controls.modifier(PanelRowOrganizationActions(
+            RowContent { controls }.modifier(PanelRowOrganizationActions(
                 isPinned: isPinned, onTogglePin: onTogglePin, onHide: onHide
             ))
         } else {
@@ -4625,7 +4636,8 @@ struct AppVolumeControls: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 10) {
+        let (volume, isMuted) = levels()
+        return HStack(spacing: 10) {
             Button {
                 onToggleMute()
             } label: {
@@ -4646,10 +4658,10 @@ struct AppVolumeControls: View {
                     alignment: .leading
                 )
 
-            AppMixVolumeSlider(value: volumeBinding, maximumVolume: maximumVolume,
-                               layout: layout, tint: sliderTint,
+            AppMixVolumeSlider(value: volumeBinding(volume), maximumVolume: maximumVolume,
+                               layout: layout, tint: sliderTint(isMuted: isMuted),
                                boostTint: isMuted ? nil : MacMixTint.yellow,
-                               restoreAnimationTrigger: restoreAnimationTrigger)
+                               restoreAnimationTrigger: interaction.restoreAnimationTrigger)
                 .accessibilityLabel(Text(name))
 
             MixVolumeRestoreControl(value: volume) {
@@ -4675,25 +4687,38 @@ struct AppVolumeControls: View {
             maxWidth: layout == .controlPanel ? .infinity : nil
         )
         .panelRevealRow()
+        .sensoryFeedback(.alignment, trigger: interaction.isAtUnity) { _, isAtUnity in
+            isAtUnity
+        }
     }
 
     private func restoreVolume() {
-        restoreAnimationTrigger &+= 1
+        interaction.restoreAnimationTrigger &+= 1
         updateVolume(1)
     }
 
     private func updateVolume(_ volume: Double) {
-        isAtUnity = abs(volume - 1) < 0.005
+        interaction.isAtUnity = abs(volume - 1) < 0.005
         onVolumeChange(volume)
     }
 
-    private var volumeBinding: Binding<Double> {
+    private func volumeBinding(_ volume: Double) -> Binding<Double> {
         Binding(
             get: { min(volume, maximumVolume) },
             set: { updateVolume($0) }
         )
     }
 
+}
+
+extension AppVolumeControls {
+    init(name: String, icon: NSImage?, volume: Double, isMuted: Bool, maximumVolume: Double,
+         layout: AppVolumeRowLayout = .compact, audioControlsExpanded: Binding<Bool>? = nil,
+         onToggleMute: @escaping () -> Void, onVolumeChange: @escaping (Double) -> Void) {
+        self.init(name: name, icon: icon, levels: { (volume, isMuted) }, maximumVolume: maximumVolume,
+                  layout: layout, audioControlsExpanded: audioControlsExpanded,
+                  onToggleMute: onToggleMute, onVolumeChange: onVolumeChange)
+    }
 }
 
 private struct AnimatableSliderState<Content: View>: View, Animatable {

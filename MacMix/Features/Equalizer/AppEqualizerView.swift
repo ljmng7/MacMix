@@ -38,7 +38,7 @@ struct AppEqualizerRow: View {
         let showsOutput = hasStudioAccess && audioModel.outputRoutingStore.isFeatureActive
         let sectionsCollapse = showsEqualizer && showsOutput
         VStack(spacing: 0) {
-            AppVolumeControls(name: app.name, icon: app.icon, volume: app.volume, isMuted: app.isMuted,
+            AppVolumeControls(name: app.name, icon: app.icon, levels: { (app.volume, app.isMuted) },
                 maximumVolume: maximumVolume,
                 layout: layout, audioControlsExpanded: showsEqualizer || showsOutput ? $expanded : nil,
                 isPinned: isPinned, onTogglePin: onTogglePin, onHide: onHide,
