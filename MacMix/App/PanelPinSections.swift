@@ -233,9 +233,7 @@ struct PanelPinSections<Item, Header: View, Row: View, Placeholder: View, Tail: 
         let aboveID: String?
         let belowID: String?
         let padding: CGFloat
-        /// Shifts the row below the gap upward when closing a two-card split,
-        /// because grouped `Form` ignores negative top padding on rows hosting
-        /// an embedded swipe `List`.
+        /// Pull the lower row up without relying on negative top insets in a grouped Form.
         let usesBottomPullForBelow: Bool
     }
 

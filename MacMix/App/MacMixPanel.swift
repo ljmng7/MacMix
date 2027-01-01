@@ -1375,6 +1375,7 @@ private struct ControlPanelPanelPage: View {
             ControlPanelHiddenItems(audioModel: audioModel, isHiddenSectionExpanded: $isHiddenSectionExpanded)
         }
         .formStyle(.grouped)
+        .modifier(PanelSwipeContainer())
         .animation(reduceMotion ? nil : PanelExpansionTiming.animation, value: showsOutputInPanel)
         .animation(reduceMotion ? nil : PanelExpansionTiming.animation, value: showsMixInPanel)
         .animation(reduceMotion ? nil : PanelExpansionTiming.animation, value: showsInputInPanel)
@@ -1769,64 +1770,11 @@ private extension View {
             { PanelListMotion.perform { action() } }
         }
         return modifier(PanelRowOrganizationActions(isPinned: isPinned, onTogglePin: onTogglePin, onHide: hideAction))
-            // A menu inside the List draws AppKit's contextual row outline.
             .panelRowOrganizationContextMenu(
                 isPinned: isPinned,
                 onTogglePin: onTogglePin,
                 onHide: hideAction
             )
-    }
-}
-
-private struct PanelRowOrganizationActions: ViewModifier {
-    let isPinned: Bool
-    let onTogglePin: () -> Void
-    let onHide: (() -> Void)?
-
-    @State private var rowHeight: CGFloat = 28
-
-    func body(content: Content) -> some View {
-        // Keep Form's row insets and separators. A bare List gets special
-        // full-width treatment in a grouped Form, so wrap it in a stack.
-        HStack(spacing: 0) {
-            List {
-                swipeRow(content)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                        if height > 0 { rowHeight = height }
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-            }
-            .listStyle(.plain)
-            .environment(\.defaultMinListRowHeight, 1)
-            .scrollContentBackground(.hidden)
-            .scrollDisabled(true)
-            .frame(height: rowHeight)
-            // Plain macOS table cells retain a 6 pt margin even with zero row insets.
-            .padding(.horizontal, -6)
-        }
-    }
-
-    private func swipeRow(_ content: Content) -> some View {
-        content
-            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                Button(action: onTogglePin) {
-                    Label(
-                        isPinned ? "Unpin" : "Pin",
-                        systemImage: isPinned ? "pin.slash.fill" : "pin.fill"
-                    )
-                }
-                .tint(.orange)
-            }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                if let onHide {
-                    Button(action: onHide) {
-                        Label("Hide", systemImage: "eye.slash.fill")
-                    }
-                    .tint(MacMixTint.gray)
-                }
-            }
     }
 }
 
@@ -4617,8 +4565,7 @@ struct AppVolumeControls: View {
         }
     }
 
-    // Read live levels inside the cell and menu. Updating the enclosing swipe
-    // List on each change makes the native slider thumb move ahead of its track.
+    // Keep live level updates local to the controls and menu while swiping the whole row.
     private struct RowContent<Content: View>: View {
         @ViewBuilder let content: () -> Content
         var body: some View { content() }

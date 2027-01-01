@@ -21,33 +21,6 @@ private final class LivePinTestModel {
     }
 }
 
-/// Mirrors `PanelRowOrganizationActions`'s embedded swipe `List` wrapper so
-/// live layout tests catch grouped-`Form` sizing quirks on real panel rows.
-private struct SwipeListRowWrapper<Content: View>: View {
-    let content: Content
-    @State private var rowHeight: CGFloat = 28
-
-    var body: some View {
-        HStack(spacing: 0) {
-            List {
-                content
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                        if height > 0 { rowHeight = height }
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-            }
-            .listStyle(.plain)
-            .environment(\.defaultMinListRowHeight, 1)
-            .scrollContentBackground(.hidden)
-            .scrollDisabled(true)
-            .frame(height: rowHeight)
-            .padding(.horizontal, -6)
-        }
-    }
-}
-
 @main
 struct PanelRevealTests {
     @MainActor static func main() {
@@ -57,12 +30,108 @@ struct PanelRevealTests {
 
         testTimingCurve()
         testPinGapPlans()
+        testPanelSwipeActions()
+        testPanelSwipeHitRegions()
         testLivePinGapAnimations()
         testTransitionInterpolationAndReversal()
         testLiveDisplayLinkAndWindowHeightSync()
         testLiveExpansionGroupHeightStability()
         testRapidAnimatedExpansionGroupToggles()
         print("All PanelReveal checks passed.")
+    }
+
+    @MainActor
+    private static func testPanelSwipeActions() {
+        let swipe = PanelSwipeState()
+        let metrics = PanelSwipeState.Metrics(rowWidth: 502, leading: 94, trailing: 100)
+        swipe.move(by: 100, in: metrics)
+        precondition(swipe.offset == 72)
+        precondition(PanelSwipeState.buttonScale(distance: 32) == 0)
+        precondition(PanelSwipeState.buttonScale(distance: 59) == 0.5)
+        precondition(PanelSwipeState.buttonScale(distance: 86) == 1)
+        swipe.close()
+
+        // Replay the same phased scroll sequences as the macOS 27 Form.
+        func gesture(_ deltas: [CGFloat], interval: TimeInterval = 0.08,
+                     in geometry: PanelSwipeState.Metrics = metrics,
+                     cancelled: Bool = false) -> HorizontalEdge? {
+            for (index, delta) in deltas.enumerated() {
+                swipe.move(by: delta, in: geometry, timestamp: Double(index) * interval)
+            }
+            return swipe.finish(in: geometry, cancelled: cancelled)
+        }
+
+        // Slow releases use half of the localized reveal width. A fast flick
+        // uses the last 50 ms of finger motion, ignoring earlier samples.
+        precondition(gesture([65]) == nil && swipe.offset == 0)
+        precondition(gesture([66]) == nil && swipe.offset == 94)
+        precondition(gesture([-40]) == nil && swipe.offset == 94)
+        precondition(gesture([-4, -36], interval: 0.02) == nil && swipe.offset == 0)
+        precondition(gesture([4, 16]) == nil && swipe.offset == 0)
+        precondition(gesture([4, 16], interval: 0.02) == nil && swipe.offset == 94)
+        precondition(gesture([-290]) == nil && swipe.offset == 0)
+        precondition(gesture([1, 1], interval: 0.04) == nil && swipe.offset == 0)
+        precondition(gesture([1, 1], interval: 0.02) == nil && swipe.offset == 94)
+        swipe.close()
+        precondition(gesture([170, -20, -8], interval: 0.035) == nil && swipe.offset == 0)
+        precondition(gesture([-66]) == nil && swipe.offset == 0)
+        precondition(gesture([-70]) == nil && swipe.offset == -100)
+        swipe.close()
+        precondition(gesture([320, -100]) == nil && swipe.offset == 0)
+        precondition(gesture([4, 316, -100]) == .leading && swipe.offset == 0)
+        precondition(gesture([320, -400, 36]) == .leading && swipe.offset == 0)
+
+        for rowWidth in [CGFloat(360), 684] {
+            let row = PanelSwipeState.Metrics(rowWidth: rowWidth, leading: 94, trailing: 94)
+            for edge in [HorizontalEdge.leading, .trailing] {
+                let sign: CGFloat = edge == .leading ? 1 : -1
+                precondition(gesture([4 * sign, 315 * sign], in: row) == nil && swipe.offset == 94 * sign)
+                swipe.close()
+                swipe.move(by: 4 * sign, in: row)
+                swipe.move(by: 316 * sign, in: row)
+                precondition(swipe.fullSwipe == edge && swipe.offset == rowWidth * sign)
+                precondition(swipe.finish(in: row, cancelled: false) == edge && swipe.offset == 0)
+                precondition(swipe.finish(in: row, cancelled: false) == nil)
+            }
+        }
+
+        // After snapping to 502 pt, 376 pt of reverse scroll leaves 231.28 pt.
+        // Two more points disarm. A fast reversal also cancels above threshold.
+        precondition(gesture([75, 247, -376]) == .leading)
+        precondition(gesture([75, 247, -378]) == nil && swipe.offset == 94)
+        precondition(gesture([50, 150]) == .leading && swipe.offset == 0)
+        precondition(gesture([75, 247, -360], interval: 0.015) == nil && swipe.offset == 0)
+        precondition(gesture([-75, -247, 180, 90], interval: 0.04) == nil && swipe.offset == 0)
+        precondition(gesture([75, 247], cancelled: true) == nil && swipe.offset == 0)
+
+        let current = PanelSwipeState.Metrics(rowWidth: 480, leading: 224, trailing: nil)
+        precondition(gesture([-4, -316], in: current) == nil && swipe.offset == 0)
+        precondition(gesture([4, 316], in: current) == nil && swipe.offset == 224)
+        precondition(gesture([4, 24], in: current) == .leading && swipe.offset == 0)
+        print("PASS: swipe velocity, reveal, snap, reversal, cancellation and current device protection")
+    }
+
+    @MainActor
+    private static func testPanelSwipeHitRegions() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 140),
+            styleMask: .borderless, backing: .buffered, defer: false
+        )
+        let rows = [20, 70].map { y in
+            let marker = PanelSwipeMarker(frame: NSRect(x: 10, y: y, width: 340, height: 28))
+            marker.clipsToBounds = false
+            window.contentView!.addSubview(marker)
+            return marker
+        }
+        for row in rows {
+            for x: CGFloat in [15, 170, 345] {
+                let point = NSPoint(x: x, y: row.frame.midY)
+                precondition(rows.filter { $0.contains(point, in: window) } == [row])
+                precondition(row.hitTest(point) == nil)
+            }
+        }
+        precondition(!rows.contains { $0.contains(NSPoint(x: 180, y: 60), in: window) })
+        print("PASS: adjacent swipe regions stay separate and allow clicks through")
     }
 
     private static func testPinGapPlans() {
@@ -125,16 +194,16 @@ struct PanelRevealTests {
 
     @MainActor
     private static func testLivePinGapAnimations() {
-        runLivePinGapSuite(wrapsRowsInSwipeList: false)
-        runLivePinGapSuite(wrapsRowsInSwipeList: true)
-        print("PASS: live PanelPinSections open, close, mid-flight reversal, and tail animations (plain + swipe List)")
+        runLivePinGapSuite(usesSwipeActions: false)
+        runLivePinGapSuite(usesSwipeActions: true)
+        print("PASS: live PanelPinSections open, close, mid-flight reversal, and tail animations (plain + swipe actions)")
     }
 
     @MainActor
-    private static func runLivePinGapSuite(wrapsRowsInSwipeList: Bool) {
+    private static func runLivePinGapSuite(usesSwipeActions: Bool) {
         struct Host: View {
             let model: LivePinTestModel
-            let wrapsRowsInSwipeList: Bool
+            let usesSwipeActions: Bool
             var body: some View {
                 Form {
                     PanelPinSections(
@@ -146,15 +215,15 @@ struct PanelRevealTests {
                         togglePin: { model.toggle($0) }
                     ) {
                         Text("Output")
-                    } row: { item, _, onToggle in
+                    } row: { item, isPinned, onToggle in
                         let _ = { model.triggers[item] = onToggle }()
                         let base = Text(item)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .frame(height: 28)
-                        if wrapsRowsInSwipeList {
-                            VStack(spacing: 0) {
-                                SwipeListRowWrapper(content: base)
-                            }
+                        if usesSwipeActions {
+                            base.modifier(PanelRowOrganizationActions(
+                                isPinned: isPinned, onTogglePin: onToggle, onHide: {}
+                            ))
                         } else {
                             base
                         }
@@ -169,11 +238,12 @@ struct PanelRevealTests {
                     }
                 }
                 .formStyle(.grouped)
+                .modifier(PanelSwipeContainer())
                 .frame(width: 360, height: 340)
             }
         }
 
-        let tag = wrapsRowsInSwipeList ? "swipe" : "plain"
+        let tag = usesSwipeActions ? "swipe" : "plain"
         let model = LivePinTestModel()
         let window = NSWindow(
             contentRect: NSRect(x: 100, y: 400, width: 360, height: 340),
@@ -184,7 +254,7 @@ struct PanelRevealTests {
         window.alphaValue = 0
         window.ignoresMouseEvents = true
         window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: Host(model: model, wrapsRowsInSwipeList: wrapsRowsInSwipeList))
+        let hosting = NSHostingView(rootView: Host(model: model, usesSwipeActions: usesSwipeActions))
         hosting.frame = NSRect(x: 0, y: 0, width: 360, height: 340)
         window.contentView = hosting
         window.orderFront(nil)
