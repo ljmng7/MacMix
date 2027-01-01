@@ -53,17 +53,20 @@ struct PanelRowOrganizationActions: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(macOS 27.0, *) {
-            content
+            let pinnableRow = content
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     Button(action: onTogglePin) { pinAction.label }
                         .tint(.orange)
                 }
-                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    if let onHide {
-                        Button(action: onHide) { PanelSwipeAction.hide.label }
-                            .tint(Color(nsColor: .systemGray))
-                    }
+            // An empty native swipeActions still lets the row slide on that edge.
+            if let onHide {
+                pinnableRow.swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(action: onHide) { PanelSwipeAction.hide.label }
+                        .tint(Color(nsColor: .systemGray))
                 }
+            } else {
+                pinnableRow
+            }
         } else {
             content.modifier(LegacyPanelSwipeRow(actions: self))
         }
