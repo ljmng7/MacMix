@@ -261,6 +261,13 @@ struct PanelRevealTests {
         RunLoop.main.run(until: Date().addingTimeInterval(0.08))
         hosting.layoutSubtreeIfNeeded()
 
+        // Every supported macOS version should register one custom swipe region per row.
+        func swipeRegionCount(in view: NSView) -> Int {
+            if view is PanelSwipeMarker { return 1 }
+            return view.subviews.reduce(0) { $0 + swipeRegionCount(in: $1) }
+        }
+        precondition(swipeRegionCount(in: hosting) == (usesSwipeActions ? model.unpinned.count : 0))
+
         func documentHeight() -> CGFloat {
             func find(_ view: NSView) -> CGFloat? {
                 if String(describing: type(of: view)).contains("DocumentView") { return view.frame.height }

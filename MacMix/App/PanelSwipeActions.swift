@@ -1,22 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// Keep the grouped Form as the only scrolling container around the controls.
-struct PanelSwipeContainer: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 27.0, *) {
-            content.swipeActionsContainer()
-        } else {
-            content.modifier(LegacyPanelSwipeContainer())
-        }
-    }
-}
-
 private enum PanelSwipeAction: CaseIterable {
     case pin, unpin, hide
 
-    // Native swipe actions style the icon and title separately.
-    @ViewBuilder var label: some View {
+    @ViewBuilder private var label: some View {
         switch self {
         case .pin: Label("Pin", systemImage: "pin.fill")
         case .unpin: Label("Unpin", systemImage: "pin.slash.fill")
@@ -24,7 +12,7 @@ private enum PanelSwipeAction: CaseIterable {
         }
     }
 
-    var legacyLabel: some View {
+    var buttonLabel: some View {
         label
             .labelStyle(PanelSwipeLabelStyle())
             .font(.system(size: 10, weight: .semibold))
@@ -52,34 +40,17 @@ struct PanelRowOrganizationActions: ViewModifier {
     fileprivate var pinAction: PanelSwipeAction { isPinned ? .unpin : .pin }
 
     func body(content: Content) -> some View {
-        if #available(macOS 27.0, *) {
-            let pinnableRow = content
-                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                    Button(action: onTogglePin) { pinAction.label }
-                        .tint(.orange)
-                }
-            // An empty native swipeActions still lets the row slide on that edge.
-            if let onHide {
-                pinnableRow.swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    Button(action: onHide) { PanelSwipeAction.hide.label }
-                        .tint(Color(nsColor: .systemGray))
-                }
-            } else {
-                pinnableRow
-            }
-        } else {
-            content.modifier(LegacyPanelSwipeRow(actions: self))
-        }
+        content.modifier(PanelSwipeRow(actions: self))
     }
 }
 
-// Before macOS 27, swipeActions requires a List. Track horizontal scroll
-// gestures separately so the native slider owns its entire mouse drag.
 private extension EnvironmentValues {
     @Entry var panelSwipeCoordinator: PanelSwipeCoordinator?
 }
 
-private struct LegacyPanelSwipeContainer: ViewModifier {
+/// Keep the grouped Form as the only scrolling container. Track horizontal
+/// scroll gestures separately so the slider owns its entire mouse drag.
+struct PanelSwipeContainer: ViewModifier {
     @State private var coordinator = PanelSwipeCoordinator()
 
     func body(content: Content) -> some View {
@@ -90,7 +61,7 @@ private struct LegacyPanelSwipeContainer: ViewModifier {
                 // the first scroll event is a discrete wheel step.
                 ZStack {
                     ForEach(PanelSwipeAction.allCases, id: \.self) { action in
-                        action.legacyLabel
+                        action.buttonLabel
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                                 coordinator.buttonWidths[action] = ceil(width)
                             }
@@ -228,7 +199,7 @@ final class PanelSwipeState {
     }
 }
 
-private struct LegacyPanelSwipeRow: ViewModifier {
+private struct PanelSwipeRow: ViewModifier {
     let actions: PanelRowOrganizationActions
     @Environment(\.panelSwipeCoordinator) private var coordinator
     @Environment(\.layoutDirection) private var direction
@@ -241,7 +212,7 @@ private struct LegacyPanelSwipeRow: ViewModifier {
             .offset(x: direction == .rightToLeft ? -offset : offset)
             .overlay {
                 if let coordinator {
-                    LegacyPanelSwipeButton(offset: offset, actions: actions, coordinator: coordinator)
+                    PanelSwipeButton(offset: offset, actions: actions, coordinator: coordinator)
                         .allowsHitTesting(offset != 0)
                 }
             }
@@ -260,7 +231,7 @@ private struct LegacyPanelSwipeRow: ViewModifier {
 
 /// Interpolate the reveal space with the row. Drive the capsule's own spring
 /// from the target, so it doesn't lag behind a second time as the row settles.
-private struct LegacyPanelSwipeButton: View, Animatable {
+private struct PanelSwipeButton: View, Animatable {
     static let inset: CGFloat = 8
     let offset: CGFloat
     let actions: PanelRowOrganizationActions
@@ -285,7 +256,7 @@ private struct LegacyPanelSwipeButton: View, Animatable {
                 coordinator.dismiss()
                 if leading { actions.onTogglePin() } else { actions.onHide?() }
             } label: {
-                action.legacyLabel
+                action.buttonLabel
                     .foregroundStyle(.white)
                     .frame(width: max(width, amount) - 2 * Self.inset, height: 24)
                     .background(leading ? Color.orange : Color(nsColor: .systemGray), in: Capsule())
@@ -352,7 +323,7 @@ private final class PanelSwipeCoordinator {
     nonisolated(unsafe) private var monitor: Any?
 
     func revealWidth(_ action: PanelSwipeAction) -> CGFloat {
-        (buttonWidths[action] ?? 78) + 2 * LegacyPanelSwipeButton.inset
+        (buttonWidths[action] ?? 78) + 2 * PanelSwipeButton.inset
     }
 
     func start() {
